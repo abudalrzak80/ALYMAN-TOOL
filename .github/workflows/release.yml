@@ -1,9 +1,16 @@
 name: Release
 
-# Push a tag like v11.0.0: the exe is built and tested on Windows and attached to a GitHub Release.
+# Actions → Release → Run workflow (or push a tag like v11.0.0): the exe is built and tested
+# on Windows and attached to a GitHub Release of that version.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag to publish, e.g. v11.0.0'
+        required: true
+        default: 'v11.0.0'
 
 permissions:
   contents: write
@@ -38,6 +45,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
-          $notes = "ALYMAN TOOL $env:GITHUB_REF_NAME`n`nنزّل ALYMAN.exe وشغّله. يحتاج ويندوز 10 أو 11 (64 بت) و Microsoft Edge WebView2.`nالتغييرات: docs/CHANGELOG.md"
-          gh release create $env:GITHUB_REF_NAME out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --title "ALYMAN TOOL $env:GITHUB_REF_NAME" --notes $notes
+          if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+$') { throw "bad version: $env:VERSION" }
+          $notes = "ALYMAN TOOL $env:VERSION`n`nنزّل ALYMAN.exe وشغّله. يحتاج ويندوز 10 أو 11 (64 بت) و Microsoft Edge WebView2.`nالتغييرات: docs/CHANGELOG.md"
+          gh release create $env:VERSION out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --target $env:GITHUB_SHA --title "ALYMAN TOOL $env:VERSION" --notes $notes
