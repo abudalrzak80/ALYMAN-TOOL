@@ -4,6 +4,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Alyman.Core;
 using Alyman.Core.Drivers;
+using Alyman.Core.Pc;
+using Alyman.Core.Phone;
 using Alyman.Windows;
 
 namespace Alyman.App;
@@ -80,6 +82,10 @@ internal sealed class Bridge : IDisposable
                 }).ToList(),
                 "pc.info" => await Task.Run(() => { var i = PcInfo.Read(); return new { info = i, advice = i.Advice() }; }, ct).ConfigureAwait(false),
                 "pc.problems" => await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false),
+                "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
+                "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
+                "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
+                "repair.list" => RepairTool.All,
                 "job.start" => StartJob(args),
                 "job.stop" => StopJob(),
                 "shell.open" => Open(args),
@@ -103,6 +109,41 @@ internal sealed class Bridge : IDisposable
         return new { adbFound = adb.AdbPath is not null, adb = devices, fastboot };
     }
 
+    // ---------- phone actions ----------
+
+    private async Task<object> ScreenshotAsync(JsonElement args, CancellationToken ct)
+    {
+        string serial = Serial(args);
+        string folder = Path.Combine(_stationRoot, "Screenshots");
+        var adb = await AdbAsync(ct).ConfigureAwait(false);
+        string path = await adb.ScreenshotAsync(serial, folder, ct).ConfigureAwait(false)
+            ?? throw new BridgeException("تعذّر أخذ لقطة الشاشة. تأكد أن الجوال مفتوح القفل");
+        byte[] png = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        _openable["folder|" + folder] = 0;
+        return new { path, folder, image = "data:image/png;base64," + Convert.ToBase64String(png) };
+    }
+
+    private async Task<object> RebootAsync(JsonElement args, CancellationToken ct)
+    {
+        string serial = Serial(args);
+        var target = RebootTarget.For(Str(args, "target")) ?? throw new BridgeException("وضع غير معروف");
+        var adb = await AdbAsync(ct).ConfigureAwait(false);
+        var r = await adb.RunFixedAsync(serial, target.Fastboot, target.Args, ct).ConfigureAwait(false);
+        if (!r.Started) throw new BridgeException(target.Fastboot ? "أداة fastboot غير موجودة" : "أداة adb غير موجودة");
+        return new { ok = r.ExitCode == 0, lines = r.Lines };
+    }
+
+    private async Task<object> ShellAsync(JsonElement args, CancellationToken ct)
+    {
+        string serial = Serial(args);
+        string cmd = Str(args, "cmd");
+        if (!ShellCommand.IsValid(cmd)) throw new BridgeException("الأمر فارغ أو طويل جداً أو فيه أكثر من سطر");
+        var adb = await AdbAsync(ct).ConfigureAwait(false);
+        var r = await adb.ShellLineAsync(serial, cmd.Trim(), ct).ConfigureAwait(false);
+        if (!r.Started) throw new BridgeException("أداة adb غير موجودة");
+        return new { code = r.ExitCode, r.TimedOut, lines = r.Lines.Take(2000).ToList() };
+    }
+
     // ---------- long jobs: one at a time, lines streamed to the page ----------
 
     private object StartJob(JsonElement args)
@@ -114,6 +155,9 @@ internal sealed class Bridge : IDisposable
             "driver.install" => DriverInstallPlan.For(arg) is { } plan
                 ? (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct)
                 : throw new BridgeException("تعريف غير معروف"),
+            "repair" => RepairTool.For(arg) is { } tool
+                ? (log, ct) => PcRepair.RunAsync(tool, log, ct)
+                : throw new BridgeException("أداة غير معروفة"),
             _ => throw new BridgeException("مهمة غير معروفة: " + task),
         };
         CancellationTokenSource cts;

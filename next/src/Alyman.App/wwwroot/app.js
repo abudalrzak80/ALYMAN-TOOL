@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'pc') runPc(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'pc') { loadTools(); runPc(); } }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -185,11 +185,56 @@
           kv('الروت', c.rooted === null || c.rooted === undefined ? '' : c.rooted ? 'مفعّل' : 'غير مفعّل'),
           kv('البطارية', c.batteryPercent === null || c.batteryPercent === undefined ? '' : c.batteryPercent + '٪'),
           kv('الرقم التسلسلي', c.serial, true)),
-        h('div', { class: 'kv wide' }, h('span', null, 'Fingerprint'), h('b', { class: 'mono small' }, c.fingerprint || '—'))));
+        h('div', { class: 'kv wide' }, h('span', null, 'Fingerprint'), h('b', { class: 'mono small' }, c.fingerprint || '—')),
+        phoneTools(serial, false)));
     } catch (e) {
       fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
     }
   }
+  const REBOOT = {
+    adb: [['system', 'تشغيل عادي'], ['recovery', 'الريكفري'], ['bootloader', 'البوتلودر / Fastboot'], ['download', 'وضع التحميل (سامسونج)'], ['edl', 'EDL 9008 (كوالكوم)']],
+    fastboot: [['fb-system', 'تشغيل عادي'], ['fb-bootloader', 'إعادة البوتلودر'], ['fb-recovery', 'الريكفري']],
+  };
+  function phoneTools(serial, fastboot) {
+    const sel = h('select', { 'aria-label': 'وضع إعادة التشغيل' }, (fastboot ? REBOOT.fastboot : REBOOT.adb).map(([k, t]) => h('option', { value: k }, t)));
+    const result = h('div');
+    const reboot = h('button', { class: 'link', on: { click: async () => {
+      const label = sel.options[sel.selectedIndex].text;
+      if (!window.confirm('إعادة تشغيل الجوال إلى: ' + label + '؟')) return;
+      try { const r = await call('phone.reboot', { serial, target: sel.value }); toast(r.ok ? 'أُرسل أمر إعادة التشغيل' : 'لم يقبل الجوال الأمر: ' + (r.lines.join(' ') || '')); }
+      catch (e) { toast(e.message); }
+    } } }, 'إعادة التشغيل');
+    const rows = [h('div', { class: 'actions' }, h('b', null, 'إعادة التشغيل إلى'), sel, reboot)];
+    if (!fastboot) {
+      const shotBtn = h('button', { class: 'link', on: { click: async () => {
+        shotBtn.disabled = true;
+        fill(result, h('span', { class: 'spin' }), ' جاري أخذ اللقطة…');
+        try {
+          const r = await call('phone.shot', { serial });
+          fill(result, h('div', { class: 'actions' }, h('span', { class: 'muted small' }, 'حُفظت في ', ltr(r.path)),
+            h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'folder', target: r.folder }).catch((e) => toast(e.message)) } }, 'افتح المجلد')),
+            h('img', { class: 'shot', src: r.image, alt: 'لقطة شاشة الجوال' }));
+        } catch (e) { fill(result, h('span', { class: 'bad-text' }, e.message)); }
+        finally { shotBtn.disabled = false; }
+      } } }, 'لقطة شاشة');
+      const input = h('input', { type: 'text', placeholder: 'getprop ro.product.model', maxlength: 500, spellcheck: 'false', 'aria-label': 'أمر shell' });
+      const runShell = async () => {
+        const cmd = input.value.trim();
+        if (!cmd) return;
+        fill(result, h('span', { class: 'spin' }), ' جاري التنفيذ…');
+        try {
+          const r = await call('phone.shell', { serial, cmd });
+          fill(result, h('div', { class: 'log' }, h('pre', { class: 'out' }, r.lines.join('\n') || '(لا يوجد ناتج)'),
+            r.timedOut ? h('div', { class: 'k-Warn' }, 'انتهت المهلة (60 ثانية)') : null));
+        } catch (e) { fill(result, h('span', { class: 'bad-text' }, e.message)); }
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') runShell(); });
+      rows.push(h('div', { class: 'actions' }, h('b', null, 'أمر', ' ', ltr('shell')), input, h('button', { class: 'link', on: { click: runShell } }, 'تنفيذ'), shotBtn));
+    }
+    rows.push(result);
+    return h('div', { class: 'phone-tools' }, rows);
+  }
+
   async function readFastboot(serial) {
     selected = serial;
     fill($('phone-card'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
@@ -200,7 +245,8 @@
       fill($('phone-card'), h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', null, ltr(c.product || serial)), chip(lk, 'البوتلودر ' + lt)),
         h('div', { class: 'grid' }, kv('المنتج', c.product, true), kv('الشريحة الحالية', c.slot, true),
-          kv('Anti-Rollback', c.antiRollback, true), kv('Secure', c.secure, true), kv('الرقم التسلسلي', c.serial, true))));
+          kv('Anti-Rollback', c.antiRollback, true), kv('Secure', c.secure, true), kv('الرقم التسلسلي', c.serial, true)),
+        phoneTools(serial, true)));
     } catch (e) {
       fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
     }
@@ -234,31 +280,39 @@
   $('drv-run').addEventListener('click', runDrivers);
 
   // ---------- jobs (driver install) ----------
+  // jobId is null between asking the app to start a job and getting its id back: a quick job can
+  // send its first lines (or even finish) before that reply arrives, so those events must not be dropped.
   let jobId = 0;
-  async function startInstall(key, title) {
+  let jobAfter = null;
+  async function startJob(task, arg, title, after) {
     $('job').hidden = false;
-    $('job-title').textContent = 'تثبيت: ' + title;
+    $('job-title').textContent = title;
     fill($('job-log')); fill($('job-links'));
-    $('job-stop').hidden = false;
-    try { jobId = (await call('job.start', { task: 'driver.install', arg: key })).id; }
-    catch (e) { jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; }
+    $('job-stop').hidden = false; $('job-close').hidden = true;
+    jobId = null; jobAfter = after || null;
+    $('job').scrollIntoView({ block: 'nearest' });
+    try { const r = await call('job.start', { task, arg }); if (jobId === null) jobId = r.id; }
+    catch (e) { jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; }
   }
+  const startInstall = (key, title) => startJob('driver.install', key, 'تثبيت: ' + title, runDrivers);
+  const mine = (id) => { if (jobId === null) jobId = id; return id === jobId; };
   function jobLine(d) {
     const log = $('job-log');
     log.append(h('div', { class: 'k-' + d.kind }, d.text));
     log.scrollTop = log.scrollHeight;
   }
-  onEvent('job', (d) => { if (d.id === jobId) jobLine(d); });
+  onEvent('job', (d) => { if (mine(d.id)) jobLine(d); });
   onEvent('jobdone', (d) => {
-    if (d.id !== jobId) return;
-    $('job-stop').hidden = true;
+    if (!mine(d.id)) return;
+    $('job-stop').hidden = true; $('job-close').hidden = false;
     jobLine({ kind: d.ok ? 'Ok' : 'Warn', text: d.ok ? 'انتهت المهمة بنجاح' : 'انتهت المهمة' });
     if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
-    if (d.ok) runDrivers();
+    if (d.ok && jobAfter) jobAfter();
   });
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
+  $('job-close').addEventListener('click', () => { $('job').hidden = true; });
 
   // ---------- PC ----------
   const MEDIA = { HDD: 'قرص ميكانيكي HDD', SSD: 'قرص SSD', SCM: 'SCM', '': '' };
@@ -295,6 +349,19 @@
     } finally { btn.disabled = false; }
   }
   $('pc-run').addEventListener('click', runPc);
+
+  async function loadTools() {
+    try {
+      const tools = await call('repair.list');
+      fill($('pc-tools'), tools.map((t) => h('div', { class: 'tool' },
+        h('div', { class: 'title' }, t.title), h('div', { class: 'sub' }, t.description),
+        h('button', { class: 'link', on: { click: () => {
+          const warn = [t.warning, t.needsRestart ? 'ستحتاج إعادة تشغيل الكمبيوتر بعدها.' : ''].filter(Boolean).join('\n');
+          if (warn && !window.confirm(t.title + '\n\n' + warn + '\n\nمتابعة؟')) return;
+          startJob('repair', t.key, t.title);
+        } } }, 'تشغيل'))));
+    } catch (e) { fill($('pc-tools'), h('div', { class: 'empty' }, e.message)); }
+  }
 
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
@@ -347,6 +414,17 @@
           Mock.fakeJob(1);
           return ok({ id: 1 });
         case 'job.stop': case 'shell.open': return ok({});
+        case 'repair.list': return ok([
+          { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },
+          { key: 'sysrepair', title: 'إصلاح ملفات ويندوز', description: 'DISM ثم SFC ثم فحص القرص (قراءة فقط). قد يأخذ حتى ساعة', needsRestart: false, warning: '' },
+          { key: 'wureset', title: 'تصفير ويندوز أبديت', description: 'يوقف خدمات التحديث ويعيد بناء مجلّدَي التحديث', needsRestart: true, warning: 'سيتم إيقاف خدمات التحديث مؤقتاً' },
+          { key: 'netreset', title: 'إصلاح الشبكة', description: 'مسح كاش DNS وتصفير Winsock و TCP/IP والبروكسي', needsRestart: true, warning: 'قد ينقطع الإنترنت لحظات' },
+          { key: 'timesync', title: 'ضبط الوقت والتاريخ', description: 'مزامنة الساعة من الإنترنت. تراخيص أدوات التفليش تفشل إذا الوقت منحرف', needsRestart: false, warning: '' },
+          { key: 'spooler', title: 'تصفير طابور الطباعة', description: 'مسح أوامر الطباعة العالقة وإعادة تشغيل الخدمة', needsRestart: false, warning: '' }]);
+        case 'phone.reboot': return ok({ ok: true, lines: [] });
+        case 'phone.shell': return ok({ code: 0, timedOut: false, lines: ['SM-A515F'] });
+        case 'phone.shot': return ok({ path: 'D:\\ALYMAN\\Screenshots\\Screen_2026-12-02.png', folder: 'D:\\ALYMAN\\Screenshots',
+          image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
         case 'usb.scan': return ok(Mock.usb);
         default: return { id, ok: false, error: 'أمر غير معروف' };
       }
@@ -363,5 +441,6 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }
   if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }
 }());

@@ -85,6 +85,38 @@ public sealed partial class AdbClient
         return PhoneCard.FromProps(serial, props, imei, rooted, battery);
     }
 
+    /// <summary>Takes a screenshot on the phone and copies it to <paramref name="folder"/>. Returns the PNG path, or null.</summary>
+    public async Task<string?> ScreenshotAsync(string serial, string folder, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(serial);
+        Directory.CreateDirectory(folder);
+        const string onPhone = "/sdcard/alyman_shot.png";
+        var cap = await Shell(serial, Long, ct, "screencap", "-p", onPhone).ConfigureAwait(false);
+        if (!cap.Ok) return null;
+        string name = "Screen_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture) + ".png";
+        string local = Path.Combine(folder, name);
+        await Adb(Long, ct, "-s", serial, "pull", onPhone, local).ConfigureAwait(false);
+        await Shell(serial, Short, ct, "rm", "-f", onPhone).ConfigureAwait(false);
+        return File.Exists(local) && new FileInfo(local).Length > 0 ? local : null;
+    }
+
+    /// <summary>adb or fastboot with fixed, validated words (reboot targets).</summary>
+    public async Task<ProcessResult> RunFixedAsync(string serial, bool fastboot, IReadOnlyList<string> words, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(serial);
+        ArgumentNullException.ThrowIfNull(words);
+        string? exe = fastboot ? FastbootPath : AdbPath;
+        if (exe is null) return ProcessResult.NotStarted(fastboot ? "fastboot not found" : "adb not found");
+        return await ProcessRunner.RunAsync(exe, ["-s", serial, .. words], Short, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>One shell command line typed by the technician; adb passes it to the phone's shell as is.</summary>
+    public Task<ProcessResult> ShellLineAsync(string serial, string commandLine, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(serial);
+        return Adb(TimeSpan.FromSeconds(60), ct, "-s", serial, "shell", commandLine);
+    }
+
     public async Task<IReadOnlyList<string>> FastbootDevicesAsync(CancellationToken ct = default)
     {
         if (FastbootPath is null) return Array.Empty<string>();

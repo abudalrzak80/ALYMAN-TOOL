@@ -107,9 +107,11 @@ internal sealed class MainForm : Form
     {
         // only our own page may talk to the bridge
         if (!e.Source.StartsWith(Origin + "/", StringComparison.OrdinalIgnoreCase)) return;
+        if (IsDisposed || _closing.IsCancellationRequested) return;
         string json;
         try { json = e.WebMessageAsJson; } catch (ArgumentException) { return; }
-        string reply = await Task.Run(() => _bridge.HandleAsync(json, _closing.Token)).ConfigureAwait(true);
+        var token = _closing.Token;
+        string reply = await Task.Run(() => _bridge.HandleAsync(json, token)).ConfigureAwait(true);
         Post(reply);
     }
 

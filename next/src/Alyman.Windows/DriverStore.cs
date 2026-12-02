@@ -12,7 +12,7 @@ public static class DriverStore
     public static async Task<DriverStoreSnapshot> ReadAsync(CancellationToken ct = default)
     {
         string pnputil = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
-        var r = await ProcessRunner.RunAsync(pnputil, ["/enum-drivers"], TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+        var r = await ProcessRunner.RunAsync(pnputil, ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
         var packages = PnpUtil.ParseEnumDrivers(r.Lines);
 
         var services = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

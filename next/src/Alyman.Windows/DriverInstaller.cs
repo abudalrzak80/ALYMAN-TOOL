@@ -43,7 +43,7 @@ public static class DriverInstaller
         }
         log.Write(LogKind.Progress, "جاري التنزيل والتثبيت… قد يأخذ عدة دقائق");
         var r = await ProcessRunner.RunAsync(wg,
-            ["install", "--id", plan.Target, "-e", "--silent", "--no-upgrade", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
+            ["install", "--id", plan.Target, "-e", "--source", "winget", "--silent", "--no-upgrade", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
             TimeSpan.FromMinutes(25), ct).ConfigureAwait(false);
         if (r.TimedOut) { log.Write(LogKind.Bad, "انتهت المهلة قبل أن يكتمل التثبيت"); return JobResult.Done(false); }
         switch (InstallResult.Winget(r.ExitCode, r.Lines))

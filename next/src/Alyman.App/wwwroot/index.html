@@ -27,6 +27,11 @@
 
   <main class="main">
     <div class="banner" id="preview" hidden>وضع معاينة: بيانات تجريبية، البرنامج غير موصول بالكمبيوتر</div>
+      <div id="job" class="card job" hidden>
+        <div class="card-head"><h2 id="job-title">مهمة</h2><div class="actions"><button id="job-stop" class="link">إيقاف</button><button id="job-close" class="link" hidden>إغلاق</button></div></div>
+        <div id="job-log" class="log" role="log" aria-live="polite"></div>
+        <div id="job-links" class="job-links"></div>
+      </div>
 
     <section class="page" id="page-home">
       <header class="head">
@@ -52,11 +57,6 @@
         <button id="drv-run" class="primary">ابدأ الفحص</button>
       </header>
       <div id="drv-sum" class="stats"></div>
-      <div id="job" class="card job" hidden>
-        <div class="card-head"><h2 id="job-title">التثبيت</h2><button id="job-stop" class="link">إيقاف</button></div>
-        <div id="job-log" class="log" role="log" aria-live="polite"></div>
-        <div id="job-links" class="job-links"></div>
-      </div>
       <div id="drv-list" class="list"></div>
     </section>
 
@@ -66,6 +66,8 @@
         <button id="pc-run" class="primary">تحديث</button>
       </header>
       <div id="pc-info"></div>
+      <h2 class="section">أدوات الإصلاح</h2>
+      <div id="pc-tools" class="tools"></div>
       <h2 class="section">الأقراص</h2>
       <div id="pc-disks" class="list"></div>
       <h2 class="section">أجهزة فيها مشكلة</h2>

@@ -137,3 +137,15 @@ h2.section { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-wei
 .advice { margin: 0; padding-inline-start: 18px; }
 .advice li { margin: 4px 0; }
 .card.flat { margin-top: 0; }
+
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.tool { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.tool .title { font-weight: 600; }
+.tool .sub { color: var(--muted); font-size: 12.5px; flex: 1; }
+.tool .link { align-self: flex-start; }
+.phone-tools { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.phone-tools select, .phone-tools input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.phone-tools input { flex: 1; min-width: 220px; direction: ltr; font-family: Consolas, "Cascadia Mono", monospace; }
+.shot { margin-top: 12px; max-width: 260px; max-height: 520px; border-radius: 12px; border: 1px solid var(--line); display: block; }
+.out { direction: ltr; text-align: left; white-space: pre-wrap; margin: 0; }

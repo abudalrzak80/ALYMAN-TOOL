@@ -15,7 +15,29 @@ public sealed record ProcessResult(int ExitCode, IReadOnlyList<string> Lines, bo
 /// <summary>Runs a console program hidden, with a time limit and cancellation, and collects its output.</summary>
 public static class ProcessRunner
 {
-    public static async Task<ProcessResult> RunAsync(string file, IEnumerable<string> args, TimeSpan timeout, CancellationToken ct = default)
+    /// <summary>
+    /// After the program exits, how long to wait for the end of its output. A program that starts a
+    /// background server (adb does, the first time) hands its output pipe to that server, so the pipe
+    /// never closes; waiting for it would hang forever.
+    /// </summary>
+    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>The console code page of this Windows (720 Arabic, 857 Turkish, 437 English…): what dism and chkdsk write.</summary>
+    public static Encoding Oem { get; } = MakeOem();
+
+    private static Encoding MakeOem()
+    {
+        // .NET knows only UTF/ASCII/Latin-1 until the code-page provider is registered
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        try { return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException) { return Encoding.UTF8; }
+    }
+
+    public static Task<ProcessResult> RunAsync(string file, IEnumerable<string> args, TimeSpan timeout, CancellationToken ct = default)
+        => RunAsync(file, args, timeout, null, ct);
+
+    /// <param name="encoding">How the program writes its output. UTF-8 when null; sfc writes UTF-16 (Encoding.Unicode); dism and chkdsk write <see cref="Oem"/>.</param>
+    public static async Task<ProcessResult> RunAsync(string file, IEnumerable<string> args, TimeSpan timeout, Encoding? encoding, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(file);
         ArgumentNullException.ThrowIfNull(args);
@@ -25,13 +47,20 @@ public static class ProcessRunner
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
+            StandardOutputEncoding = encoding ?? Encoding.UTF8,
+            StandardErrorEncoding = encoding ?? Encoding.UTF8,
         };
         // ArgumentList quotes every argument correctly: no hand-built command lines
         foreach (var a in args) psi.ArgumentList.Add(a);
 
+        var outLines = new List<string>();
+        var errLines = new List<string>();
+        var outEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         using var p = new Process { StartInfo = psi };
+        p.OutputDataReceived += (_, e) => Collect(outLines, outEnd, e.Data);
+        p.ErrorDataReceived += (_, e) => Collect(errLines, errEnd, e.Data);
         try
         {
             if (!p.Start()) return ProcessResult.NotStarted("did not start");
@@ -40,9 +69,9 @@ public static class ProcessRunner
         {
             return ProcessResult.NotStarted(e.Message);
         }
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
 
-        var outTask = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
         bool timedOut = false;
@@ -55,18 +84,22 @@ public static class ProcessRunner
             timedOut = !ct.IsCancellationRequested;
             try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
         }
-        string stdout = await outTask.ConfigureAwait(false);
-        string stderr = await errTask.ConfigureAwait(false);
+        await Task.WhenAny(Task.WhenAll(outEnd.Task, errEnd.Task), Task.Delay(DrainLimit, CancellationToken.None)).ConfigureAwait(false);
+
         var lines = new List<string>();
-        foreach (var chunk in new[] { stdout, stderr })
-            foreach (var l in chunk.Split('\n'))
-            {
-                var t = l.Replace("\0", string.Empty, StringComparison.Ordinal).TrimEnd('\r');
-                if (t.Trim().Length > 0) lines.Add(t);
-            }
+        lock (outLines) lines.AddRange(outLines);
+        lock (errLines) lines.AddRange(errLines);
         int code = -1;
-        if (p.HasExited) code = p.ExitCode;
-        if (ct.IsCancellationRequested) ct.ThrowIfCancellationRequested();
+        if (!timedOut && p.HasExited) code = p.ExitCode;
+        ct.ThrowIfCancellationRequested();
         return new ProcessResult(code, lines, timedOut, true, null);
+    }
+
+    private static void Collect(List<string> into, TaskCompletionSource end, string? data)
+    {
+        if (data is null) { end.TrySetResult(); return; }
+        var t = data.Replace("\0", string.Empty, StringComparison.Ordinal).TrimEnd('\r');
+        if (t.Trim().Length == 0) return;
+        lock (into) into.Add(t);
     }
 }
