@@ -1,0 +1,103 @@
+using System.Text.RegularExpressions;
+using Alyman.Core.Phone;
+
+namespace Alyman.Windows;
+
+/// <summary>
+/// adb and fastboot. Every call names the phone with <c>-s serial</c>, so several phones
+/// on one PC never mix ("more than one device" cannot happen).
+/// </summary>
+public sealed partial class AdbClient
+{
+    [GeneratedRegex(@"(?m)^Version (\d+)\.", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionLine();
+
+    private static readonly TimeSpan Short = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Long = TimeSpan.FromSeconds(45);
+
+    public string? AdbPath { get; }
+    public string? FastbootPath { get; }
+
+    private AdbClient(string? adb, string? fastboot) { AdbPath = adb; FastbootPath = fastboot; }
+
+    /// <summary>
+    /// Finds the NEWEST adb on the PC (an old one on PATH, e.g. C:\Windows\adb.exe 1.0.x,
+    /// cannot pair or read new phones) and the fastboot next to it.
+    /// </summary>
+    public static async Task<AdbClient> LocateAsync(string stationRoot, CancellationToken ct = default)
+    {
+        var cands = new List<string>();
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        cands.Add(Path.Combine(stationRoot, "Tools", "platform-tools", "adb.exe"));
+        cands.Add(Path.Combine(stationRoot, "Portable", "platform-tools", "adb.exe"));
+        cands.Add(@"C:\platform-tools\adb.exe");
+        cands.Add(Path.Combine(local, "Android", "Sdk", "platform-tools", "adb.exe"));
+        foreach (var pkgRoot in new[] { Path.Combine(local, "Microsoft", "WinGet", "Packages"), Path.Combine(pf, "WinGet", "Packages") })
+        {
+            if (!Directory.Exists(pkgRoot)) continue;
+            foreach (var d in Directory.EnumerateDirectories(pkgRoot, "Google.PlatformTools*"))
+                cands.Add(Path.Combine(d, "platform-tools", "adb.exe"));
+        }
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try { cands.Add(Path.Combine(dir.Trim('"'), "adb.exe")); } catch (ArgumentException) { }
+        }
+
+        string? best = null; int bestMajor = -1;
+        foreach (var c in cands.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(c)) continue;
+            var r = await ProcessRunner.RunAsync(c, ["version"], TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            var m = VersionLine().Match(string.Join("\n", r.Lines));
+            int major = m.Success ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            if (major > bestMajor) { best = c; bestMajor = major; }
+        }
+        string? fb = best is null ? null : Path.Combine(Path.GetDirectoryName(best)!, "fastboot.exe");
+        return new AdbClient(best, fb is not null && File.Exists(fb) ? fb : null);
+    }
+
+    private Task<ProcessResult> Adb(TimeSpan t, CancellationToken ct, params string[] args)
+        => AdbPath is null ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(AdbPath, args, t, ct);
+
+    private Task<ProcessResult> Shell(string serial, TimeSpan t, CancellationToken ct, params string[] cmd)
+        => Adb(t, ct, ["-s", serial, "shell", .. cmd]);
+
+    public async Task<IReadOnlyList<AdbDevice>> DevicesAsync(CancellationToken ct = default)
+        => AdbParse.Devices((await Adb(Short, ct, "devices", "-l").ConfigureAwait(false)).Lines);
+
+    /// <summary>Reads the full device card of one phone.</summary>
+    public async Task<PhoneCard> ReadCardAsync(string serial, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(serial);
+        var props = AdbParse.Getprop((await Shell(serial, Long, ct, "getprop").ConfigureAwait(false)).Lines);
+
+        string imei = Imei.FromProps(props);
+        foreach (var tx in new[] { "1", "3", "4" })
+        {
+            if (imei.Length > 0) break;
+            imei = AdbParse.ImeiFromServiceCall((await Shell(serial, Short, ct, "service", "call", "iphonesubinfo", tx).ConfigureAwait(false)).Lines);
+        }
+        var battery = PhoneCard.ParseBattery((await Shell(serial, Short, ct, "dumpsys", "battery").ConfigureAwait(false)).Lines);
+        // "su -c id" answers uid=0 only on a rooted phone; without su it just fails
+        var su = await Shell(serial, TimeSpan.FromSeconds(12), ct, "su", "-c", "id").ConfigureAwait(false);
+        bool rooted = su.Lines.Any(l => l.Contains("uid=0", StringComparison.Ordinal));
+        return PhoneCard.FromProps(serial, props, imei, rooted, battery);
+    }
+
+    public async Task<IReadOnlyList<string>> FastbootDevicesAsync(CancellationToken ct = default)
+    {
+        if (FastbootPath is null) return Array.Empty<string>();
+        var r = await ProcessRunner.RunAsync(FastbootPath, ["devices"], Short, ct).ConfigureAwait(false);
+        return r.Lines.Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                      .Where(t => t.Length >= 2 && t[1].Equals("fastboot", StringComparison.OrdinalIgnoreCase))
+                      .Select(t => t[0]).ToList();
+    }
+
+    public async Task<FastbootCard?> ReadFastbootAsync(string serial, CancellationToken ct = default)
+    {
+        if (FastbootPath is null) return null;
+        var r = await ProcessRunner.RunAsync(FastbootPath, ["-s", serial, "getvar", "all"], Long, ct).ConfigureAwait(false);
+        return FastbootCard.FromVars(serial, AdbParse.FastbootVars(r.Lines));
+    }
+}

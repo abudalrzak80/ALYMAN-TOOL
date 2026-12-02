@@ -3,3 +3,7 @@ __pycache__/
 /tests/out/
 /.vscode/
 Thumbs.db
+bin/
+obj/
+*.user
+/next/out/
