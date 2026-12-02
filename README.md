@@ -4,9 +4,30 @@
 
 محطة فني السوفتوير لمحل **اليمان للاتصالات**: فحص الكمبيوتر وإصلاحه، وتعاريف الجوالات وأوضاع الفلاش، وسجل الزبائن.
 
-## التشغيل
+## النسخة 11 (الجديدة)
 
-نزّل **`dist/ALYMAN.cmd`** وشغّله بدبل كليك. الملف لحاله هو الأداة كاملة، وبيطلب صلاحية المدير.
+نزّل **`ALYMAN.exe`** من صفحة **Releases** بالمستودع وشغّله بدبل كليك. ملف واحد، ما بيحتاج تثبيت، وبيطلب صلاحية المدير.
+
+- **المتطلبات:** ويندوز 10 أو 11 (64 بت)، ومكوّن **Microsoft Edge WebView2** (موجود أصلاً بالويندوز المحدّث).
+- **المجلدات جنب البرنامج** (بتنعمل لحالها عند الحاجة):
+
+| المجلد | شو فيه |
+|---|---|
+| `Tools\platform-tools\` | حط هون `adb.exe` و `fastboot.exe` (اختياري: البرنامج بيدوّر على أحدث نسخة بالجهاز) |
+| `Drivers\MediaTek\` و `Drivers\Qualcomm\` و `Drivers\Unisoc-SPD\` | ملفات تعريف `.inf` لتثبيتها من صفحة «صحّة التعاريف» |
+| `DriverBackup\` | النسخ الاحتياطية للتعاريف |
+| `Screenshots\` | لقطات شاشة الجوالات |
+| `Reports\` | تقارير الزبائن |
+
+### الصفحات
+1. **الأجهزة الموصولة:** مباشر، مع تنبيه صوتي لما الجوال يدخل وضع تفليش (`BROM` / `EDL` / `Download`…).
+2. **بطاقة الجوال:** معلومات الجوال عبر `ADB` و `Fastboot`، لقطة شاشة، إعادة تشغيل للأوضاع، أمر `shell`، وتقرير للزبون للطباعة.
+3. **صحّة التعاريف:** فحص 10 عائلات، تثبيت الناقص، ونسخ احتياطي واسترجاع لكل تعاريف الكمبيوتر.
+4. **الكمبيوتر:** العتاد، صحّة الأقراص، الأجهزة بعلامة صفراء مع الحل، و 7 أدوات إصلاح.
+
+## النسخة 10 (القديمة)
+
+**`dist/ALYMAN.cmd`** بعدها موجودة وشغّالة، وفيها أدوات لسا ما انتقلت للنسخة 11.
 
 ## هيكلية المشروع
 
@@ -21,6 +42,7 @@
 | `tools/` | البناء والفحص |
 | `tests/` | الفحوصات على ويندوز |
 | `dist/` | الناتج الجاهز، **لا تعدّل عليه بإيدك** |
+| `next/` | **النسخة 11** بـ C# و .NET 8: `Alyman.Core` (المنطق) و `Alyman.Windows` (ويندوز) و `Alyman.App` (النافذة) والاختبارات |
 
 ## قواعد العمل
 
@@ -36,6 +58,18 @@
 </div>
 
 ## Build & test (English)
+
+Version 11 (`next/`, .NET 8 SDK):
+
+```
+dotnet build next/Alyman.sln -c Release          # warnings are errors
+dotnet test  next/Alyman.sln -c Release          # Core tests anywhere; Windows tests on Windows
+dotnet publish next/src/Alyman.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
+```
+
+A tag `v*` builds the exe on Windows CI and attaches it to a GitHub Release.
+
+Version 10:
 
 ```
 python tools/build.py          # src/ -> dist/ALYMAN.cmd, dist/ALYMAN.ps1 (reproducible bytes)

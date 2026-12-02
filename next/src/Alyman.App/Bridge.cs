@@ -6,6 +6,7 @@ using Alyman.Core;
 using Alyman.Core.Drivers;
 using Alyman.Core.Pc;
 using Alyman.Core.Phone;
+using Alyman.Core.Reports;
 using Alyman.Windows;
 
 namespace Alyman.App;
@@ -26,6 +27,7 @@ internal sealed class Bridge : IDisposable
     private readonly SemaphoreSlim _adbLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _jobGate = new();
+    private readonly ConcurrentDictionary<string, PhoneCard> _cards = new(StringComparer.Ordinal);
     private AdbClient? _adb;
     private CancellationTokenSource? _job;
     private int _jobId;
@@ -46,7 +48,12 @@ internal sealed class Bridge : IDisposable
     private async Task<AdbClient> AdbAsync(CancellationToken ct)
     {
         await _adbLock.WaitAsync(ct).ConfigureAwait(false);
-        try { return _adb ??= await AdbClient.LocateAsync(_stationRoot, ct).ConfigureAwait(false); }
+        try
+        {
+            // look again while adb is missing: the technician may add platform-tools without restarting the app
+            if (_adb is null || _adb.AdbPath is null) _adb = await AdbClient.LocateAsync(_stationRoot, ct).ConfigureAwait(false);
+            return _adb;
+        }
         finally { _adbLock.Release(); }
     }
 
@@ -73,7 +80,9 @@ internal sealed class Bridge : IDisposable
                 },
                 "usb.scan" => await Task.Run(UsbScanner.Scan, ct).ConfigureAwait(false),
                 "phone.list" => await PhoneListAsync(ct).ConfigureAwait(false),
-                "phone.read" => await (await AdbAsync(ct).ConfigureAwait(false)).ReadCardAsync(Serial(args), ct).ConfigureAwait(false),
+                "phone.read" => await ReadCardAsync(args, ct).ConfigureAwait(false),
+                "report.phone" => await PhoneReportAsync(args, ct).ConfigureAwait(false),
+                "backup.list" => await Task.Run(() => DriverBackupStore.List(_stationRoot), ct).ConfigureAwait(false),
                 "fastboot.read" => await (await AdbAsync(ct).ConfigureAwait(false)).ReadFastbootAsync(Serial(args), ct).ConfigureAwait(false),
                 "drivers.health" => DriverHealth.Evaluate(await DriverStore.ReadAsync(ct).ConfigureAwait(false)).Select(r => new
                 {
@@ -110,6 +119,29 @@ internal sealed class Bridge : IDisposable
     }
 
     // ---------- phone actions ----------
+
+    private async Task<PhoneCard> ReadCardAsync(JsonElement args, CancellationToken ct)
+    {
+        string serial = Serial(args);
+        var card = await (await AdbAsync(ct).ConfigureAwait(false)).ReadCardAsync(serial, ct).ConfigureAwait(false);
+        _cards[serial] = card;
+        return card;
+    }
+
+    /// <summary>Saves the last card read of this phone as a printable page and opens it.</summary>
+    private async Task<object> PhoneReportAsync(JsonElement args, CancellationToken ct)
+    {
+        string serial = Serial(args);
+        if (!_cards.TryGetValue(serial, out var card)) throw new BridgeException("اقرأ بطاقة الجوال أولاً");
+        var now = DateTime.Now;
+        string folder = Path.Combine(_stationRoot, "Reports");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, PhoneReport.FileName(card, now));
+        await File.WriteAllTextAsync(path, PhoneReport.Html(card, ShopInfo.Default, now), new System.Text.UTF8Encoding(true), ct).ConfigureAwait(false);
+        _openable["folder|" + folder] = 0;
+        OpenUnelevated(path);
+        return new { path, folder };
+    }
 
     private async Task<object> ScreenshotAsync(JsonElement args, CancellationToken ct)
     {
@@ -155,6 +187,10 @@ internal sealed class Bridge : IDisposable
             "driver.install" => DriverInstallPlan.For(arg) is { } plan
                 ? (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct)
                 : throw new BridgeException("تعريف غير معروف"),
+            "drivers.backup" => (log, ct) => DriverBackupStore.BackupAsync(_stationRoot, log, ct),
+            "drivers.restore" => DriverBackup.IsValidName(arg)
+                ? (log, ct) => DriverBackupStore.RestoreAsync(_stationRoot, arg, log, ct)
+                : throw new BridgeException("اسم النسخة غير صالح"),
             "repair" => RepairTool.For(arg) is { } tool
                 ? (log, ct) => PcRepair.RunAsync(tool, log, ct)
                 : throw new BridgeException("أداة غير معروفة"),
@@ -196,10 +232,19 @@ internal sealed class Bridge : IDisposable
     {
         string kind = Str(args, "kind"), target = Str(args, "target");
         if (!_openable.ContainsKey(kind + "|" + target)) throw new BridgeException("غير مسموح");
-        if (kind == "folder") Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
-        else if (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal)) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        if (kind == "folder" || (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal))) OpenUnelevated(target);
         else throw new BridgeException("غير مسموح");
         return new { };
+    }
+
+    /// <summary>
+    /// Opens a folder, file or web page through explorer.exe: explorer hands it to the user's own shell,
+    /// so the browser does not run as administrator like this app does.
+    /// </summary>
+    private static void OpenUnelevated(string target)
+    {
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
     }
 
     private sealed class PushLog(int id, Action<string> push) : IJobLog

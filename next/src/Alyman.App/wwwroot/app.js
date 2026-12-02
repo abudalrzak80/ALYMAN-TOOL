@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'pc') { loadTools(); runPc(); } }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') loadBackups(); if (page === 'pc') { loadTools(); runPc(); } }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -94,8 +94,40 @@
   $('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
   // ---------- home: live USB ----------
+  // flash-mode watch: a phone that just appeared in a service mode (BROM, EDL, Download…) is announced
+  let seenUsb = null;
+  const fresh = new Set();
+  function chime() {
+    try {
+      const a = new (window.AudioContext || window.webkitAudioContext)();
+      [880, 1320].forEach((f, n) => {
+        const o = a.createOscillator(); const g = a.createGain();
+        o.frequency.value = f; g.gain.value = 0.08;
+        o.connect(g); g.connect(a.destination);
+        o.start(a.currentTime + n * 0.16); o.stop(a.currentTime + n * 0.16 + 0.14);
+      });
+      setTimeout(() => a.close(), 800);
+    } catch (_) { /* no sound device: the message is enough */ }
+  }
+  function watchModes(list) {
+    const ids = new Set(list.map((d) => d.instanceId));
+    if (seenUsb) {
+      for (const d of list) {
+        if (seenUsb.has(d.instanceId) || !d.phone) continue;
+        fresh.add(d.instanceId);
+        setTimeout(() => { fresh.delete(d.instanceId); }, 15000);
+        if (d.phone.service) {
+          toast('دخل الجوال وضع ' + d.phone.label + (d.driverOk ? '، والتعريف شغّال' : '، لكنه يحتاج تعريف'));
+          chime();
+        }
+      }
+    }
+    seenUsb = ids;
+  }
+
   function renderUsb(list) {
     list = Array.isArray(list) ? list : [];
+    watchModes(list);
     const phones = list.filter((d) => d.phone);
     const broken = phones.filter((d) => !d.driverOk).length;
     const flash = phones.filter((d) => d.phone.service).length;
@@ -111,10 +143,10 @@
     fill($('usb-list'), phones.map((d) => {
       const p = d.phone;
       const kind = !d.driverOk ? 'bad' : p.service ? 'info' : 'ok';
-      return h('div', { class: 'row' },
+      return h('div', { class: 'row' + (fresh.has(d.instanceId) ? ' new' : '') },
         h('span', { class: 'dot ' + kind }),
         h('div', { class: 'body' },
-          h('div', { class: 'title' }, ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : ''),
+          h('div', { class: 'title' }, ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
           (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null),
         p.family && p.family !== 'None' ? chip('plain', FAMILY[p.family] || p.family) : null,
@@ -229,7 +261,11 @@
         } catch (e) { fill(result, h('span', { class: 'bad-text' }, e.message)); }
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') runShell(); });
-      rows.push(h('div', { class: 'actions' }, h('b', null, 'أمر', ' ', ltr('shell')), input, h('button', { class: 'link', on: { click: runShell } }, 'تنفيذ'), shotBtn));
+      const reportBtn = h('button', { class: 'link', on: { click: async () => {
+        try { const r = await call('report.phone', { serial }); toast('حُفظ التقرير وفُتح للطباعة: ' + r.path); }
+        catch (e) { toast(e.message); }
+      } } }, 'تقرير للزبون');
+      rows.push(h('div', { class: 'actions' }, h('b', null, 'أمر', ' ', ltr('shell')), input, h('button', { class: 'link', on: { click: runShell } }, 'تنفيذ'), shotBtn, reportBtn));
     }
     rows.push(result);
     return h('div', { class: 'phone-tools' }, rows);
@@ -278,6 +314,23 @@
     } finally { btn.disabled = false; }
   }
   $('drv-run').addEventListener('click', runDrivers);
+
+  const MB = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+  async function loadBackups() {
+    try {
+      const list = await call('backup.list');
+      fill($('bak-list'), list.length ? list.map((b) => h('div', { class: 'row' },
+        h('span', { class: 'dot info' }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(b.name)),
+          h('div', { class: 'sub' }, b.infCount + ' تعريف  ·  ', ltr(MB(b.bytes)))),
+        h('button', { class: 'link', on: { click: () => {
+          if (!window.confirm('تثبيت كل التعاريف من النسخة ' + b.name + '؟\nقد يأخذ عدة دقائق.')) return;
+          startJob('drivers.restore', b.name, 'استرجاع التعاريف', runDrivers);
+        } } }, 'استرجاع')))
+        : h('div', { class: 'empty' }, h('b', null, 'لا توجد نسخ احتياطية'), 'النسخ تُحفظ في مجلد ', ltr('DriverBackup'), ' بجانب البرنامج'));
+    } catch (e) { fill($('bak-list'), h('div', { class: 'empty' }, e.message)); }
+  }
+  $('bak-run').addEventListener('click', () => startJob('drivers.backup', '', 'نسخ احتياطي للتعاريف', loadBackups));
 
   // ---------- jobs (driver install) ----------
   // jobId is null between asking the app to start a job and getting its id back: a quick job can
@@ -422,6 +475,8 @@
           { key: 'timesync', title: 'ضبط الوقت والتاريخ', description: 'مزامنة الساعة من الإنترنت. تراخيص أدوات التفليش تفشل إذا الوقت منحرف', needsRestart: false, warning: '' },
           { key: 'spooler', title: 'تصفير طابور الطباعة', description: 'مسح أوامر الطباعة العالقة وإعادة تشغيل الخدمة', needsRestart: false, warning: '' }]);
         case 'phone.reboot': return ok({ ok: true, lines: [] });
+        case 'report.phone': return ok({ path: 'D:\\ALYMAN\\Reports\\Report_2026-12-03_SM-A515F.html', folder: 'D:\\ALYMAN\\Reports' });
+        case 'backup.list': return ok([{ name: 'ALYMAN-PC_2026-12-01_18-40', created: '2026-12-01T18:40:00', infCount: 47, bytes: 912000000 }]);
         case 'phone.shell': return ok({ code: 0, timedOut: false, lines: ['SM-A515F'] });
         case 'phone.shot': return ok({ path: 'D:\\ALYMAN\\Screenshots\\Screen_2026-12-02.png', folder: 'D:\\ALYMAN\\Screenshots',
           image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
@@ -441,6 +496,10 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#watch') {
+    setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_04E8&PID_685D\\9', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM9', driverOk: true,
+      phone: { brand: 'Samsung', mode: 'Download', label: 'Samsung Download', family: 'Samsung', service: true, hintAr: 'الجوال بوضع التحميل وجاهز لـ Odin' } }]) }), 1200);
+  }
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }
   if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }
 }());

@@ -1,0 +1,43 @@
+name: Release
+
+# Push a tag like v11.0.0: the exe is built and tested on Windows and attached to a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build and test
+        run: |
+          dotnet build Alyman.sln -c Release
+          dotnet test Alyman.sln -c Release --no-build
+
+      - name: Publish the exe
+        run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/win-x64
+
+      - name: Checksum
+        shell: pwsh
+        run: (Get-FileHash out/win-x64/ALYMAN.exe -Algorithm SHA256).Hash + '  ALYMAN.exe' | Set-Content -Encoding ascii out/win-x64/ALYMAN.exe.sha256
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "ALYMAN TOOL $env:GITHUB_REF_NAME`n`nنزّل ALYMAN.exe وشغّله. يحتاج ويندوز 10 أو 11 (64 بت) و Microsoft Edge WebView2.`nالتغييرات: docs/CHANGELOG.md"
+          gh release create $env:GITHUB_REF_NAME out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --title "ALYMAN TOOL $env:GITHUB_REF_NAME" --notes $notes
