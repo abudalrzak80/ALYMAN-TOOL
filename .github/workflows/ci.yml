@@ -54,6 +54,10 @@ jobs:
           $c.Output.Verbosity = 'Normal'
           Invoke-Pester -Configuration $c
 
+      - name: Diagnose (temporary)
+        shell: powershell
+        run: ./tests/diag.ps1
+
       - name: Smoke test - start the real tool and use its API
         shell: pwsh
         run: ./tests/smoke.ps1
