@@ -65,3 +65,47 @@ jobs:
           name: ALYMAN-${{ github.sha }}
           path: dist/ALYMAN.cmd
           if-no-files-found: error
+
+  dotnet:
+    name: New engine (.NET 8) - build, test, publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Page script syntax
+        run: node --check src/Alyman.App/wwwroot/app.js
+
+      - name: Build (warnings are errors)
+        run: dotnet build Alyman.sln -c Release
+
+      - name: Unit tests
+        run: dotnet test Alyman.sln -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish one exe for Windows x64
+        run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/win-x64
+
+      - name: Check the exe
+        shell: pwsh
+        run: |
+          $exe = Get-Item out/win-x64/ALYMAN.exe
+          '{0:N1} MB  {1}' -f ($exe.Length / 1MB), $exe.VersionInfo.FileVersion
+          if ($exe.Length -lt 1MB) { throw 'exe is too small' }
+          Get-ChildItem out/win-x64 | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALYMAN-next-win-x64
+          path: next/out/win-x64/ALYMAN.exe
+          if-no-files-found: error

@@ -1,0 +1,281 @@
+'use strict';
+// ALYMAN TOOL page. Talks to the exe through WebView2 postMessage (no HTTP).
+// Every value from a device is put on the page with textContent, never as HTML.
+
+(function () {
+  const wv = window.chrome && window.chrome.webview;
+  const preview = !wv;
+
+  // ---------- helpers ----------
+  const $ = (id) => document.getElementById(id);
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const k of kids.flat()) {
+      if (k === null || k === undefined || k === false) continue;
+      el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    }
+    return el;
+  }
+  const ltr = (t) => h('bdi', null, t);
+  const chip = (kind, text) => h('span', { class: 'chip ' + kind }, text);
+  function fill(el, ...kids) { el.replaceChildren(...kids.flat().filter(Boolean)); }
+  let toastTimer = 0;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  }
+
+  // ---------- bridge ----------
+  let nextId = 1;
+  const waiting = new Map();
+  const listeners = {};
+  function onEvent(name, fn) { listeners[name] = fn; }
+  function receive(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.ev) { const fn = listeners[msg.ev]; if (fn) fn(msg.data); return; }
+    const w = waiting.get(msg.id);
+    if (!w) return;
+    waiting.delete(msg.id);
+    if (msg.ok) w.resolve(msg.data); else w.reject(new Error(msg.error || 'خطأ'));
+  }
+  function call(cmd, args) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      if (wv) wv.postMessage({ id, cmd, args: args || {} });
+      else Mock.handle(id, cmd, args || {}).then(receive);
+    });
+  }
+  if (wv) wv.addEventListener('message', (e) => receive(e.data));
+
+  // ---------- words ----------
+  const FAMILY = {
+    Samsung: 'سامسونج', MediaTek: 'ميدياتك', Qualcomm: 'كوالكوم', Unisoc: 'يونيسوك (سبريدتروم)', Adb: 'ADB',
+    Huawei: 'هواوي', Apple: 'آبل', Mtp: 'MTP', LibUsb: 'LibUSB', UsbDk: 'UsbDk', None: '',
+  };
+  const ADB_STATE = {
+    Device: ['ok', 'جاهز'], Recovery: ['info', 'ريكفري'], Sideload: ['info', 'Sideload'],
+    Unauthorized: ['warn', 'بانتظار السماح على الجوال'], Offline: ['bad', 'غير متصل'],
+    NoPermissions: ['bad', 'لا صلاحية'], Bootloader: ['info', 'بوتلودر'], Unknown: ['plain', 'غير معروف'],
+  };
+  const LOCK = { Locked: ['ok', 'مقفول'], Unlocked: ['warn', 'مفتوح'], Unknown: ['plain', 'غير معروف'] };
+  const VENDOR = { Other: 'أخرى', Tensor: 'Google Tensor', MediaTek: 'MediaTek', Qualcomm: 'Qualcomm', Unisoc: 'Unisoc', Kirin: 'Kirin', Exynos: 'Exynos' };
+  function driverChip(code) {
+    if (code === 0) return chip('ok', 'التعريف شغّال');
+    if (code === 28) return chip('bad', 'بدون تعريف');
+    if (code === 22) return chip('warn', 'الجهاز معطّل');
+    return chip('warn', 'مشكلة رقم ' + code);
+  }
+
+  // ---------- navigation ----------
+  const loaded = {};
+  function show(page) {
+    for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
+    for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); }
+  }
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
+
+  // ---------- theme ----------
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    $('theme').textContent = t === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+    try { localStorage.setItem('theme', t); } catch (_) { /* storage blocked: the choice just is not remembered */ }
+  }
+  let saved = 'light';
+  try { saved = localStorage.getItem('theme') || 'light'; } catch (_) { /* ignore */ }
+  setTheme(saved === 'dark' ? 'dark' : 'light');
+  $('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+  // ---------- home: live USB ----------
+  function renderUsb(list) {
+    list = Array.isArray(list) ? list : [];
+    const phones = list.filter((d) => d.phone);
+    const broken = phones.filter((d) => !d.driverOk).length;
+    const flash = phones.filter((d) => d.phone.service).length;
+    fill($('stats'),
+      h('div', { class: 'stat' }, h('b', null, phones.length), h('span', null, 'جوال موصول')),
+      h('div', { class: 'stat' }, h('b', null, flash), h('span', null, 'بوضع صيانة أو تفليش')),
+      h('div', { class: 'stat' }, h('b', { class: broken ? 'bad-text' : null }, broken), h('span', null, 'يحتاج تعريف')),
+      h('div', { class: 'stat' }, h('b', null, list.length), h('span', null, 'جهاز USB إجمالاً')));
+    if (!phones.length) {
+      fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال موصول'), 'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية'));
+      return;
+    }
+    fill($('usb-list'), phones.map((d) => {
+      const p = d.phone;
+      const kind = !d.driverOk ? 'bad' : p.service ? 'info' : 'ok';
+      return h('div', { class: 'row' },
+        h('span', { class: 'dot ' + kind }),
+        h('div', { class: 'body' },
+          h('div', { class: 'title' }, ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : ''),
+          h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
+          (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null),
+        p.family && p.family !== 'None' ? chip('plain', FAMILY[p.family] || p.family) : null,
+        driverChip(d.errorCode));
+    }));
+  }
+  onEvent('usb', renderUsb);
+
+  // ---------- phone card ----------
+  let selected = '';
+  async function loadPhones() {
+    const btn = $('phone-refresh'); btn.disabled = true;
+    fill($('phone-devices'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري البحث عن الأجهزة…'));
+    try {
+      const r = await call('phone.list');
+      if (!r.adbFound) {
+        fill($('phone-devices'), h('div', { class: 'empty' }, h('b', null, 'لم يُعثر على أداة ADB'),
+          'ضع مجلد ', ltr('platform-tools'), ' داخل مجلد ', ltr('Tools'), ' بجانب البرنامج'));
+        return;
+      }
+      const rows = [];
+      for (const d of r.adb) {
+        const [k, t] = ADB_STATE[d.state] || ADB_STATE.Unknown;
+        rows.push(h('div', { class: 'row' + (selected === d.serial ? ' sel' : '') },
+          h('span', { class: 'dot ' + (k === 'plain' ? 'info' : k) }),
+          h('div', { class: 'body' },
+            h('div', { class: 'title' }, ltr(d.model || d.product || d.serial)),
+            h('div', { class: 'sub' }, 'الرقم التسلسلي ', h('span', { class: 'mono' }, d.serial))),
+          chip(k, t),
+          d.usable ? h('button', { class: 'link', on: { click: () => readCard(d.serial) } }, 'اقرأ البطاقة') : null));
+      }
+      for (const s of r.fastboot) {
+        rows.push(h('div', { class: 'row' + (selected === s ? ' sel' : '') },
+          h('span', { class: 'dot info' }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, 'جوال بوضع ', ltr('Fastboot')),
+            h('div', { class: 'sub' }, 'الرقم التسلسلي ', h('span', { class: 'mono' }, s))),
+          chip('info', 'Fastboot'),
+          h('button', { class: 'link', on: { click: () => readFastboot(s) } }, 'اقرأ المعلومات')));
+      }
+      fill($('phone-devices'), rows.length ? rows : h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال عبر ADB'),
+        'فعّل ', ltr('USB Debugging'), ' من خيارات المطوّر ثم وافق على رسالة السماح في الجوال'));
+    } catch (e) {
+      fill($('phone-devices'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('phone-refresh').addEventListener('click', loadPhones);
+
+  function kv(label, value, isLtr) {
+    const v = value === null || value === undefined || value === '' ? '—' : value;
+    return h('div', { class: 'kv' }, h('span', null, label), h('b', null, isLtr && v !== '—' ? ltr(v) : v));
+  }
+  async function readCard(serial) {
+    selected = serial;
+    fill($('phone-card'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري قراءة البطاقة… قد يطلب الجوال السماح'));
+    try {
+      const c = await call('phone.read', { serial });
+      const [lk, lt] = LOCK[c.lock] || LOCK.Unknown;
+      fill($('phone-card'), h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', null, ltr(c.marketName || c.name || serial)), chip(lk, 'البوتلودر ' + lt)),
+        h('div', { class: 'grid' },
+          kv('الشركة', c.brand, true), kv('الموديل', c.model, true), kv('اسم الجهاز', c.device, true),
+          kv('أندرويد', c.android ? c.android + (c.sdk ? '  (SDK ' + c.sdk + ')' : '') : '', true),
+          kv('رقم البناء', c.build, true), kv('رقعة الأمان', c.securityPatch, true),
+          kv('المعالج', (VENDOR[c.vendor] || '') + (c.chip || c.platform ? '  ' + (c.chip || c.platform) : ''), true),
+          kv('المنطقة', c.region, true),
+          h('div', { class: 'kv' }, h('span', null, 'IMEI'), h('b', null, c.imei ? ltr(c.imei) : '—', ' ',
+            c.imei ? chip(c.imeiValid ? 'ok' : 'bad', c.imeiValid ? 'صحيح' : 'غير صحيح') : null)),
+          kv('الروت', c.rooted === null || c.rooted === undefined ? '' : c.rooted ? 'مفعّل' : 'غير مفعّل'),
+          kv('البطارية', c.batteryPercent === null || c.batteryPercent === undefined ? '' : c.batteryPercent + '٪'),
+          kv('الرقم التسلسلي', c.serial, true)),
+        h('div', { class: 'kv wide' }, h('span', null, 'Fingerprint'), h('b', { class: 'mono small' }, c.fingerprint || '—'))));
+    } catch (e) {
+      fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
+    }
+  }
+  async function readFastboot(serial) {
+    selected = serial;
+    fill($('phone-card'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    try {
+      const c = await call('fastboot.read', { serial });
+      if (!c) throw new Error('أداة fastboot غير موجودة');
+      const [lk, lt] = LOCK[c.lock] || LOCK.Unknown;
+      fill($('phone-card'), h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', null, ltr(c.product || serial)), chip(lk, 'البوتلودر ' + lt)),
+        h('div', { class: 'grid' }, kv('المنتج', c.product, true), kv('الشريحة الحالية', c.slot, true),
+          kv('Anti-Rollback', c.antiRollback, true), kv('Secure', c.secure, true), kv('الرقم التسلسلي', c.serial, true))));
+    } catch (e) {
+      fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
+    }
+  }
+
+  // ---------- drivers ----------
+  async function runDrivers() {
+    const btn = $('drv-run'); btn.disabled = true;
+    fill($('drv-sum'));
+    fill($('drv-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري فحص التعاريف… قد يأخذ دقيقة'));
+    try {
+      const rows = await call('drivers.health');
+      const ok = rows.filter((r) => r.ok).length;
+      const missing = rows.filter((r) => !r.ok && !r.infoOnly).length;
+      fill($('drv-sum'),
+        h('div', { class: 'stat' }, h('b', null, ok + ' / ' + rows.length), h('span', null, 'عائلة تعاريف سليمة')),
+        h('div', { class: 'stat' }, h('b', null, missing), h('span', null, 'ناقصة أو معطّلة')));
+      fill($('drv-list'), rows.map((r) => {
+        const kind = r.ok ? 'ok' : r.infoOnly ? 'info' : 'bad';
+        return h('div', { class: 'row' },
+          h('span', { class: 'dot ' + kind }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, r.title), h('div', { class: 'sub' }, r.description),
+            r.detail ? h('div', { class: 'hint' }, r.detail) : null),
+          chip(kind, r.ok ? 'سليم' : r.infoOnly ? 'اختياري' : 'ناقص'));
+      }));
+    } catch (e) {
+      fill($('drv-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('drv-run').addEventListener('click', runDrivers);
+
+  // ---------- preview data (only when opened outside the exe) ----------
+  const Mock = {
+    usb: [
+      { instanceId: 'USB\\VID_04E8&PID_6860\\R58M12ABCDE', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM7', driverOk: true,
+        phone: { brand: 'Samsung', mode: 'MTP/ADB', family: 'Samsung', service: false, hintAr: '' } },
+      { instanceId: 'USB\\VID_0E8D&PID_0003\\5&1', name: 'MediaTek USB Port', errorCode: 28, comPort: '', driverOk: false,
+        phone: { brand: 'MediaTek', mode: 'BROM', family: 'MediaTek', service: true, hintAr: 'ثبّت تعريف MediaTek VCOM ثم أعد وصل الجوال وهو مطفأ مع الضغط على زرّي الصوت' } },
+      { instanceId: 'USB\\VID_05C6&PID_9008\\6&2', name: 'Qualcomm HS-USB QDLoader 9008 (COM5)', errorCode: 0, comPort: 'COM5', driverOk: true,
+        phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
+      { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
+    ],
+    async handle(id, cmd, args) {
+      await new Promise((r) => setTimeout(r, 350));
+      const ok = (data) => ({ id, ok: true, data });
+      switch (cmd) {
+        case 'app.info': return ok({ version: '11.0.0', machine: 'معاينة', os: '', station: '' });
+        case 'phone.list': return ok({ adbFound: true, fastboot: ['7a1b2c3d'], adb: [
+          { serial: 'R58M12ABCDE', state: 'Device', model: 'SM A515F', product: 'a51nsxx', deviceName: 'a51', transportId: '3', usable: true },
+          { serial: 'HJK9X21', state: 'Unauthorized', model: '', product: '', deviceName: '', transportId: '4', usable: false }] });
+        case 'phone.read': return ok({ serial: args.serial, brand: 'samsung', model: 'SM-A515F', marketName: 'Galaxy A51', device: 'a51',
+          android: '13', sdk: '33', build: 'TP1A.220624.014.A515FXXU8HWD1', securityPatch: '2023-04-01', platform: 'exynos9611', chip: 'exynos9611',
+          vendor: 'Exynos', region: 'TUR', fingerprint: 'samsung/a51nsxx/a51:13/TP1A.220624.014/A515FXXU8HWD1:user/release-keys',
+          lock: 'Locked', imei: '490154203237518', imeiValid: true, rooted: false, batteryPercent: 77, name: 'samsung SM-A515F' });
+        case 'fastboot.read': return ok({ serial: args.serial, product: 'lavender', lock: 'Unlocked', slot: 'a', antiRollback: '4', secure: 'yes' });
+        case 'drivers.health': return ok([
+          { key: 'samsung', title: 'سامسونج', description: 'تعريف Samsung USB لأوضاع ADB و Download', ok: true, infoOnly: false, detail: 'ssudmdm.inf · الإصدار 2.19' },
+          { key: 'mtk', title: 'ميدياتك', description: 'MediaTek VCOM / Preloader / BROM', ok: false, infoOnly: false, detail: 'غير مثبّت: ثبّت MediaTek VCOM driver' },
+          { key: 'qc', title: 'كوالكوم', description: 'Qualcomm HS-USB QDLoader 9008', ok: true, infoOnly: false, detail: 'qcser.inf' },
+          { key: 'spd', title: 'يونيسوك', description: 'SPRD / Unisoc U2S Diag', ok: false, infoOnly: false, detail: 'غير مثبّت' },
+          { key: 'adb', title: 'ADB', description: 'تعريف Android ADB Interface', ok: true, infoOnly: false, detail: '' },
+          { key: 'usbdk', title: 'UsbDk', description: 'مطلوب لبعض أدوات التفليش فقط', ok: false, infoOnly: true, detail: 'غير مثبّت (اختياري)' }]);
+        case 'usb.scan': return ok(Mock.usb);
+        default: return { id, ok: false, error: 'أمر غير معروف' };
+      }
+    },
+  };
+
+  // ---------- start ----------
+  $('preview').hidden = !preview;
+  call('app.info').then((i) => {
+    $('ver').textContent = i.version ? 'v' + i.version : '';
+    $('machine').textContent = i.machine || '';
+  }).catch(() => { /* info is cosmetic */ });
+  call('usb.scan').then(renderUsb).catch((e) => toast(e.message));
+  if (location.hash === '#phone') show('phone');
+  if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
+}());

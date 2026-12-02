@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALYMAN TOOL</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">ي</div>
+      <div><div class="brand-name">اليمان للاتصالات</div><div class="brand-sub"><bdi>ALYMAN TOOL</bdi> <bdi id="ver"></bdi></div></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-page="home" class="on"><span class="ic" aria-hidden="true">◉</span>الأجهزة الموصولة</button>
+      <button data-page="phone"><span class="ic" aria-hidden="true">▣</span>بطاقة الجوال</button>
+      <button data-page="drivers"><span class="ic" aria-hidden="true">✓</span>صحّة التعاريف</button>
+    </nav>
+    <div class="side-foot">
+      <button id="theme" class="ghost">الوضع الداكن</button>
+      <div class="muted small" id="machine"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="banner" id="preview" hidden>وضع معاينة: بيانات تجريبية، البرنامج غير موصول بالكمبيوتر</div>
+
+    <section class="page" id="page-home">
+      <header class="head">
+        <div><h1>الأجهزة الموصولة</h1><p class="muted">تتحدّث تلقائياً عند وصل الجوال أو فصله أو تغيير وضعه</p></div>
+        <span class="live"><i></i>مباشر</span>
+      </header>
+      <div class="stats" id="stats"></div>
+      <div id="usb-list" class="list"></div>
+    </section>
+
+    <section class="page" id="page-phone" hidden>
+      <header class="head">
+        <div><h1>بطاقة الجوال</h1><p class="muted">قراءة معلومات الجوال عبر <bdi>ADB</bdi> أو <bdi>Fastboot</bdi></p></div>
+        <button id="phone-refresh" class="primary">تحديث القائمة</button>
+      </header>
+      <div id="phone-devices" class="list"></div>
+      <div id="phone-card"></div>
+    </section>
+
+    <section class="page" id="page-drivers" hidden>
+      <header class="head">
+        <div><h1>صحّة التعاريف</h1><p class="muted">فحص تعاريف الجوالات المثبّتة على هذا الكمبيوتر. قراءة فقط، لا يغيّر شيئاً</p></div>
+        <button id="drv-run" class="primary">ابدأ الفحص</button>
+      </header>
+      <div id="drv-sum" class="stats"></div>
+      <div id="drv-list" class="list"></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
