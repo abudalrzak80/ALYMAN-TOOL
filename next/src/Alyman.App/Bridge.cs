@@ -24,6 +24,7 @@ internal sealed class Bridge : IDisposable
 
     private readonly string _stationRoot;
     private readonly Action<string> _push;
+    private readonly Action _restart;
     private readonly SemaphoreSlim _adbLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _jobGate = new();
@@ -33,10 +34,12 @@ internal sealed class Bridge : IDisposable
     private int _jobId;
 
     /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
-    public Bridge(string stationRoot, Action<string> push)
+    /// <param name="restart">Starts the app again (after an update was installed).</param>
+    public Bridge(string stationRoot, Action<string> push, Action restart)
     {
         _stationRoot = stationRoot;
         _push = push;
+        _restart = restart;
     }
 
     public void Dispose()
@@ -98,6 +101,7 @@ internal sealed class Bridge : IDisposable
                 "job.start" => StartJob(args),
                 "job.stop" => StopJob(),
                 "shell.open" => Open(args),
+                "app.restart" => Restart(),
                 _ => throw new BridgeException("أمر غير معروف: " + cmd),
             };
             return JsonSerializer.Serialize(new { id, ok = true, data }, Json);
@@ -219,6 +223,13 @@ internal sealed class Bridge : IDisposable
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
         });
         return new { id };
+    }
+
+    private object Restart()
+    {
+        lock (_jobGate) { if (_job is not null) throw new BridgeException("انتظر حتى تنتهي المهمة الجارية"); }
+        _restart();
+        return new { };
     }
 
     private object StopJob()

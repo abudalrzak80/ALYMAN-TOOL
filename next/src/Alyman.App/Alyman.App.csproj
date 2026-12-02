@@ -13,6 +13,12 @@
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Silent updates: the release workflow passes the feed URL and the public key (repository variables).
+       A build without them has no updater. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
+    <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>

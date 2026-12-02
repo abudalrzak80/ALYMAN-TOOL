@@ -29,13 +29,32 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      # Silent updates (optional). Repository variables: UPDATES_REPO (public repo that hosts the
+      # downloads, e.g. owner/alyman-updates) and UPDATE_PUBLIC_KEY. Secrets: UPDATE_SIGNING_KEY and
+      # UPDATES_REPO_TOKEN (fine-grained token, Contents: write on UPDATES_REPO only).
+      - name: Version and update settings
+        shell: pwsh
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          if ($env:VERSION -notmatch '^v(\d+\.\d+\.\d+)$') { throw "bad version: $env:VERSION" }
+          "NUMBER=$($Matches[1])" >> $env:GITHUB_ENV
+          if ($env:UPDATES_REPO -and $env:UPDATE_PUBLIC_KEY) {
+            if ($env:UPDATES_REPO -notmatch '^[\w.-]+/[\w.-]+$') { throw "bad UPDATES_REPO" }
+            "FEED=https://github.com/$env:UPDATES_REPO/releases/latest/download/latest.json" >> $env:GITHUB_ENV
+            "UPDATE_KEY=$env:UPDATE_PUBLIC_KEY" >> $env:GITHUB_ENV
+            'Silent updates: on'
+          } else { 'Silent updates: off (set UPDATES_REPO and UPDATE_PUBLIC_KEY to turn them on)' }
+
       - name: Build and test
         run: |
-          dotnet build Alyman.sln -c Release
+          dotnet build Alyman.sln -c Release -p:Version=${{ env.NUMBER }}
           dotnet test Alyman.sln -c Release --no-build
 
       - name: Publish the exe
-        run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/win-x64
+        run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=${{ env.NUMBER }} "-p:UpdateFeed=${{ env.FEED }}" "-p:UpdateKey=${{ env.UPDATE_KEY }}" -o out/win-x64
 
       - name: Checksum
         shell: pwsh
@@ -50,3 +69,32 @@ jobs:
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+$') { throw "bad version: $env:VERSION" }
           $notes = "ALYMAN TOOL $env:VERSION`n`nنزّل ALYMAN.exe وشغّله. يحتاج ويندوز 10 أو 11 (64 بت) و Microsoft Edge WebView2.`nالتغييرات: docs/CHANGELOG.md"
           gh release create $env:VERSION out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --target $env:GITHUB_SHA --title "ALYMAN TOOL $env:VERSION" --notes $notes
+
+      - name: Sign and publish the update
+        if: env.FEED != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          GH_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+        run: |
+          if (-not $env:SIGNING_KEY -or -not $env:GH_TOKEN) { throw 'UPDATE_SIGNING_KEY and UPDATES_REPO_TOKEN secrets are needed for updates' }
+          $exe = Get-Item out/win-x64/ALYMAN.exe
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $msg = [Text.Encoding]::UTF8.GetBytes("ALYMAN-UPDATE`n$env:NUMBER`n$sha`n$($exe.Length)")
+          $k = [Security.Cryptography.ECDsa]::Create()
+          $read = 0
+          $k.ImportPkcs8PrivateKey([Convert]::FromBase64String($env:SIGNING_KEY), [ref]$read)
+          $sig = [Convert]::ToBase64String($k.SignData($msg, [Security.Cryptography.HashAlgorithmName]::SHA256))
+          # check with the public key that is built into the exe before anything is published
+          $pub = [Security.Cryptography.ECDsa]::Create()
+          $pub.ImportSubjectPublicKeyInfo([Convert]::FromBase64String($env:UPDATE_KEY), [ref]$read)
+          if (-not $pub.VerifyData($msg, [Convert]::FromBase64String($sig), [Security.Cryptography.HashAlgorithmName]::SHA256)) { throw 'UPDATE_SIGNING_KEY does not match UPDATE_PUBLIC_KEY' }
+          [ordered]@{
+            version = $env:NUMBER
+            url = "https://github.com/$env:UPDATES_REPO/releases/download/$env:VERSION/ALYMAN.exe"
+            sha256 = $sha; size = $exe.Length; notes = "ALYMAN TOOL $env:VERSION"; signature = $sig
+          } | ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM out/latest.json
+          Get-Content out/latest.json
+          gh release create $env:VERSION out/win-x64/ALYMAN.exe out/latest.json --repo $env:UPDATES_REPO --title "ALYMAN TOOL $env:VERSION" --notes "Automatic update" --latest

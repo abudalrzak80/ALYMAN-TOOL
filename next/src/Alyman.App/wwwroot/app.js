@@ -466,7 +466,7 @@
         case 'job.start':
           Mock.fakeJob(1);
           return ok({ id: 1 });
-        case 'job.stop': case 'shell.open': return ok({});
+        case 'job.stop': case 'shell.open': case 'app.restart': return ok({});
         case 'repair.list': return ok([
           { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },
           { key: 'sysrepair', title: 'إصلاح ملفات ويندوز', description: 'DISM ثم SFC ثم فحص القرص (قراءة فقط). قد يأخذ حتى ساعة', needsRestart: false, warning: '' },
@@ -486,6 +486,13 @@
     },
   };
 
+  // ---------- silent update ----------
+  onEvent('update', (u) => {
+    $('update-text').textContent = 'تحديث جديد ' + u.version + ' جاهز، وسيعمل تلقائياً عند فتح البرنامج المرة القادمة';
+    $('update').hidden = false;
+  });
+  $('update-restart').addEventListener('click', () => call('app.restart').catch((e) => toast(e.message)));
+
   // ---------- start ----------
   $('preview').hidden = !preview;
   call('app.info').then((i) => {
@@ -496,6 +503,7 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
   if (location.hash === '#watch') {
     setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_04E8&PID_685D\\9', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM9', driverOk: true,
       phone: { brand: 'Samsung', mode: 'Download', label: 'Samsung Download', family: 'Samsung', service: true, hintAr: 'الجوال بوضع التحميل وجاهز لـ Odin' } }]) }), 1200);

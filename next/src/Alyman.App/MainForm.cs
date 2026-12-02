@@ -29,7 +29,7 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(0xF4, 0xF6, 0xF9);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_web);
-        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread);
+        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart));
         _usbTimer.Tick += async (_, _) => await PollUsbAsync().ConfigureAwait(true);
         Load += async (_, _) => await StartAsync().ConfigureAwait(true);
         FormClosing += (_, _) => { _usbTimer.Stop(); _closing.Cancel(); };
@@ -74,6 +74,41 @@ internal sealed class MainForm : Form
         core.WebMessageReceived += OnMessage;
         core.Navigate(Origin + "/index.html");
         _usbTimer.Start();
+        _ = CheckUpdatesAsync();
+    }
+
+    /// <summary>Checks for an update now and every 6 hours while the app stays open. Silent: failures are ignored.</summary>
+    private async Task CheckUpdatesAsync()
+    {
+        using var updater = AppUpdate.Create();
+        if (updater is null) return;
+        var token = _closing.Token;
+        await Task.Delay(TimeSpan.FromSeconds(15), token).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(true);
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var staged = await Task.Run(() => updater.CheckAndStageAsync(token), token).ConfigureAwait(true);
+                if (staged is not null)
+                {
+                    Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = staged }, Bridge.Json));
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { return; }
+#pragma warning disable CA1031 // no network, server down, disk full…: try again later, never bother the technician
+            catch (Exception) { }
+#pragma warning restore CA1031
+            await Task.Delay(TimeSpan.FromHours(6), token).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Starts the (already updated) exe again and closes this window.</summary>
+    internal void Restart()
+    {
+        if (AppUpdate.ExePath is not { } exe) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose();
+        Close();
     }
 
     /// <summary>Serves the page from resources inside the exe; nothing is read from disk.</summary>
