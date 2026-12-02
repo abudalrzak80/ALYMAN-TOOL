@@ -2086,7 +2086,7 @@ function T-BuildExe {
     Prog ''
 }
 
-﻿
+
 # ==================================================================
 #  v10  -  DEVICE DOCTOR  (every Device Manager problem code -> meaning + fix)
 #  codes: learn.microsoft.com/windows-hardware/drivers/install/device-manager-error-messages
@@ -5820,7 +5820,7 @@ boot();
 </html>
 '@
 
-﻿
+
 # ==================================================================
 #  BACKGROUND MODE  (MTP watcher started by the scheduled task)
 # ==================================================================
