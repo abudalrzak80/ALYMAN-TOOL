@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl" translate="no" data-theme="civic">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="color-scheme" content="dark light">
+<title>ALYMAN TECH</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232fd0bf'/%3E%3Cpath d='M12 34h10l5-14 9 26 6-18 3 6h7' fill='none' stroke='%2303211d' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+<!--@include styles.css-->
+</style>
+</head>
+<body>
+<aside id="side">
+  <div class="brand">
+    <div class="logo"><svg class="ic" viewBox="0 0 24 24"><path d="M2 13h4l2.5-7 4.5 13 3-9 1.5 3H22"/></svg></div>
+    <div><b class="ltr">ALYMAN TECH</b><small>محطة فني السوفتوير</small></div>
+  </div>
+  <nav id="nav"></nav>
+  <div class="sidefoot"><span><span class="dot" id="conn"></span>&nbsp; <span class="ltr" id="host"></span></span><span class="ltr" id="ver"></span></div>
+</aside>
+<header id="top">
+  <button class="search" id="bsearch"><span data-ic="search"></span><span>ابحث عن إجراء · عطل · كود خطأ…</span><kbd>Ctrl K</kbd></button>
+  <div id="live"></div>
+  <button class="iconbtn langbtn" id="blang" title="English / العربية">EN</button>
+  <button class="iconbtn" id="bthm" title="داكن / فاتح"></button>
+</header>
+<main id="main"></main>
+<footer id="dock">
+  <div class="pbar" id="pbar"></div>
+  <div id="dockbar" title="اضغط لفتح أو إغلاق السجل الحي">
+    <span class="spinner" id="dspin" style="display:none"></span>
+    <span class="tt" id="dtitle">جاهز</span>
+    <span id="last"></span>
+    <span id="prog" style="display:none"></span>
+    <button class="btn sm bad" id="bstop" style="display:none"><span data-ic="stop"></span><span>إيقاف</span></button>
+    <button class="iconbtn" id="bcopy" title="نسخ السجل" data-ic="copy"></button>
+    <button class="iconbtn" id="bclear" title="مسح السجل" data-ic="trash"></button>
+    <span class="iconbtn" data-ic="terminal" title="السجل الحي"></span>
+  </div>
+  <div id="log"></div>
+</footer>
+<div id="toasts"></div>
+<div id="offline"><div><div style="font-size:44px;margin-bottom:8px">⚠</div><h2 style="margin:0 0 6px">انقطع الاتصال بمحرك الأداة</h2><p class="muted" style="margin:0 0 16px">المحرك توقّف أو أُغلق. أغلق هذه النافذة وشغّل ALYMAN من جديد.</p><button class="btn pri" onclick="location.reload()">أعد المحاولة</button></div></div>
+<script>
+<!--@include app.js-->
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# sources are LF; the build writes Windows line endings into dist/
+* text=auto eol=lf
+*.png binary
+*.ico binary
+dist/** -text

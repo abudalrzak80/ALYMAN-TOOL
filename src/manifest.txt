@@ -1,0 +1,48 @@
+# build order — see tools/build.py
+ps src/host/00-bootstrap.ps1
+line $Engine = {
+ps src/engine/01-core.ps1
+ps src/engine/02-find-tools.ps1
+ps src/engine/03-mtp-force.ps1
+ps src/engine/04-phone-helpers.ps1
+ps src/engine/10-pc-diagnostics.ps1
+ps src/engine/11-pc-repair.ps1
+ps src/engine/12-pc-optimise.ps1
+ps src/engine/13-pc-software.ps1
+ps src/engine/20-phone.ps1
+ps src/engine/21-mtp-root-cause.ps1
+ps src/engine/22-flash-mode-watcher.ps1
+ps src/engine/23-driver-health.ps1
+ps src/engine/30-backup-and-build.ps1
+ps src/engine/40-device-doctor.ps1
+ps src/engine/41-protection.ps1
+ps src/engine/42-smart-doctor.ps1
+ps src/engine/43-ambient-worker.ps1
+ps src/engine/44-preformat.ps1
+ps src/engine/45-technician-build.ps1
+ps src/engine/46-driver-cleaner.ps1
+ps src/engine/47-pick-lists.ps1
+ps src/engine/48-auto-heal.ps1
+ps src/engine/49-driver-web.ps1
+ps src/engine/50-phone-mode-drivers.ps1
+ps src/engine/51-force-bind.ps1
+ps src/engine/52-phone-name.ps1
+ps src/engine/53-export.ps1
+ps src/engine/99-dispatcher.ps1
+line }  # end $Engine
+ps src/host/01-fault-data.ps1
+heredoc FaultJson src/data/faults.json
+ps src/host/02-fault-load.ps1
+heredoc UiHtml src/ui/index.html
+ps src/host/10-watch-mode.ps1
+ps src/host/11-host-start.ps1
+ps src/host/12-tidy-station.ps1
+ps src/host/13-json.ps1
+ps src/host/14-storage.ps1
+ps src/host/15-desktop.ps1
+ps src/host/16-single-instance.ps1
+ps src/host/17-runspaces.ps1
+ps src/host/18-events.ps1
+ps src/host/19-http.ps1
+ps src/host/20-window-loop.ps1
+ps src/host/21-shutdown.ps1
