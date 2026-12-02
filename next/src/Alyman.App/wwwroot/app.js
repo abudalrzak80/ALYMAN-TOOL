@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'pc') runPc(); }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -224,13 +224,77 @@
           h('span', { class: 'dot ' + kind }),
           h('div', { class: 'body' }, h('div', { class: 'title' }, r.title), h('div', { class: 'sub' }, r.description),
             r.detail ? h('div', { class: 'hint' }, r.detail) : null),
-          chip(kind, r.ok ? 'سليم' : r.infoOnly ? 'اختياري' : 'ناقص'));
+          chip(kind, r.ok ? 'سليم' : r.infoOnly ? 'اختياري' : 'ناقص'),
+          !r.ok && r.install ? h('button', { class: 'link', on: { click: () => startInstall(r.key, r.title) } }, 'تثبيت') : null);
       }));
     } catch (e) {
       fill($('drv-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
     } finally { btn.disabled = false; }
   }
   $('drv-run').addEventListener('click', runDrivers);
+
+  // ---------- jobs (driver install) ----------
+  let jobId = 0;
+  async function startInstall(key, title) {
+    $('job').hidden = false;
+    $('job-title').textContent = 'تثبيت: ' + title;
+    fill($('job-log')); fill($('job-links'));
+    $('job-stop').hidden = false;
+    try { jobId = (await call('job.start', { task: 'driver.install', arg: key })).id; }
+    catch (e) { jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; }
+  }
+  function jobLine(d) {
+    const log = $('job-log');
+    log.append(h('div', { class: 'k-' + d.kind }, d.text));
+    log.scrollTop = log.scrollHeight;
+  }
+  onEvent('job', (d) => { if (d.id === jobId) jobLine(d); });
+  onEvent('jobdone', (d) => {
+    if (d.id !== jobId) return;
+    $('job-stop').hidden = true;
+    jobLine({ kind: d.ok ? 'Ok' : 'Warn', text: d.ok ? 'انتهت المهمة بنجاح' : 'انتهت المهمة' });
+    if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
+    fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
+      call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
+    if (d.ok) runDrivers();
+  });
+  $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
+
+  // ---------- PC ----------
+  const MEDIA = { HDD: 'قرص ميكانيكي HDD', SSD: 'قرص SSD', SCM: 'SCM', '': '' };
+  async function runPc() {
+    const btn = $('pc-run'); btn.disabled = true;
+    fill($('pc-info'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    try {
+      const [r, problems] = await Promise.all([call('pc.info'), call('pc.problems')]);
+      const i = r.info;
+      fill($('pc-info'), h('div', { class: 'card flat' }, h('div', { class: 'grid' },
+        kv('اسم الكمبيوتر', i.machine, true), kv('النظام', i.os, true),
+        kv('اللوحة الأم', [i.boardVendor, i.boardModel].filter(Boolean).join(' '), true), kv('البيوس', i.bios, true),
+        kv('المعالج', i.cpu, true), kv('الذاكرة', i.ramGb ? i.ramGb + ' GB' : '', true),
+        ...i.gpus.map((g) => kv('كرت الشاشة', g.name + (g.driverVersion ? '  ·  ' + g.driverVersion : ''), true)),
+        kv('البطارية', i.hasBattery ? 'لابتوب، فيه بطارية' : 'جهاز مكتبي'))));
+      fill($('pc-disks'), i.disks.length ? i.disks.map((d) => h('div', { class: 'row' },
+        h('span', { class: 'dot ' + (d.healthy ? 'ok' : 'bad') }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(d.name)),
+          h('div', { class: 'sub' }, [MEDIA[d.mediaType] || d.mediaType, d.sizeGb + ' GB',
+            d.temperatureC ? 'الحرارة ' + d.temperatureC + '°' : '', d.wearPercent !== null && d.wearPercent !== undefined ? 'الاهتراء ' + d.wearPercent + '٪' : '',
+            d.powerOnHours ? 'ساعات التشغيل ' + d.powerOnHours : ''].filter(Boolean).join('  ·  '))),
+        chip(d.healthy ? 'ok' : 'bad', d.healthy ? 'سليم' : d.health === 'Warning' ? 'تحذير' : 'معطوب')))
+        : h('div', { class: 'empty' }, 'تعذّرت قراءة الأقراص'));
+      fill($('pc-problems'), problems.length ? problems.map((p) => h('div', { class: 'row' },
+        h('span', { class: 'dot ' + (p.code === 22 ? 'warn' : 'bad') }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.instanceId)),
+          h('div', { class: 'sub' }, p.meaning, p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
+          p.fix ? h('div', { class: 'hint' }, p.fix) : null),
+        chip('plain', 'رمز ' + p.code)))
+        : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
+      fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
+    } catch (e) {
+      fill($('pc-info'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('pc-run').addEventListener('click', runPc);
 
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
@@ -243,6 +307,12 @@
         phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
       { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
     ],
+    fakeJob(id) {
+      const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
+      lines.forEach(([kind, text], n) => setTimeout(() => receive({ ev: 'job', data: { id, kind, text } }), 300 * (n + 1)));
+      setTimeout(() => receive({ ev: 'jobdone', data: { id, ok: false, restartNeeded: false,
+        links: [{ kind: 'folder', target: 'D:\\ALYMAN\\Drivers\\MediaTek', label: 'افتح مجلد التعريف' }, { kind: 'url', target: 'https://example.invalid', label: 'صفحة تنزيل التعريف' }] } }), 1600);
+    },
     async handle(id, cmd, args) {
       await new Promise((r) => setTimeout(r, 350));
       const ok = (data) => ({ id, ok: true, data });
@@ -262,7 +332,21 @@
           { key: 'qc', title: 'كوالكوم', description: 'Qualcomm HS-USB QDLoader 9008', ok: true, infoOnly: false, detail: 'qcser.inf' },
           { key: 'spd', title: 'يونيسوك', description: 'SPRD / Unisoc U2S Diag', ok: false, infoOnly: false, detail: 'غير مثبّت' },
           { key: 'adb', title: 'ADB', description: 'تعريف Android ADB Interface', ok: true, infoOnly: false, detail: '' },
-          { key: 'usbdk', title: 'UsbDk', description: 'مطلوب لبعض أدوات التفليش فقط', ok: false, infoOnly: true, detail: 'غير مثبّت (اختياري)' }]);
+          { key: 'usbdk', title: 'UsbDk', description: 'مطلوب لبعض أدوات التفليش فقط', ok: false, infoOnly: true, detail: 'غير مثبّت (اختياري)' }]
+          .map((r) => Object.assign(r, { install: r.ok ? null : r.key === 'usbdk' ? null : r.key === 'samsung' ? 'Winget' : 'InfFolder' })));
+        case 'pc.info': return ok({ advice: ['اللوحة الأم: gigabyte.com ← ابحث عن B450M DS3H', 'الشيبست: amd.com ← Chipset drivers حسب السوكيت',
+            'كرت الشاشة Radeon RX 580 Series: من فئة Polaris/Vega، استعمل فرع Adrenalin الخاص بها فقط', 'البيوس F62: لا تحدّثه بدون سبب واضح'],
+          info: { machine: 'ALYMAN-PC', os: 'Microsoft Windows 11 Pro (build 26100)', boardVendor: 'Gigabyte Technology Co., Ltd.', boardModel: 'B450M DS3H-CF',
+            bios: 'F62', cpu: 'AMD Ryzen 5 3600 6-Core Processor', ramGb: 15.9, hasBattery: false,
+            gpus: [{ name: 'Radeon RX 580 Series', driverVersion: '31.0.21921.1000' }],
+            disks: [{ name: 'Samsung SSD 870 EVO 500GB', mediaType: 'SSD', sizeGb: 500, health: 'Healthy', healthy: true, temperatureC: 34, wearPercent: 2, powerOnHours: 5210 },
+              { name: 'ST1000DM010-2EP102', mediaType: 'HDD', sizeGb: 1000, health: 'Warning', healthy: false, temperatureC: 41, wearPercent: null, powerOnHours: 31877 }] } });
+        case 'pc.problems': return ok([{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
+          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' } }]);
+        case 'job.start':
+          Mock.fakeJob(1);
+          return ok({ id: 1 });
+        case 'job.stop': case 'shell.open': return ok({});
         case 'usb.scan': return ok(Mock.usb);
         default: return { id, ok: false, error: 'أمر غير معروف' };
       }
@@ -278,4 +362,6 @@
   call('usb.scan').then(renderUsb).catch((e) => toast(e.message));
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
+  if (location.hash === '#pc') show('pc');
+  if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }
 }());

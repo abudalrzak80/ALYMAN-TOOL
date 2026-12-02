@@ -29,7 +29,7 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(0xF4, 0xF6, 0xF9);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_web);
-        _bridge = new Bridge(AppContext.BaseDirectory);
+        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread);
         _usbTimer.Tick += async (_, _) => await PollUsbAsync().ConfigureAwait(true);
         Load += async (_, _) => await StartAsync().ConfigureAwait(true);
         FormClosing += (_, _) => { _usbTimer.Stop(); _closing.Cancel(); };
@@ -111,6 +111,13 @@ internal sealed class MainForm : Form
         try { json = e.WebMessageAsJson; } catch (ArgumentException) { return; }
         string reply = await Task.Run(() => _bridge.HandleAsync(json, _closing.Token)).ConfigureAwait(true);
         Post(reply);
+    }
+
+    private void PostFromAnyThread(string json)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(() => Post(json)); }
+        catch (InvalidOperationException) { }      // the window is closing
     }
 
     private void Post(string json)

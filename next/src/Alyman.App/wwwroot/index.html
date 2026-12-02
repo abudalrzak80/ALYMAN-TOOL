@@ -17,6 +17,7 @@
       <button data-page="home" class="on"><span class="ic" aria-hidden="true">◉</span>الأجهزة الموصولة</button>
       <button data-page="phone"><span class="ic" aria-hidden="true">▣</span>بطاقة الجوال</button>
       <button data-page="drivers"><span class="ic" aria-hidden="true">✓</span>صحّة التعاريف</button>
+      <button data-page="pc"><span class="ic" aria-hidden="true">▤</span>الكمبيوتر</button>
     </nav>
     <div class="side-foot">
       <button id="theme" class="ghost">الوضع الداكن</button>
@@ -51,7 +52,26 @@
         <button id="drv-run" class="primary">ابدأ الفحص</button>
       </header>
       <div id="drv-sum" class="stats"></div>
+      <div id="job" class="card job" hidden>
+        <div class="card-head"><h2 id="job-title">التثبيت</h2><button id="job-stop" class="link">إيقاف</button></div>
+        <div id="job-log" class="log" role="log" aria-live="polite"></div>
+        <div id="job-links" class="job-links"></div>
+      </div>
       <div id="drv-list" class="list"></div>
+    </section>
+
+    <section class="page" id="page-pc" hidden>
+      <header class="head">
+        <div><h1>الكمبيوتر</h1><p class="muted">معلومات العتاد، صحّة الأقراص، والأجهزة التي عليها علامة صفراء</p></div>
+        <button id="pc-run" class="primary">تحديث</button>
+      </header>
+      <div id="pc-info"></div>
+      <h2 class="section">الأقراص</h2>
+      <div id="pc-disks" class="list"></div>
+      <h2 class="section">أجهزة فيها مشكلة</h2>
+      <div id="pc-problems" class="list"></div>
+      <h2 class="section">من أين أجيب التعاريف</h2>
+      <div id="pc-advice" class="card"></div>
     </section>
   </main>
 </div>

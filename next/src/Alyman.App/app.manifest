@@ -4,8 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Phase 2.1 only reads: no administrator prompt. Driver install will ask when it is added. -->
-        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+        <!-- Installing drivers (pnputil) and reading disk health need administrator, as v10 did -->
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

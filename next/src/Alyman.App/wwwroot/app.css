@@ -121,3 +121,19 @@ h2 { font-size: 16px; margin: 0 0 12px; }
 .toast { position: fixed; bottom: 20px; left: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.2); max-width: 420px; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: rot .8s linear infinite; vertical-align: -2px; }
 @keyframes rot { to { transform: rotate(360deg); } }
+
+h2.section { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+.job { margin: 0 0 16px; }
+.log { background: var(--ink); color: #dbe5f0; border-radius: 9px; padding: 10px 14px; max-height: 260px; overflow: auto; font-size: 13px; }
+.log div { padding: 1px 0; overflow-wrap: anywhere; }
+.log .k-Head { color: #fff; font-weight: 700; }
+.log .k-Ok { color: #6fdc9b; }
+.log .k-Warn { color: #f3c063; }
+.log .k-Bad { color: #ff8b80; }
+.log .k-Note { color: #9fc3f0; }
+.log .k-Progress, .log .k-Info { color: #b4c2d3; }
+.job-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.job-links:empty { display: none; }
+.advice { margin: 0; padding-inline-start: 18px; }
+.advice li { margin: 4px 0; }
+.card.flat { margin-top: 0; }

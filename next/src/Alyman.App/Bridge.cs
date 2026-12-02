@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Alyman.Core;
 using Alyman.Core.Drivers;
 using Alyman.Windows;
 
@@ -17,12 +20,26 @@ internal sealed class Bridge : IDisposable
     };
 
     private readonly string _stationRoot;
+    private readonly Action<string> _push;
     private readonly SemaphoreSlim _adbLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _jobGate = new();
     private AdbClient? _adb;
+    private CancellationTokenSource? _job;
+    private int _jobId;
 
-    public Bridge(string stationRoot) => _stationRoot = stationRoot;
+    /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
+    public Bridge(string stationRoot, Action<string> push)
+    {
+        _stationRoot = stationRoot;
+        _push = push;
+    }
 
-    public void Dispose() => _adbLock.Dispose();
+    public void Dispose()
+    {
+        lock (_jobGate) { _job?.Cancel(); _job?.Dispose(); _job = null; }
+        _adbLock.Dispose();
+    }
 
     private async Task<AdbClient> AdbAsync(CancellationToken ct)
     {
@@ -56,7 +73,16 @@ internal sealed class Bridge : IDisposable
                 "phone.list" => await PhoneListAsync(ct).ConfigureAwait(false),
                 "phone.read" => await (await AdbAsync(ct).ConfigureAwait(false)).ReadCardAsync(Serial(args), ct).ConfigureAwait(false),
                 "fastboot.read" => await (await AdbAsync(ct).ConfigureAwait(false)).ReadFastbootAsync(Serial(args), ct).ConfigureAwait(false),
-                "drivers.health" => DriverHealth.Evaluate(await DriverStore.ReadAsync(ct).ConfigureAwait(false)),
+                "drivers.health" => DriverHealth.Evaluate(await DriverStore.ReadAsync(ct).ConfigureAwait(false)).Select(r => new
+                {
+                    r.Key, r.Title, r.Description, r.Ok, r.InfoOnly, r.Detail,
+                    install = DriverInstallPlan.For(r.Key) is { Method: not InstallMethod.WithTool } p ? p.Method.ToString() : null,
+                }).ToList(),
+                "pc.info" => await Task.Run(() => { var i = PcInfo.Read(); return new { info = i, advice = i.Advice() }; }, ct).ConfigureAwait(false),
+                "pc.problems" => await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false),
+                "job.start" => StartJob(args),
+                "job.stop" => StopJob(),
+                "shell.open" => Open(args),
                 _ => throw new BridgeException("أمر غير معروف: " + cmd),
             };
             return JsonSerializer.Serialize(new { id, ok = true, data }, Json);
@@ -76,6 +102,70 @@ internal sealed class Bridge : IDisposable
         var fastboot = await adb.FastbootDevicesAsync(ct).ConfigureAwait(false);
         return new { adbFound = adb.AdbPath is not null, adb = devices, fastboot };
     }
+
+    // ---------- long jobs: one at a time, lines streamed to the page ----------
+
+    private object StartJob(JsonElement args)
+    {
+        string task = Str(args, "task");
+        string arg = Str(args, "arg");
+        Func<IJobLog, CancellationToken, Task<JobResult>> work = task switch
+        {
+            "driver.install" => DriverInstallPlan.For(arg) is { } plan
+                ? (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct)
+                : throw new BridgeException("تعريف غير معروف"),
+            _ => throw new BridgeException("مهمة غير معروفة: " + task),
+        };
+        CancellationTokenSource cts;
+        int id;
+        lock (_jobGate)
+        {
+            if (_job is not null) throw new BridgeException("هناك مهمة قيد التنفيذ، انتظر حتى تنتهي");
+            cts = _job = new CancellationTokenSource();
+            id = ++_jobId;
+        }
+        var log = new PushLog(id, _push);
+        _ = Task.Run(async () =>
+        {
+            JobResult result;
+            try { result = await work(log, cts.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { log.Write(LogKind.Warn, "أُوقفت المهمة"); result = JobResult.Done(false); }
+#pragma warning disable CA1031 // a failed job reports and ends; it must never take the app down
+            catch (Exception e) { log.Write(LogKind.Bad, "خطأ غير متوقّع: " + e.Message); result = JobResult.Done(false); }
+#pragma warning restore CA1031
+            foreach (var l in result.Links) _openable[l.Kind + "|" + l.Target] = 0;
+            lock (_jobGate) { if (ReferenceEquals(_job, cts)) _job = null; }
+            cts.Dispose();
+            _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
+        });
+        return new { id };
+    }
+
+    private object StopJob()
+    {
+        lock (_jobGate) { _job?.Cancel(); }
+        return new { };
+    }
+
+    /// <summary>Opens a folder or page, but only one a job offered: the page cannot open arbitrary paths.</summary>
+    private object Open(JsonElement args)
+    {
+        string kind = Str(args, "kind"), target = Str(args, "target");
+        if (!_openable.ContainsKey(kind + "|" + target)) throw new BridgeException("غير مسموح");
+        if (kind == "folder") Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
+        else if (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal)) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        else throw new BridgeException("غير مسموح");
+        return new { };
+    }
+
+    private sealed class PushLog(int id, Action<string> push) : IJobLog
+    {
+        public void Write(LogKind kind, string text) =>
+            push(JsonSerializer.Serialize(new { ev = "job", data = new { id, kind, text } }, Json));
+    }
+
+    private static string Str(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : string.Empty;
 
     private static string Serial(JsonElement args)
     {
