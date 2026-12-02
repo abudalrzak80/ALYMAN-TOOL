@@ -77,7 +77,7 @@ public static class ProcessRunner
         bool timedOut = false;
         try
         {
-            await p.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+            await ExitedAsync(p, limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -93,6 +93,26 @@ public static class ProcessRunner
         if (!timedOut && p.HasExited) code = p.ExitCode;
         ct.ThrowIfCancellationRequested();
         return new ProcessResult(code, lines, timedOut, true, null);
+    }
+
+    /// <summary>
+    /// Completes when the process itself ends. Process.WaitForExitAsync is not used: with redirected
+    /// output it also waits for the output to close, which a background child can hold open forever.
+    /// </summary>
+    private static async Task ExitedAsync(Process p, CancellationToken ct)
+    {
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handle = new ManualResetEvent(false) { SafeWaitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(p.Handle, ownsHandle: false) };
+        var reg = ThreadPool.RegisterWaitForSingleObject(handle, (_, _) => exited.TrySetResult(), null, Timeout.Infinite, executeOnlyOnce: true);
+        try
+        {
+            using (ct.Register(() => exited.TrySetCanceled(ct)))
+                await exited.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            reg.Unregister(null);
+        }
     }
 
     private static void Collect(List<string> into, TaskCompletionSource end, string? data)
