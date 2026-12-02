@@ -1887,7 +1887,7 @@ function T-DriverHealth {
     if ($miss.Count -eq 0) { OK 'لا يوجد' }
     foreach ($m in $miss) { $md = Phone-Mode $m.DeviceID; WARN ($m.Name + $(if ($md) { '   [' + $md + ' ← ' + (Mode-DriverHint $md) + ']' } else { '' }) + '   code ' + $m.ConfigManagerErrorCode) }
     Prog ''
-    Emit 'drvhealth' @($rows)
+    Emit 'drvhealth' $rows.ToArray()   # ToArray, never the @() operator: on a List[object] it throws "Argument types do not match" in Windows PowerShell 5.1
     Summary
     Save-Report 'Driver-Health.txt'
 }

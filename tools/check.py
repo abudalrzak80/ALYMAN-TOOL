@@ -44,6 +44,16 @@ for p in src_files:
     if t and not t.endswith('\n'):
         bad('%s: does not end with a newline' % p)
 
+# ---------------------------------------------------------------- PowerShell 5.1 pitfalls
+# @($x) where $x is a Generic List[object] crashes Windows PowerShell 5.1 with
+# "Argument types do not match" (PSToObjectArrayBinder). Use $x.ToArray() instead.
+for p in sorted(glob.glob('src/**/*.ps1', recursive=True)):
+    t = text(p)
+    lists = set(re.findall(r'(\$[\w:]+)\s*=\s*New-Object\s+[\'"]?(?:System\.Collections\.Generic\.)?List\[(?:object|psobject|hashtable)\]', t, re.I))
+    for v in lists:
+        for m in re.finditer(r'@\(\s*' + re.escape(v) + r'\s*\)', t):
+            bad('%s:%d: @(%s) on a List[object] breaks Windows PowerShell 5.1, use %s.ToArray()' % (p, t[:m.start()].count('\n') + 1, v, v))
+
 # ---------------------------------------------------------------- engine functions
 func_at = {}
 for p in sorted(glob.glob('src/engine/*.ps1')):
