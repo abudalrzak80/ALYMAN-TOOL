@@ -68,7 +68,11 @@ jobs:
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+$') { throw "bad version: $env:VERSION" }
           $notes = "ALYMAN TOOL $env:VERSION`n`nنزّل ALYMAN.exe وشغّله. يحتاج ويندوز 10 أو 11 (64 بت) و Microsoft Edge WebView2.`nالتغييرات: docs/CHANGELOG.md"
-          gh release create $env:VERSION out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --target $env:GITHUB_SHA --title "ALYMAN TOOL $env:VERSION" --notes $notes
+          # running again for the same version (e.g. after fixing a secret) replaces the files
+          gh release view $env:VERSION *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:VERSION out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --clobber }
+          else { gh release create $env:VERSION out/win-x64/ALYMAN.exe out/win-x64/ALYMAN.exe.sha256 --target $env:GITHUB_SHA --title "ALYMAN TOOL $env:VERSION" --notes $notes }
+          if ($LASTEXITCODE -ne 0) { throw "release failed" }
 
       - name: Sign and publish the update
         if: env.FEED != ''
@@ -97,4 +101,7 @@ jobs:
             sha256 = $sha; size = $exe.Length; notes = "ALYMAN TOOL $env:VERSION"; signature = $sig
           } | ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM out/latest.json
           Get-Content out/latest.json
-          gh release create $env:VERSION out/win-x64/ALYMAN.exe out/latest.json --repo $env:UPDATES_REPO --title "ALYMAN TOOL $env:VERSION" --notes "Automatic update" --latest
+          gh release view $env:VERSION --repo $env:UPDATES_REPO *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:VERSION out/win-x64/ALYMAN.exe out/latest.json --repo $env:UPDATES_REPO --clobber }
+          else { gh release create $env:VERSION out/win-x64/ALYMAN.exe out/latest.json --repo $env:UPDATES_REPO --title "ALYMAN TOOL $env:VERSION" --notes "Automatic update" --latest }
+          if ($LASTEXITCODE -ne 0) { throw "could not publish to $env:UPDATES_REPO: check that UPDATES_REPO_TOKEN has Contents: Read and write on that repository" }
