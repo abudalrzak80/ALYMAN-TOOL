@@ -25,6 +25,7 @@ internal sealed class Bridge : IDisposable
     private readonly string _stationRoot;
     private readonly Action<string> _push;
     private readonly Action _restart;
+    private readonly UpdateService _updates;
     private readonly SemaphoreSlim _adbLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _jobGate = new();
@@ -35,8 +36,10 @@ internal sealed class Bridge : IDisposable
 
     /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
     /// <param name="restart">Starts the app again (after an update was installed).</param>
-    public Bridge(string stationRoot, Action<string> push, Action restart)
+    /// <param name="updates">The silent update, for the About page.</param>
+    public Bridge(string stationRoot, Action<string> push, Action restart, UpdateService updates)
     {
+        _updates = updates;
         _stationRoot = stationRoot;
         _push = push;
         _restart = restart;
@@ -102,6 +105,9 @@ internal sealed class Bridge : IDisposable
                 "job.stop" => StopJob(),
                 "shell.open" => Open(args),
                 "app.restart" => Restart(),
+                "update.status" => _updates.Status(),
+                "update.check" => await _updates.CheckNowAsync(ct).ConfigureAwait(false),
+                "logs.open" => OpenLogs(),
                 _ => throw new BridgeException("أمر غير معروف: " + cmd),
             };
             return JsonSerializer.Serialize(new { id, ok = true, data }, Json);
@@ -110,7 +116,11 @@ internal sealed class Bridge : IDisposable
         catch (BridgeException e) { return Fail(id, e.Message); }
         catch (JsonException) { return Fail(id, "طلب غير صالح"); }
 #pragma warning disable CA1031 // the page must always get an answer; the details go to the reply
-        catch (Exception e) { return Fail(id, "خطأ غير متوقّع: " + e.Message); }
+        catch (Exception e)
+        {
+            AppLog.Error("أمر فشل: " + Trim(requestJson), e);
+            return Fail(id, "خطأ غير متوقّع: " + e.Message);
+        }
 #pragma warning restore CA1031
     }
 
@@ -215,7 +225,12 @@ internal sealed class Bridge : IDisposable
             try { result = await work(log, cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { log.Write(LogKind.Warn, "أُوقفت المهمة"); result = JobResult.Done(false); }
 #pragma warning disable CA1031 // a failed job reports and ends; it must never take the app down
-            catch (Exception e) { log.Write(LogKind.Bad, "خطأ غير متوقّع: " + e.Message); result = JobResult.Done(false); }
+            catch (Exception e)
+            {
+                AppLog.Error("مهمة فشلت: " + task + " " + arg, e);
+                log.Write(LogKind.Bad, "خطأ غير متوقّع: " + e.Message);
+                result = JobResult.Done(false);
+            }
 #pragma warning restore CA1031
             foreach (var l in result.Links) _openable[l.Kind + "|" + l.Target] = 0;
             lock (_jobGate) { if (ReferenceEquals(_job, cts)) _job = null; }
@@ -247,6 +262,16 @@ internal sealed class Bridge : IDisposable
         else throw new BridgeException("غير مسموح");
         return new { };
     }
+
+    /// <summary>Opens the log folder: a fixed place the app chose itself, never a path from the page.</summary>
+    private static object OpenLogs()
+    {
+        if (AppLog.Folder is not { } dir || !Directory.Exists(dir)) throw new BridgeException("لا يوجد مجلد سجل");
+        OpenUnelevated(dir);
+        return new { };
+    }
+
+    private static string Trim(string s) => s.Length <= 200 ? s : s[..200] + "…";
 
     /// <summary>
     /// Opens a folder, file or web page through explorer.exe: explorer hands it to the user's own shell,

@@ -18,6 +18,7 @@
       <button data-page="phone"><span class="ic" aria-hidden="true">▣</span>بطاقة الجوال</button>
       <button data-page="drivers"><span class="ic" aria-hidden="true">✓</span>صحّة التعاريف</button>
       <button data-page="pc"><span class="ic" aria-hidden="true">▤</span>الكمبيوتر</button>
+      <button data-page="about"><span class="ic" aria-hidden="true">ⓘ</span>حول البرنامج</button>
     </nav>
     <div class="side-foot">
       <button id="theme" class="ghost">الوضع الداكن</button>
@@ -80,6 +81,21 @@
       <div id="pc-problems" class="list"></div>
       <h2 class="section">من أين أجيب التعاريف</h2>
       <div id="pc-advice" class="card"></div>
+    </section>
+
+    <section class="page" id="page-about" hidden>
+      <header class="head">
+        <div><h1>حول البرنامج</h1><p class="muted">رقم النسخة، التحديث التلقائي، وسجل الأعطال</p></div>
+      </header>
+      <div id="about-info"></div>
+      <div class="card">
+        <div class="card-head"><h2>التحديث التلقائي</h2><div class="actions"><button id="upd-check" class="primary">افحص الآن</button><button id="upd-restart" class="link" hidden>أعد التشغيل الآن</button></div></div>
+        <div id="upd-state" class="grid"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>سجل الأعطال</h2><button id="logs-open" class="link">افتح مجلد السجل</button></div>
+        <p class="muted" id="logs-path"></p>
+      </div>
     </section>
   </main>
 </div>

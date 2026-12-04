@@ -6,10 +6,37 @@ namespace Alyman.Windows;
 /// <summary>A downloaded, verified update that is already in place for the next start.</summary>
 public sealed record StagedUpdate(string Version, string Notes);
 
+/// <summary>What the last check found.</summary>
+public enum UpdateOutcome
+{
+    NotChecked,
+    UpToDate,
+    Staged,
+    FeedUnavailable,
+    BadSignature,
+    BadDownload,
+    Blocked,
+}
+
+/// <summary>How this start relates to the last update.</summary>
+public enum StartupState
+{
+    /// <summary>No update waiting to be confirmed.</summary>
+    Normal,
+    /// <summary>First starts of a new version: the previous exe is kept until this one shows its window.</summary>
+    Trial,
+    /// <summary>The new version failed to start too often; the previous exe is back and must be started.</summary>
+    RolledBack,
+}
+
+public sealed record StartupResult(StartupState State, string Version);
+
 /// <summary>
 /// Silent updates. Downloads the newer exe in the background, checks its signature, size and SHA-256,
 /// then swaps it in: a running exe may be renamed on Windows, so ALYMAN.exe → ALYMAN.exe.old and the new
-/// file takes its name. The next start runs the new version; the .old file is removed then.
+/// file takes its name. ALYMAN.exe.pending marks the new version as on trial: the .old file is kept until the
+/// new version confirms that its window came up. If it fails to start <see cref="MaxTrialStarts"/> times,
+/// the previous exe is put back and that version goes to ALYMAN.exe.skip so it is not downloaded again.
 /// </summary>
 public sealed class Updater : IDisposable
 {
@@ -33,27 +60,93 @@ public sealed class Updater : IDisposable
         _http.DefaultRequestHeaders.Add("User-Agent", "ALYMAN-Updater");
     }
 
+    /// <summary>Starts of a new version that may end without confirmation before the previous exe comes back.</summary>
+    public const int MaxTrialStarts = 2;
+
+    public UpdateOutcome LastOutcome { get; private set; }
+
     public void Dispose() => _http.Dispose();
 
-    /// <summary>Removes the previous exe left by the last update. Called at start; never throws.</summary>
+    /// <summary>Removes what the last update left behind. Never throws.</summary>
     public static void CleanUp(string exePath)
     {
-        try { File.Delete(exePath + ".old"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        TryDelete(exePath + ".old");
+        TryDelete(exePath + ".bad");
+    }
+
+    /// <summary>
+    /// Called first thing at every start. Counts starts of a version on trial and, after
+    /// <see cref="MaxTrialStarts"/> starts that never confirmed, puts the previous exe back. Never throws.
+    /// </summary>
+    public static StartupResult Startup(string exePath)
+    {
+        string pending = exePath + ".pending", old = exePath + ".old";
+        try
+        {
+            if (!File.Exists(pending)) { CleanUp(exePath); return new(StartupState.Normal, string.Empty); }
+            string[] lines = File.ReadAllLines(pending);
+            string version = lines.Length > 0 ? lines[0].Trim() : string.Empty;
+            int starts = lines.Length > 1 && int.TryParse(lines[1], out int n) ? n : 0;
+            if (!File.Exists(old)) { TryDelete(pending); return new(StartupState.Normal, version); }
+            if (starts >= MaxTrialStarts)
+            {
+                File.Move(exePath, exePath + ".bad", overwrite: true);
+                try { File.Move(old, exePath); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    File.Move(exePath + ".bad", exePath);   // keep at least the one we have
+                    throw;
+                }
+                File.WriteAllText(exePath + ".skip", version);
+                TryDelete(pending);
+                return new(StartupState.RolledBack, version);
+            }
+            File.WriteAllLines(pending, [version, (starts + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            return new(StartupState.Trial, version);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new(StartupState.Normal, string.Empty);
+        }
+    }
+
+    /// <summary>The new version is up and working: forget the trial and remove the previous exe. True when a trial ended.</summary>
+    public static bool Confirm(string exePath)
+    {
+        if (!File.Exists(exePath + ".pending")) return false;
+        TryDelete(exePath + ".pending");
+        CleanUp(exePath);
+        return true;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private bool IsBlocked(string version)
+    {
+        try { return File.Exists(_exePath + ".skip") && File.ReadAllText(_exePath + ".skip").Trim() == version; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Checks the feed; when a newer signed version exists, downloads, verifies and installs it. Null when nothing changed.</summary>
     public async Task<StagedUpdate?> CheckAndStageAsync(CancellationToken ct)
     {
+        LastOutcome = UpdateOutcome.NotChecked;
         string json;
         using (var probe = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             probe.CancelAfter(TimeSpan.FromSeconds(20));
             using var resp = await _http.GetAsync(_feed, HttpCompletionOption.ResponseHeadersRead, probe.Token).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength > 64 * 1024) return null;
+            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength > 64 * 1024) return Outcome(UpdateOutcome.FeedUnavailable);
             json = await resp.Content.ReadAsStringAsync(probe.Token).ConfigureAwait(false);
         }
         var m = UpdateManifest.Parse(json);
-        if (m is null || !m.IsNewerThan(_current) || !m.SignatureValid(_publicKey)) return null;
+        if (m is null) return Outcome(UpdateOutcome.FeedUnavailable);
+        if (!m.IsNewerThan(_current)) return Outcome(UpdateOutcome.UpToDate);
+        if (!m.SignatureValid(_publicKey)) return Outcome(UpdateOutcome.BadSignature);
+        if (IsBlocked(m.Version)) return Outcome(UpdateOutcome.Blocked);
 
         string dir = Path.GetDirectoryName(_exePath)!;
         string part = Path.Combine(dir, "ALYMAN.exe.download");
@@ -70,18 +163,19 @@ public sealed class Updater : IDisposable
                 while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
                 {
                     total += n;
-                    if (total > m.Size) return null;       // more than announced: not our file
+                    if (total > m.Size) return Outcome(UpdateOutcome.BadDownload);   // more than announced: not our file
                     await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                 }
-                if (total != m.Size) return null;
+                if (total != m.Size) return Outcome(UpdateOutcome.BadDownload);
             }
             string hash;
             await using (var f = File.OpenRead(part))
                 hash = Convert.ToHexString(await SHA256.HashDataAsync(f, ct).ConfigureAwait(false)).ToLowerInvariant();
-            if (hash != m.Sha256) return null;
+            if (hash != m.Sha256) return Outcome(UpdateOutcome.BadDownload);
 
             string old = _exePath + ".old";
             CleanUp(_exePath);
+            TryDelete(_exePath + ".pending");
             File.Move(_exePath, old);
             try { File.Move(part, _exePath); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -89,11 +183,21 @@ public sealed class Updater : IDisposable
                 File.Move(old, _exePath);                    // put the working exe back
                 throw;
             }
+            // the trial marker: without it the new version simply runs and the old exe is removed at its start
+            try { File.WriteAllLines(_exePath + ".pending", [m.Version, "0"]); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            LastOutcome = UpdateOutcome.Staged;
             return new StagedUpdate(m.Version, m.Notes);
         }
         finally
         {
-            try { File.Delete(part); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            TryDelete(part);
         }
+    }
+
+    private StagedUpdate? Outcome(UpdateOutcome o)
+    {
+        LastOutcome = o;
+        return null;
     }
 }

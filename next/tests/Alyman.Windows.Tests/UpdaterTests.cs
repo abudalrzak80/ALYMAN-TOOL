@@ -53,8 +53,58 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe));
         Assert.Equal("old version", await File.ReadAllTextAsync(Exe + ".old"));
         Assert.False(File.Exists(Exe + ".download"));
-        Updater.CleanUp(Exe);
+        Assert.Equal(UpdateOutcome.Staged, u.LastOutcome);
+        Assert.Equal(["11.1.0", "0"], await File.ReadAllLinesAsync(Exe + ".pending"));
+    }
+
+    [Fact]
+    public async Task A_new_version_that_starts_confirms_and_removes_the_old_exe()
+    {
+        using (var u = Make()) await u.CheckAndStageAsync(CancellationToken.None);
+        Assert.Equal(StartupState.Trial, Updater.Startup(Exe).State);
+        Assert.True(File.Exists(Exe + ".old"));                 // kept while on trial
+        Assert.True(Updater.Confirm(Exe));
         Assert.False(File.Exists(Exe + ".old"));
+        Assert.False(File.Exists(Exe + ".pending"));
+        Assert.False(Updater.Confirm(Exe));
+        Assert.Equal(StartupState.Normal, Updater.Startup(Exe).State);
+        Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe));
+    }
+
+    [Fact]
+    public async Task A_new_version_that_never_starts_is_rolled_back_and_not_downloaded_again()
+    {
+        using (var u = Make()) await u.CheckAndStageAsync(CancellationToken.None);
+        for (int i = 0; i < Updater.MaxTrialStarts; i++) Assert.Equal(StartupState.Trial, Updater.Startup(Exe).State);
+        var r = Updater.Startup(Exe);
+        Assert.Equal(StartupState.RolledBack, r.State);
+        Assert.Equal("11.1.0", r.Version);
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
+        Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe + ".bad"));
+        Assert.False(File.Exists(Exe + ".pending"));
+        Assert.False(File.Exists(Exe + ".old"));
+
+        using (var again = Make())
+        {
+            Assert.Null(await again.CheckAndStageAsync(CancellationToken.None));
+            Assert.Equal(UpdateOutcome.Blocked, again.LastOutcome);
+        }
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
+
+        Assert.Equal(StartupState.Normal, Updater.Startup(Exe).State);   // the restored exe starts normally
+        Assert.False(File.Exists(Exe + ".bad"));
+        using (var later = Make(version: "11.2.0"))                    // a fixed, newer version still comes
+            Assert.NotNull(await later.CheckAndStageAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public void A_start_without_an_update_or_with_a_lost_old_exe_is_normal()
+    {
+        Assert.Equal(StartupState.Normal, Updater.Startup(Exe).State);
+        File.WriteAllLines(Exe + ".pending", ["11.1.0", "5"]);         // marker without the previous exe: nothing to go back to
+        Assert.Equal(StartupState.Normal, Updater.Startup(Exe).State);
+        Assert.False(File.Exists(Exe + ".pending"));
+        Assert.Equal("old version", File.ReadAllText(Exe));
     }
 
     [Fact]
@@ -69,10 +119,86 @@ public sealed class UpdaterTests : IDisposable
             Make(version: "11.0.0"),                            // not newer
         })
         {
-            using (u) Assert.Null(await u.CheckAndStageAsync(CancellationToken.None));
+            using (u)
+            {
+                Assert.Null(await u.CheckAndStageAsync(CancellationToken.None));
+                Assert.NotEqual(UpdateOutcome.Staged, u.LastOutcome);
+            }
             Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
             Assert.False(File.Exists(Exe + ".old"));
             Assert.False(File.Exists(Exe + ".download"));
         }
+    }
+
+    [Fact]
+    public async Task Outcomes_say_why_nothing_was_installed()
+    {
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        (Updater u, UpdateOutcome want)[] cases =
+        [
+            (Make(version: "11.0.0"), UpdateOutcome.UpToDate),
+            (Make(signer: other), UpdateOutcome.BadSignature),
+            (Make(served: "evil"u8.ToArray()), UpdateOutcome.BadDownload),
+        ];
+        foreach (var (u, want) in cases)
+            using (u)
+            {
+                await u.CheckAndStageAsync(CancellationToken.None);
+                Assert.Equal(want, u.LastOutcome);
+            }
+    }
+}
+
+public sealed class FileLogTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "alyman-log-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    [Fact]
+    public void Writes_one_line_per_message_with_the_error_indented()
+    {
+        var day = new DateTime(2026, 12, 4, 18, 5, 9);
+        var log = FileLog.Open(() => day, Path.Combine(_dir, "a"))!;
+        log.Info("تشغيل");
+        log.Warn("سطر\nمزيّف [ERR]");
+        log.Error("فشل", new InvalidOperationException("boom"));
+        string[] lines = File.ReadAllLines(log.FileFor(day));
+        Assert.Equal("18:05:09 [INF] تشغيل", lines[0]);
+        Assert.Equal("18:05:09 [WRN] سطر ⏎ مزيّف [ERR]", lines[1]);
+        Assert.Equal("18:05:09 [ERR] فشل", lines[2]);
+        Assert.StartsWith("    System.InvalidOperationException: boom", lines[3], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Old_files_are_removed_and_a_full_day_stops_growing()
+    {
+        var today = new DateTime(2026, 12, 4);
+        string folder = Path.Combine(_dir, "b");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "alyman-2026-11-01.log"), "old");
+        File.WriteAllText(Path.Combine(folder, "alyman-2026-11-25.log"), "recent");
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "not ours");
+        var log = FileLog.Open(() => today, folder)!;
+        Assert.False(File.Exists(Path.Combine(folder, "alyman-2026-11-01.log")));
+        Assert.True(File.Exists(Path.Combine(folder, "alyman-2026-11-25.log")));
+        Assert.True(File.Exists(Path.Combine(folder, "notes.txt")));
+
+        File.WriteAllBytes(log.FileFor(today), new byte[FileLog.MaxBytes]);
+        log.Info("x");
+        Assert.Equal(FileLog.MaxBytes, new FileInfo(log.FileFor(today)).Length);
+    }
+
+    [Fact]
+    public void Falls_back_to_the_next_folder()
+    {
+        string blocker = Path.Combine(_dir, "file");
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(blocker, "a file, not a folder");
+        var log = FileLog.Open(null, Path.Combine(blocker, "logs"), Path.Combine(_dir, "c"));
+        Assert.Equal(Path.Combine(_dir, "c"), log!.Folder);
     }
 }

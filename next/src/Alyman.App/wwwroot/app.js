@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') loadBackups(); if (page === 'pc') { loadTools(); runPc(); } }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') loadBackups(); if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -416,6 +416,41 @@
     } catch (e) { fill($('pc-tools'), h('div', { class: 'empty' }, e.message)); }
   }
 
+  // ---------- about ----------
+  let info = {};
+  let infoReady = null;
+  function when(iso) {
+    if (!iso) return 'لم يُفحص بعد';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-SY', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  function renderUpdate(s) {
+    fill($('upd-state'),
+      kv('النسخة الحالية', s.version ? 'v' + s.version : '', true),
+      h('div', { class: 'kv' }, h('span', null, 'الحالة'), h('b', null,
+        !s.enabled ? chip('plain', 'غير مفعّل') : s.ready ? chip('ok', 'نسخة ' + s.ready + ' جاهزة') : chip('info', 'مفعّل'))),
+      kv('آخر فحص', when(s.lastCheck)),
+      kv('النتيجة', s.lastResult));
+    $('upd-check').disabled = !s.enabled || !!s.ready;
+    $('upd-restart').hidden = !s.ready;
+    $('logs-path').replaceChildren(s.logs ? ltr(s.logs) : 'لا يوجد مجلد سجل قابل للكتابة');
+    $('logs-open').disabled = !s.logs;
+  }
+  async function loadAbout() {
+    await infoReady;
+    fill($('about-info'), h('div', { class: 'card' }, h('div', { class: 'grid' },
+      kv('النسخة', info.version ? 'v' + info.version : '', true), kv('الكمبيوتر', info.machine, true),
+      kv('ويندوز', info.os, true), kv('مجلد البرنامج', info.station, true))));
+    try { renderUpdate(await call('update.status')); } catch (e) { toast(e.message); }
+  }
+  $('upd-check').addEventListener('click', async () => {
+    const btn = $('upd-check'); btn.disabled = true;
+    const old = btn.textContent; btn.replaceChildren(h('span', { class: 'spin' }), ' جاري الفحص…');
+    try { renderUpdate(await call('update.check')); } catch (e) { toast(e.message); btn.disabled = false; } finally { btn.textContent = old; }
+  });
+  $('upd-restart').addEventListener('click', () => call('app.restart').catch((e) => toast(e.message)));
+  $('logs-open').addEventListener('click', () => call('logs.open').catch((e) => toast(e.message)));
+
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
     usb: [
@@ -427,6 +462,7 @@
         phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
       { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
     ],
+    upd: { version: '11.0.1', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
       lines.forEach(([kind, text], n) => setTimeout(() => receive({ ev: 'job', data: { id, kind, text } }), 300 * (n + 1)));
@@ -437,7 +473,7 @@
       await new Promise((r) => setTimeout(r, 350));
       const ok = (data) => ({ id, ok: true, data });
       switch (cmd) {
-        case 'app.info': return ok({ version: '11.0.0', machine: 'معاينة', os: '', station: '' });
+        case 'app.info': return ok({ version: '11.0.1', machine: 'معاينة', os: 'Microsoft Windows NT 10.0.26100.0', station: 'C:\\ALYMAN\\' });
         case 'phone.list': return ok({ adbFound: true, fastboot: ['7a1b2c3d'], adb: [
           { serial: 'R58M12ABCDE', state: 'Device', model: 'SM A515F', product: 'a51nsxx', deviceName: 'a51', transportId: '3', usable: true },
           { serial: 'HJK9X21', state: 'Unauthorized', model: '', product: '', deviceName: '', transportId: '4', usable: false }] });
@@ -466,7 +502,12 @@
         case 'job.start':
           Mock.fakeJob(1);
           return ok({ id: 1 });
-        case 'job.stop': case 'shell.open': case 'app.restart': return ok({});
+        case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': return ok({});
+        case 'update.status': return ok(Mock.upd);
+        case 'update.check':
+          await new Promise((r) => setTimeout(r, 900));
+          Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });
+          return ok(Mock.upd);
         case 'repair.list': return ok([
           { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },
           { key: 'sysrepair', title: 'إصلاح ملفات ويندوز', description: 'DISM ثم SFC ثم فحص القرص (قراءة فقط). قد يأخذ حتى ساعة', needsRestart: false, warning: '' },
@@ -490,12 +531,14 @@
   onEvent('update', (u) => {
     $('update-text').textContent = 'تحديث جديد ' + u.version + ' جاهز، وسيعمل تلقائياً عند فتح البرنامج المرة القادمة';
     $('update').hidden = false;
+    if (loaded.about) loadAbout();
   });
   $('update-restart').addEventListener('click', () => call('app.restart').catch((e) => toast(e.message)));
 
   // ---------- start ----------
   $('preview').hidden = !preview;
-  call('app.info').then((i) => {
+  infoReady = call('app.info').then((i) => {
+    info = i;
     $('ver').textContent = i.version ? 'v' + i.version : '';
     $('machine').textContent = i.machine || '';
   }).catch(() => { /* info is cosmetic */ });
@@ -503,6 +546,7 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#about') show('about');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
   if (location.hash === '#watch') {
     setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_04E8&PID_685D\\9', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM9', driverOk: true,

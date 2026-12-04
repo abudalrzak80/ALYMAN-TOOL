@@ -65,6 +65,7 @@ bdi { unicode-bidi: isolate; direction: ltr; }
 .side-foot .muted { color: #8496ac; }
 
 .main { overflow: auto; padding: 24px 28px 40px; }
+[hidden] { display: none !important; }
 .banner { background: var(--info-soft); color: var(--info); border-radius: 10px; padding: 8px 14px; margin-bottom: 16px; font-size: 13px; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 h1 { font-size: 22px; margin: 0; }

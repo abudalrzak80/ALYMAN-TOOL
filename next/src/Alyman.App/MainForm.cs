@@ -13,10 +13,12 @@ internal sealed class MainForm : Form
 
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     private readonly Bridge _bridge;
+    private readonly UpdateService _updates;
     private readonly CancellationTokenSource _closing = new();
     private readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = 1200 };
     private string _lastUsb = string.Empty;
     private bool _usbBusy;
+    private int _confirmed;
 
     public MainForm()
     {
@@ -29,7 +31,8 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(0xF4, 0xF6, 0xF9);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_web);
-        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart));
+        _updates = new UpdateService(s => PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json)));
+        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart), _updates);
         _usbTimer.Tick += async (_, _) => await PollUsbAsync().ConfigureAwait(true);
         Load += async (_, _) => await StartAsync().ConfigureAwait(true);
         FormClosing += (_, _) => { _usbTimer.Stop(); _closing.Cancel(); };
@@ -37,7 +40,7 @@ internal sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _usbTimer.Dispose(); _closing.Dispose(); _web.Dispose(); _bridge.Dispose(); }
+        if (disposing) { _usbTimer.Dispose(); _closing.Dispose(); _web.Dispose(); _bridge.Dispose(); _updates.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -51,6 +54,7 @@ internal sealed class MainForm : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            AppLog.Error("WebView2 غير مثبّت");
             MessageBox.Show(this, "مكوّن Microsoft Edge WebView2 غير مثبّت على هذا الكمبيوتر.\nثبّته من موقع مايكروسوفت ثم افتح البرنامج من جديد.",
                 "ALYMAN", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             Close();
@@ -74,39 +78,14 @@ internal sealed class MainForm : Form
         core.WebMessageReceived += OnMessage;
         core.Navigate(Origin + "/index.html");
         _usbTimer.Start();
-        _ = CheckUpdatesAsync();
-    }
-
-    /// <summary>Checks for an update now and every 6 hours while the app stays open. Silent: failures are ignored.</summary>
-    private async Task CheckUpdatesAsync()
-    {
-        using var updater = AppUpdate.Create();
-        if (updater is null) return;
-        var token = _closing.Token;
-        await Task.Delay(TimeSpan.FromSeconds(15), token).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(true);
-        while (!token.IsCancellationRequested)
-        {
-            try
-            {
-                var staged = await Task.Run(() => updater.CheckAndStageAsync(token), token).ConfigureAwait(true);
-                if (staged is not null)
-                {
-                    Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = staged }, Bridge.Json));
-                    return;
-                }
-            }
-            catch (OperationCanceledException) { return; }
-#pragma warning disable CA1031 // no network, server down, disk full…: try again later, never bother the technician
-            catch (Exception) { }
-#pragma warning restore CA1031
-            await Task.Delay(TimeSpan.FromHours(6), token).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(true);
-        }
+        _ = Task.Run(() => _updates.RunAsync(_closing.Token));
     }
 
     /// <summary>Starts the (already updated) exe again and closes this window.</summary>
     internal void Restart()
     {
         if (AppUpdate.ExePath is not { } exe) return;
+        AppLog.Info("إعادة تشغيل لتفعيل التحديث");
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose();
         Close();
     }
@@ -145,6 +124,9 @@ internal sealed class MainForm : Form
         if (IsDisposed || _closing.IsCancellationRequested) return;
         string json;
         try { json = e.WebMessageAsJson; } catch (ArgumentException) { return; }
+        // the page is up and talking: a new version on trial has proved it starts
+        if (Interlocked.Exchange(ref _confirmed, 1) == 0 && AppUpdate.ExePath is { } exe && Updater.Confirm(exe))
+            AppLog.Info("النسخة الجديدة اشتغلت بنجاح، حُذفت النسخة السابقة");
         var token = _closing.Token;
         string reply = await Task.Run(() => _bridge.HandleAsync(json, token)).ConfigureAwait(true);
         Post(reply);
