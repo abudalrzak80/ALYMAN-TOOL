@@ -3,7 +3,7 @@ using Alyman.Windows;
 namespace Alyman.App;
 
 /// <summary>
-/// Runs the silent update: a check 15 s after start, then every 6 hours, and on demand from the About page.
+/// Runs the silent update: a check 5 s after start, then every 6 hours, and on demand from the About page.
 /// Keeps what the last check found so the page can show it. One check at a time.
 /// </summary>
 internal sealed class UpdateService : IDisposable
@@ -34,7 +34,8 @@ internal sealed class UpdateService : IDisposable
                 version = AppUpdate.Current.ToString(3),
                 enabled = _updater is not null,
                 lastCheck = _lastCheck,
-                lastResult = _updater is null ? "التحديث التلقائي غير مفعّل في هذه النسخة" : _lastResult,
+                lastResult = _updater is null ? "التحديث التلقائي غير مفعّل: هذه نسخة تطوير وليست من صفحة Releases" : _lastResult,
+                exe = AppUpdate.ExePath,
                 ready = _ready?.Version,
                 logs = AppLog.Folder,
             };
@@ -89,10 +90,11 @@ internal sealed class UpdateService : IDisposable
     /// <summary>The background loop; ends when the app closes or a version is ready.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        if (_updater is null) return;
+        if (_updater is null) { AppLog.Warn("التحديث التلقائي غير مفعّل في هذه النسخة"); return; }
+        AppLog.Info("التحديث التلقائي مفعّل: " + AppUpdate.ExePath);
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             while (true)
             {
                 await CheckNowAsync(ct).ConfigureAwait(false);

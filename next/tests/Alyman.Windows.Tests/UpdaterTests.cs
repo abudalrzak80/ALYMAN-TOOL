@@ -31,7 +31,7 @@ public sealed class UpdaterTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) => Task.FromResult(answer(r.RequestUri!));
     }
 
-    private Updater Make(string version = "11.1.0", byte[]? served = null, string? hash = null, ECDsa? signer = null)
+    private Updater Make(string version = "11.1.0", byte[]? served = null, string? hash = null, ECDsa? signer = null, string? exe = null)
     {
         hash ??= Convert.ToHexString(SHA256.HashData(NewExe)).ToLowerInvariant();
         long size = NewExe.Length;
@@ -41,7 +41,7 @@ public sealed class UpdaterTests : IDisposable
         {
             Content = u.AbsolutePath.EndsWith(".json", StringComparison.Ordinal) ? new StringContent(json) : new ByteArrayContent(served ?? NewExe),
         });
-        return new Updater(Feed, _key.ExportSubjectPublicKeyInfo(), Exe, new Version(11, 0, 0, 0), handler);
+        return new Updater(Feed, _key.ExportSubjectPublicKeyInfo(), exe ?? Exe, new Version(11, 0, 0, 0), handler);
     }
 
     [Fact]
@@ -55,6 +55,19 @@ public sealed class UpdaterTests : IDisposable
         Assert.False(File.Exists(Exe + ".download"));
         Assert.Equal(UpdateOutcome.Staged, u.LastOutcome);
         Assert.Equal(["11.1.0", "0"], await File.ReadAllLinesAsync(Exe + ".pending"));
+    }
+
+    [Fact]
+    public async Task A_renamed_exe_still_updates_in_place()
+    {
+        string renamed = Path.Combine(_dir, "ALYMAN (1).exe");     // what a browser makes of a second download
+        File.WriteAllText(renamed, "old version");
+        using (var u = Make(exe: renamed)) Assert.NotNull(await u.CheckAndStageAsync(CancellationToken.None));
+        Assert.Equal(NewExe, await File.ReadAllBytesAsync(renamed));
+        Assert.Equal(StartupState.Trial, Updater.Startup(renamed).State);
+        Assert.True(Updater.Confirm(renamed));
+        Assert.False(File.Exists(renamed + ".old"));
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe));   // the other copy is untouched
     }
 
     [Fact]

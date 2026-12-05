@@ -149,7 +149,7 @@ public sealed class Updater : IDisposable
         if (IsBlocked(m.Version)) return Outcome(UpdateOutcome.Blocked);
 
         string dir = Path.GetDirectoryName(_exePath)!;
-        string part = Path.Combine(dir, "ALYMAN.exe.download");
+        string part = _exePath + ".download";
         try
         {
             using (var resp = await _http.GetAsync(new Uri(m.Url), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))

@@ -433,7 +433,8 @@
       h('div', { class: 'kv' }, h('span', null, 'الحالة'), h('b', null,
         !s.enabled ? chip('plain', 'غير مفعّل') : s.ready ? chip('ok', 'نسخة ' + s.ready + ' جاهزة') : chip('info', 'مفعّل'))),
       kv('آخر فحص', when(s.lastCheck)),
-      kv('النتيجة', s.lastResult));
+      kv('النتيجة', s.lastResult),
+      s.exe ? kv('ملف البرنامج', s.exe, true) : null);
     $('upd-check').disabled = !s.enabled || !!s.ready;
     $('upd-restart').hidden = !s.ready;
     $('logs-path').replaceChildren(s.logs ? ltr(s.logs) : 'لا يوجد مجلد سجل قابل للكتابة');
@@ -465,7 +466,7 @@
         phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
       { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
     ],
-    upd: { version: '11.0.1', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
+    upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
       lines.forEach(([kind, text], n) => setTimeout(() => receive({ ev: 'job', data: { id, kind, text } }), 300 * (n + 1)));

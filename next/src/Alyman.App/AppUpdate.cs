@@ -12,11 +12,18 @@ internal static class AppUpdate
 
     public static Version Current => typeof(AppUpdate).Assembly.GetName().Version ?? new Version(0, 0, 0);
 
-    /// <summary>The running exe, or null when this is not the published ALYMAN.exe (a debug run).</summary>
+    /// <summary>
+    /// The running exe, whatever it is called: a browser may save it as "ALYMAN (1).exe" and the update must
+    /// still work. Null only when the app runs through dotnet.exe (a development run).
+    /// </summary>
     public static string? ExePath =>
-        Environment.ProcessPath is { } p && Path.GetFileName(p).Equals("ALYMAN.exe", StringComparison.OrdinalIgnoreCase) ? p : null;
+        Environment.ProcessPath is { } p && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && !Path.GetFileName(p).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) ? p : null;
 
-    /// <summary>The updater, or null when this build has no feed/key or does not run as ALYMAN.exe.</summary>
+    /// <summary>True when this is a release build: it carries the update feed and key.</summary>
+    public static bool IsReleaseBuild => Meta("UpdateFeed").Length > 0 && Meta("UpdateKey").Length > 0;
+
+    /// <summary>The updater, or null when this build has no feed/key (a development build).</summary>
     public static Updater? Create()
     {
         string feed = Meta("UpdateFeed"), key = Meta("UpdateKey");
