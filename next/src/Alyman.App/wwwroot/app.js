@@ -307,7 +307,8 @@
           h('div', { class: 'body' }, h('div', { class: 'title' }, r.title), h('div', { class: 'sub' }, r.description),
             r.detail ? h('div', { class: 'hint' }, r.detail) : null),
           chip(kind, r.ok ? 'سليم' : r.infoOnly ? 'اختياري' : 'ناقص'),
-          !r.ok && r.install ? h('button', { class: 'link', on: { click: () => startInstall(r.key, r.title) } }, 'تثبيت') : null);
+          !r.ok && r.install ? h('button', { class: 'link', on: { click: () => startInstall(r.key, r.title) } }, 'تثبيت') : null,
+          !r.ok && r.key === 'mtp' ? h('button', { class: 'link', on: { click: () => { if (window.confirm('إصلاح MTP الجذري\n\nسيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين\n\nمتابعة؟')) startJob('repair', 'mtpfix', 'إصلاح MTP الجذري', runDrivers); } } }, 'إصلاح جذري') : null);
       }));
     } catch (e) {
       fill($('drv-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
@@ -394,7 +395,9 @@
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.instanceId)),
           h('div', { class: 'sub' }, p.meaning, p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
           p.fix ? h('div', { class: 'hint' }, p.fix) : null),
-        chip('plain', 'رمز ' + p.code)))
+        chip('plain', 'رمز ' + p.code),
+        p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
+          startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
@@ -488,8 +491,9 @@
           { key: 'qc', title: 'كوالكوم', description: 'Qualcomm HS-USB QDLoader 9008', ok: true, infoOnly: false, detail: 'qcser.inf' },
           { key: 'spd', title: 'يونيسوك', description: 'SPRD / Unisoc U2S Diag', ok: false, infoOnly: false, detail: 'غير مثبّت' },
           { key: 'adb', title: 'ADB', description: 'تعريف Android ADB Interface', ok: true, infoOnly: false, detail: '' },
+          { key: 'mtp', title: 'MTP (نقل الملفات)', description: 'تعريف ويندوز الأصلي', ok: false, infoOnly: false, detail: 'في فلتر غريب على فئة MTP' },
           { key: 'usbdk', title: 'UsbDk', description: 'مطلوب لبعض أدوات التفليش فقط', ok: false, infoOnly: true, detail: 'غير مثبّت (اختياري)' }]
-          .map((r) => Object.assign(r, { install: r.ok ? null : r.key === 'usbdk' ? null : r.key === 'samsung' ? 'Winget' : 'InfFolder' })));
+          .map((r) => Object.assign(r, { install: r.ok ? null : r.key === 'usbdk' || r.key === 'mtp' ? null : r.key === 'samsung' ? 'Winget' : 'InfFolder' })));
         case 'pc.info': return ok({ advice: ['اللوحة الأم: gigabyte.com ← ابحث عن B450M DS3H', 'الشيبست: amd.com ← Chipset drivers حسب السوكيت',
             'كرت الشاشة Radeon RX 580 Series: من فئة Polaris/Vega، استعمل فرع Adrenalin الخاص بها فقط', 'البيوس F62: لا تحدّثه بدون سبب واضح'],
           info: { machine: 'ALYMAN-PC', os: 'Microsoft Windows 11 Pro (build 26100)', boardVendor: 'Gigabyte Technology Co., Ltd.', boardModel: 'B450M DS3H-CF',
@@ -509,6 +513,7 @@
           Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });
           return ok(Mock.upd);
         case 'repair.list': return ok([
+          { key: 'mtpfix', title: 'إصلاح MTP الجذري', description: 'لما الجوال ما بيبين بنقل الملفات أو بترجع العلامة الصفراء: يفحص السبب الحقيقي ويصلحه، مع نسخة احتياطية من الريجستري', needsRestart: false, warning: 'سيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين' },
           { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },
           { key: 'sysrepair', title: 'إصلاح ملفات ويندوز', description: 'DISM ثم SFC ثم فحص القرص (قراءة فقط). قد يأخذ حتى ساعة', needsRestart: false, warning: '' },
           { key: 'wureset', title: 'تصفير ويندوز أبديت', description: 'يوقف خدمات التحديث ويعيد بناء مجلّدَي التحديث', needsRestart: true, warning: 'سيتم إيقاف خدمات التحديث مؤقتاً' },

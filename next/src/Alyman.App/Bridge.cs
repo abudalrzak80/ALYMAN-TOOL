@@ -206,8 +206,13 @@ internal sealed class Bridge : IDisposable
                 ? (log, ct) => DriverBackupStore.RestoreAsync(_stationRoot, arg, log, ct)
                 : throw new BridgeException("اسم النسخة غير صالح"),
             "repair" => RepairTool.For(arg) is { } tool
-                ? (log, ct) => PcRepair.RunAsync(tool, log, ct)
+                ? tool.Key == "mtpfix"
+                    ? (log, ct) => MtpRepair.FixAsync(_stationRoot, log, ct)
+                    : (log, ct) => PcRepair.RunAsync(tool, log, ct)
                 : throw new BridgeException("أداة غير معروفة"),
+            "driver.bind" => BindArgs(arg) is var (kind, device)
+                ? (log, ct) => MtpRepair.BindAsync(device, kind, log, ct)
+                : throw new BridgeException("طلب ربط غير صالح"),
             _ => throw new BridgeException("مهمة غير معروفة: " + task),
         };
         CancellationTokenSource cts;
@@ -238,6 +243,19 @@ internal sealed class Bridge : IDisposable
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
         });
         return new { id };
+    }
+
+    /// <summary>"auto|USB\VID_…" or "mtp|…": the kind, then the device instance ID.</summary>
+    private static (BindKind Kind, string Device)? BindArgs(string arg)
+    {
+        int i = arg.IndexOf('|', StringComparison.Ordinal);
+        if (i < 1) return null;
+        string device = arg[(i + 1)..];
+        BindKind? kind = arg[..i] switch
+        {
+            "auto" => BindKind.None, "mtp" => BindKind.Mtp, "adb" => BindKind.Adb, "fastboot" => BindKind.Fastboot, "serial" => BindKind.Serial, _ => null,
+        };
+        return kind is { } k && Mtp.IsValidInstanceId(device) ? (k, device) : null;
     }
 
     private object Restart()

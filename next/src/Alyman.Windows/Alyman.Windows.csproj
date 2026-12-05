@@ -9,6 +9,9 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Alyman.Windows.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Alyman.Core\Alyman.Core.csproj" />
   </ItemGroup>
 </Project>

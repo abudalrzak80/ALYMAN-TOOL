@@ -99,3 +99,15 @@ public class ReadersTests
         _ = DriverInstaller.FindWinget();
     }
 }
+
+public sealed class DriverBindTests
+{
+    [Fact]
+    public void SetupApi_structs_have_the_sizes_Windows_expects_on_x64()
+    {
+        Assert.True(Environment.Is64BitProcess);
+        Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<DriverBind.Native.DevInfo>());
+        Assert.Equal(584, System.Runtime.InteropServices.Marshal.SizeOf<DriverBind.Native.InstallParams>());
+        Assert.Equal(1568, System.Runtime.InteropServices.Marshal.SizeOf<DriverBind.Native.DrvInfo>());
+    }
+}
