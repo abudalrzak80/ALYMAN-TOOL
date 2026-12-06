@@ -1,0 +1,291 @@
+using System.Globalization;
+using System.Management;
+using System.Text;
+using System.Text.Json;
+using Alyman.Core;
+using Alyman.Core.Devices;
+using Alyman.Core.Drivers;
+using Alyman.Core.Pc;
+using Microsoft.Win32;
+
+namespace Alyman.Windows;
+
+/// <summary>Runs <see cref="AutoHeal"/> on this PC: one broken device or all of them, every step checked in Device Manager.</summary>
+public static class AutoHealer
+{
+    private sealed record Dev(string Id, string Name, string ClassGuid, int Code, IReadOnlyList<string> Ids);
+
+    private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
+    private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+    private const long MaxInfBytes = 8 * 1024 * 1024;
+
+    /// <summary>The device as Device Manager sees it now; null when it is not connected.</summary>
+    private static Dev? Get(string id)
+    {
+        string wql = "SELECT Name, DeviceID, ClassGuid, ConfigManagerErrorCode, HardwareID, CompatibleID FROM Win32_PnPEntity WHERE DeviceID = '"
+            + id.Replace(@"\", @"\\", StringComparison.Ordinal).Replace("'", @"\'", StringComparison.Ordinal) + "'";
+        try
+        {
+            using var s = new ManagementObjectSearcher(wql);
+            using var all = s.Get();
+            foreach (ManagementBaseObject o in all)
+            {
+                using (o)
+                {
+                    var ids = new List<string>();
+                    if (o["HardwareID"] is string[] hw) ids.AddRange(hw);
+                    if (o["CompatibleID"] is string[] c) ids.AddRange(c);
+                    return new Dev((o["DeviceID"] as string ?? id).Trim(), (o["Name"] as string ?? string.Empty).Trim(), (o["ClassGuid"] as string ?? string.Empty).Trim(),
+                        o["ConfigManagerErrorCode"] is uint u ? (int)u : 0, AutoHeal.Ids(ids, id));
+                }
+            }
+        }
+        catch (Exception e) when (e is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// <summary>Asks Windows to look at its devices again, then reads the device back.</summary>
+    private static async Task<Dev?> RescanAsync(string id, CancellationToken ct)
+    {
+        await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/scan-devices"], TimeSpan.FromSeconds(90), ProcessRunner.Oem, ct).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+        return await Task.Run(() => Get(id), ct).ConfigureAwait(false);
+    }
+
+    private static Task<ProcessResult> PnpAsync(CancellationToken ct, params string[] args) =>
+        ProcessRunner.RunAsync(Sys("pnputil.exe"), args, TimeSpan.FromSeconds(60), ProcessRunner.Oem, ct);
+
+    /// <summary>Drops the class filters whose driver service is gone (the Code 19 / 31 / 39 cause). Never a working filter.</summary>
+    private static List<string> RepairClassFilters(string classGuid)
+    {
+        var done = new List<string>();
+        if (!Guid.TryParse(classGuid, out _) || classGuid.Length != 38) return done;
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + classGuid, writable: true);
+            if (k is null) return done;
+            foreach (var f in new[] { "UpperFilters", "LowerFilters" })
+            {
+                string[] values = k.GetValue(f) switch { string[] many => many, string one => [one], _ => [] };
+                var plan = Mtp.PlanFilters(values, wpdClass: false, ServiceExists);
+                if (!plan.Changes) continue;
+                if (plan.Keep.Count > 0) k.SetValue(f, plan.Keep.ToArray(), RegistryValueKind.MultiString);
+                else k.DeleteValue(f, throwOnMissingValue: false);
+                done.Add(f + ": " + string.Join(", ", plan.Drop));
+            }
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        return done;
+    }
+
+    private static bool ServiceExists(string name)
+    {
+        if (name.IndexOfAny(['\\', '/']) >= 0) return false;
+        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + name);
+        return k is not null;
+    }
+
+    /// <summary>INF files in the shop's Drivers folder that name this device.</summary>
+    private static List<string> LocalInfs(string driversDir, IReadOnlyList<string> keys, CancellationToken ct)
+    {
+        var hit = new List<string>();
+        if (keys.Count == 0 || !Directory.Exists(driversDir)) return hit;
+        IEnumerable<string> files;
+        try { files = Directory.EnumerateFiles(driversDir, "*.inf", new System.IO.EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return hit; }
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (new FileInfo(f).Length > MaxInfBytes) continue;
+                if (AutoHeal.InfNames(File.ReadAllText(f), keys)) hit.Add(f);   // INFs are ANSI or UTF-16 with a BOM; ReadAllText reads both
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return hit;
+    }
+
+    /// <summary>A phone interface worth binding a trusted Windows driver to: a USB device from a phone maker, or a known phone mode.</summary>
+    private static bool IsPhoneInterface(Dev d)
+    {
+        if (!d.Id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase)) return false;
+        string[] parts = d.Id.Split('\\');
+        return PhoneModes.Identify(d.Id) is not null || (parts.Length > 1 && Mtp.IsPhoneUsbKey(parts[1]));
+    }
+
+    private static string NeedFile(string stationRoot) => Path.Combine(stationRoot, "logs", "Driver-Needed.json");
+
+    private static List<NeededDriver> ReadNeeds(string file)
+    {
+        try { return File.Exists(file) ? JsonSerializer.Deserialize<List<NeededDriver>>(File.ReadAllText(file, Encoding.UTF8), Json) ?? [] : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
+    }
+
+    private static void WriteNeeds(string file, IReadOnlyList<NeededDriver> list)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, JsonSerializer.Serialize(list, Json), new UTF8Encoding(false));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Heals one device (its instance ID) or, with null, every device with a yellow mark now.</summary>
+    public static async Task<JobResult> HealAsync(string stationRoot, string? instanceId, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        log.Write(LogKind.Head, "الإصلاح التلقائي: كل خطوة بتتأكد من مدير الأجهزة");
+        var targets = instanceId is not null
+            ? [instanceId]
+            : (await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false)).Select(p => p.InstanceId).ToList();
+        if (targets.Count == 0) { log.Write(LogKind.Ok, "مدير الأجهزة نظيف: ما في شي بدّه إصلاح"); return JobResult.Done(true); }
+
+        string driversDir = Path.Combine(stationRoot, "Drivers");
+        string needFile = NeedFile(stationRoot);
+        var needs = ReadNeeds(needFile);
+        var links = new List<JobLink>();
+        int healed = 0, left = 0, notDriver = 0;
+        bool restart = false;
+
+        foreach (var id in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            var dev = await Task.Run(() => Get(id), ct).ConfigureAwait(false);
+            if (dev is null) { log.Write(LogKind.Note, "انفصل قبل الإصلاح: " + id); continue; }
+            string name = dev.Name.Length > 0 ? dev.Name : "جهاز غير معروف";
+            if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); needs = [.. AutoHeal.Forget(needs, id)]; continue; }
+
+            var mode = PhoneModes.Identify(id);
+            var (meaning, _) = DeviceProblem.Explain(dev.Code);
+            log.Write(LogKind.Head, "■ " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]") + "  ·  رمز " + N(dev.Code) + ": " + meaning);
+            if (dev.Ids.Count > 0) log.Write(LogKind.Info, "  المعرّف: " + dev.Ids[0]);
+            var action = AutoHeal.ActionFor(dev.Code);
+
+            // not a driver problem: no driver hunting and no "driver needed" record
+            if (!AutoHeal.NeedsDriverWork(action))
+            {
+                if (dev.Code == 47)
+                {
+                    await PnpAsync(ct, "/restart-device", id).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    if (await Task.Run(() => Get(id), ct).ConfigureAwait(false) is { Code: 0 })
+                    { log.Write(LogKind.Ok, "  رجع شغّال (كان مجهَّز للإزالة الآمنة)"); healed++; needs = [.. AutoHeal.Forget(needs, id)]; continue; }
+                }
+                log.Write(LogKind.Warn, "  مش مشكلة تعريف");
+                log.Write(LogKind.Note, "  " + AutoHeal.Advice(action));
+                restart |= action == HealAction.Reboot;
+                needs = [.. AutoHeal.Forget(needs, id)];
+                notDriver++;
+                continue;
+            }
+
+            Dev? now = dev;
+            bool fixedIt = false;
+
+            // 1) the repair that matches the code
+            if (action is HealAction.Reinstall or HealAction.Filters or HealAction.Enable or HealAction.Restart)
+            {
+                log.Write(LogKind.Progress, "الخطوة 1: إصلاح حسب نوع العطل…");
+                switch (action)
+                {
+                    case HealAction.Enable: await PnpAsync(ct, "/enable-device", id).ConfigureAwait(false); break;
+                    case HealAction.Restart: await PnpAsync(ct, "/restart-device", id).ConfigureAwait(false); break;
+                    case HealAction.Filters:
+                        var dropped = await Task.Run(() => RepairClassFilters(dev.ClassGuid), ct).ConfigureAwait(false);
+                        foreach (var x in dropped) log.Write(LogKind.Ok, "  فلتر يتيم انشال: " + x);
+                        if (dropped.Count == 0) await PnpAsync(ct, "/remove-device", id).ConfigureAwait(false);
+                        break;
+                    default: await PnpAsync(ct, "/remove-device", id).ConfigureAwait(false); break;
+                }
+                now = await RescanAsync(id, ct).ConfigureAwait(false);
+                if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 1 حلّتها"); fixedIt = true; }
+            }
+
+            // 2) a phone interface of a known kind: bind the trusted, signed Windows driver to it
+            if (!fixedIt && now is not null && IsPhoneInterface(dev) && Mtp.Guess(dev.Ids, dev.Name) is var kind && kind != BindKind.None
+                && DriverBind.InfFor(kind) is { } bindInf)
+            {
+                log.Write(LogKind.Progress, "الخطوة 2: ربط تعريف موثوق (" + Mtp.Title(kind) + ")…");
+                string? why = await Task.Run(() => DriverBind.Bind(id, bindInf, Mtp.DescriptionFor(kind)), ct).ConfigureAwait(false);
+                if (why is not null) log.Write(LogKind.Info, "  ويندوز رفض الربط: " + why);
+                await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                now = await Task.Run(() => Get(id), ct).ConfigureAwait(false);
+                if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 2 حلّتها: " + Mtp.Title(kind)); fixedIt = true; }
+            }
+
+            // 3) the shop's own Drivers folder: only INF files that name this device
+            var keys = AutoHeal.Keys(dev.Ids);
+            if (!fixedIt && now is not null)
+            {
+                log.Write(LogKind.Progress, "الخطوة 3: تعريف من مجلد Drivers…");
+                var infs = await Task.Run(() => LocalInfs(driversDir, keys, ct), ct).ConfigureAwait(false);
+                if (infs.Count == 0) log.Write(LogKind.Info, "  ما في تعريف لهالجهاز بمجلد Drivers");
+                else
+                {
+                    foreach (var f in infs)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", f, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
+                        string leaf = Path.GetRelativePath(driversDir, f);
+                        if (InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Ok, "  انضاف للنظام: " + leaf); restart |= InstallResult.PnpNeedsRestart(r.ExitCode); }
+                        else log.Write(LogKind.Warn, "  ويندوز رفض: " + leaf + " (رمز " + N(r.ExitCode) + ")" + (Unsigned(r) ? ": غير موقّع" : string.Empty));
+                    }
+                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 3 حلّتها"); fixedIt = true; }
+                }
+            }
+
+            // 4) Windows Update: the official driver for this exact hardware ID
+            if (!fixedIt && now is not null && dev.Ids.Count > 0)
+            {
+                log.Write(LogKind.Progress, "الخطوة 4: التعريف الرسمي من مايكروسوفت…");
+                int got = await WindowsUpdateDrivers.InstallForAsync(dev.Ids, log, ct).ConfigureAwait(false);
+                if (got > 0)
+                {
+                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي"); fixedIt = true; }
+                }
+                else if (got == 0) log.Write(LogKind.Info, "  ويندوز أبديت ما عنده تعريف لهالمعرّف");
+            }
+
+            if (fixedIt)
+            {
+                healed++;
+                needs = [.. AutoHeal.Forget(needs, id)];
+                log.Write(LogKind.Ok, "✔ انحلّت: " + name);
+                continue;
+            }
+            if (now is null)
+            {
+                // a phone that changes mode (BROM → Preloader…) drops off mid-repair; what was installed works on the next connect
+                log.Write(LogKind.Note, "  الجهاز انفصل (أو بدّل وضعه) أثناء الإصلاح. التوصيلة الجاية بتتعرّف");
+                continue;
+            }
+
+            left++;
+            string first = dev.Ids.Count > 0 ? dev.Ids[0] : id;
+            string catalog = AutoHeal.CatalogUrl(first);
+            needs = [.. AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog))];
+            if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
+            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالمجلد ولا بويندوز أبديت");
+            log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
+                ? "  جرّب تعريف الشركة من صفحة «صحّة التعاريف»، أو حط التعريف بمجلد Drivers وأعد الإصلاح"
+                : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت)، فكّه بمجلد Drivers وأعد الإصلاح");
+        }
+
+        WriteNeeds(needFile, needs);
+        links.Add(new JobLink("folder", driversDir, "افتح مجلد Drivers"));
+        Directory.CreateDirectory(driversDir);
+        log.Write(left == 0 ? LogKind.Ok : LogKind.Warn, "انحلّ " + N(healed) + " · ما انحلّ " + N(left) + (notDriver > 0 ? " · مش مشكلة تعريف " + N(notDriver) : string.Empty));
+        if (restart) log.Write(LogKind.Note, "يلزم إعادة تشغيل الكمبيوتر لإكمال التثبيت");
+        return new JobResult(left == 0, restart, links);
+    }
+
+    private static bool Unsigned(ProcessResult r) =>
+        r.ExitCode == unchecked((int)0xE000022F)   /* no catalog for an OEM INF: not signed */ || r.Lines.Any(l => l.Contains("signature", StringComparison.OrdinalIgnoreCase) || l.Contains("توقيع", StringComparison.Ordinal));
+
+    private static string Short(string s) => s.Length <= 28 ? s : s[..27] + "…";
+}

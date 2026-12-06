@@ -1,0 +1,93 @@
+using System.Runtime.InteropServices;
+using Alyman.Core;
+using Alyman.Core.Pc;
+using Microsoft.CSharp.RuntimeBinder;
+using Microsoft.Win32;
+
+namespace Alyman.Windows;
+
+/// <summary>
+/// Official drivers from Microsoft Update, through the Windows Update Agent (the same COM API Windows Update uses).
+/// Only updates whose hardware ID is one of this device's own IDs are downloaded; nothing else is touched.
+/// </summary>
+public static class WindowsUpdateDrivers
+{
+    private const string Searching = @"SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching";
+
+    /// <summary>Installs the matching drivers. Returns how many installed, 0 for none found, -1 when Windows Update could not be asked.</summary>
+    public static Task<int> InstallForAsync(IReadOnlyList<string> ids, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(log);
+        // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
+        return Task.Run(() => Run(ids, log), CancellationToken.None).WaitAsync(ct);
+    }
+
+    private static int Run(IReadOnlyList<string> ids, IJobLog log)
+    {
+        // "search Windows Update for drivers" must be on, or the agent returns no drivers at all; the old value comes back after
+        object? old = null;
+        bool changed = false;
+        try
+        {
+            using (var k = Registry.LocalMachine.OpenSubKey(Searching, writable: true))
+            {
+                old = k?.GetValue("SearchOrderConfig");
+                if (k is not null && old is not 1) { k.SetValue("SearchOrderConfig", 1, RegistryValueKind.DWord); changed = true; }
+            }
+            return Ask(ids, log);
+        }
+        catch (Exception e) when (e is COMException or RuntimeBinderException or InvalidCastException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            log.Write(LogKind.Note, "  ما قدرت أسأل ويندوز أبديت: " + e.Message);
+            return -1;
+        }
+        finally
+        {
+            if (changed)
+            {
+                try
+                {
+                    using var k = Registry.LocalMachine.OpenSubKey(Searching, writable: true);
+                    if (old is null) k?.DeleteValue("SearchOrderConfig", throwOnMissingValue: false);
+                    else k?.SetValue("SearchOrderConfig", old, RegistryValueKind.DWord);
+                }
+                catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+            }
+        }
+    }
+
+    private static int Ask(IReadOnlyList<string> ids, IJobLog log)
+    {
+        var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
+        var collType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
+        if (sessionType is null || collType is null) return -1;
+        dynamic session = Activator.CreateInstance(sessionType)!;
+        dynamic want = Activator.CreateInstance(collType)!;
+        log.Write(LogKind.Progress, "البحث بويندوز أبديت (ممكن ياخد دقيقة أو دقيقتين)…");
+        dynamic found = session.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'");
+        int count = (int)found.Updates.Count;
+        for (int i = 0; i < count; i++)
+        {
+            dynamic u = found.Updates[i];
+            string hw = Convert.ToString(u.DriverHardwareID, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            if (!AutoHeal.WuMatches(hw, ids)) continue;
+            log.Write(LogKind.Ok, "  تعريف رسمي من مايكروسوفت: " + (string)u.Title);
+            want.Add(u);
+        }
+        if ((int)want.Count == 0) return 0;
+
+        log.Write(LogKind.Progress, "تنزيل التعريف الرسمي…");
+        dynamic downloader = session.CreateUpdateDownloader();
+        downloader.Updates = want;
+        downloader.Download();
+        log.Write(LogKind.Progress, "تثبيت…");
+        dynamic installer = session.CreateUpdateInstaller();
+        installer.Updates = want;
+        dynamic result = installer.Install();
+        int code = (int)result.ResultCode;   // 2 succeeded, 3 succeeded with errors
+        if (code is 2 or 3) return (int)want.Count;
+        log.Write(LogKind.Warn, "  ويندوز أبديت رجّع النتيجة " + code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return 0;
+    }
+}

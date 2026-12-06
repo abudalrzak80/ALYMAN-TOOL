@@ -446,14 +446,18 @@
           p.fix ? h('div', { class: 'hint' }, p.fix) : null),
         chip('plain', 'رمز ' + p.code),
         p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
-          startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null))
+          startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
+        h('button', { class: 'link', title: 'إصلاح حسب العطل، ثم ربط تعريف موثوق، ثم مجلد Drivers، ثم ويندوز أبديت', on: { click: () =>
+          startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
+      $('pc-heal').hidden = problems.length < 2;
       fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
       fill($('pc-info'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
     } finally { btn.disabled = false; }
   }
   $('pc-run').addEventListener('click', runPc);
+  $('pc-heal').addEventListener('click', () => startJob('pc.heal', '', 'الإصلاح التلقائي لكل الأجهزة', runPc));
 
   async function loadTools() {
     try {
@@ -552,7 +556,8 @@
             disks: [{ name: 'Samsung SSD 870 EVO 500GB', mediaType: 'SSD', sizeGb: 500, health: 'Healthy', healthy: true, temperatureC: 34, wearPercent: 2, powerOnHours: 5210 },
               { name: 'ST1000DM010-2EP102', mediaType: 'HDD', sizeGb: 1000, health: 'Warning', healthy: false, temperatureC: 41, wearPercent: null, powerOnHours: 31877 }] } });
         case 'pc.problems': return ok([{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
-          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' } }]);
+          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' } },
+          { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null }]);
         case 'job.start':
           Mock.fakeJob(1);
           return ok({ id: 1 });

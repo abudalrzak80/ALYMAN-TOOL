@@ -220,6 +220,11 @@ internal sealed class Bridge : IDisposable
             "drivers.clean" => Chosen(arg) is { Count: > 0 } chosen
                 ? (log, ct) => DriverCleanStore.ApplyAsync(_stationRoot, chosen, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
+            "pc.heal" => arg.Length == 0
+                ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
+                : Mtp.IsValidInstanceId(arg)
+                    ? (log, ct) => AutoHealer.HealAsync(_stationRoot, arg, log, ct)
+                    : throw new BridgeException("جهاز غير صالح"),
             "driver.bind" => BindArgs(arg) is var (kind, device)
                 ? (log, ct) => MtpRepair.BindAsync(device, kind, log, ct)
                 : throw new BridgeException("طلب ربط غير صالح"),
