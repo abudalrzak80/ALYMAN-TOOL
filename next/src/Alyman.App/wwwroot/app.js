@@ -370,7 +370,22 @@
 
   // ---------- PC ----------
   const MEDIA = { HDD: 'قرص ميكانيكي HDD', SSD: 'قرص SSD', SCM: 'SCM', '': '' };
+  const READY = { Ok: ['ok', 'سليم'], Info: ['info', 'معلومة'], Warn: ['warn', 'انتبه'] };
+  async function loadReadiness() {
+    try {
+      const r = await call('pc.readiness');
+      fill($('pc-ready'), r.rows.map((x) => {
+        const [kind, label] = READY[x.level] || READY.Info;
+        return h('div', { class: 'row' }, h('span', { class: 'dot ' + kind }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, x.title), h('div', { class: 'sub' }, x.detail),
+            x.fix ? h('div', { class: 'hint' }, x.fix) : null),
+          chip(kind, label));
+      }));
+    } catch (e) { fill($('pc-ready'), h('div', { class: 'empty' }, e.message)); }
+  }
+
   async function runPc() {
+    loadReadiness();
     const btn = $('pc-run'); btn.disabled = true;
     fill($('pc-info'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
     try {
@@ -513,6 +528,11 @@
           await new Promise((r) => setTimeout(r, 900));
           Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });
           return ok(Mock.upd);
+        case 'pc.readiness': return ok({ name: 'ويندوز 11 (build 26300.7309)', rows: [
+          { key: 'insider', title: 'نسخة ويندوز', level: 'Warn', detail: 'ويندوز 11 (build 26300.7309): نسخة تجريبية Insider، قناة Dev', fix: 'النسخ التجريبية بتتغيّر كل كم أسبوع وبتكسر تعاريف التفليش. ارجع لنسخة عادية: الإعدادات ← Windows Update ← Windows Insider Program' },
+          { key: 'hvci', title: 'سلامة الذاكرة (Memory integrity)', level: 'Warn', detail: 'مفعّلة: بتمنع تحميل تعاريف التفليش القديمة', fix: 'فقط إذا تعريف انرفض: أمان ويندوز ← أمان الجهاز ← عزل النواة ← أطفئ سلامة الذاكرة ← أعد التشغيل' },
+          { key: 'sac', title: 'التحكم الذكي بالتطبيقات (Smart App Control)', level: 'Ok', detail: 'مطفأ', fix: '' },
+          { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
         case 'repair.list': return ok([
           { key: 'mtpfix', title: 'إصلاح MTP الجذري', description: 'لما الجوال ما بيبين بنقل الملفات أو بترجع العلامة الصفراء: يفحص السبب الحقيقي ويصلحه، مع نسخة احتياطية من الريجستري', needsRestart: false, warning: 'سيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين' },
           { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },

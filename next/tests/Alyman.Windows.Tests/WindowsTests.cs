@@ -111,3 +111,15 @@ public sealed class DriverBindTests
         Assert.Equal(1568, System.Runtime.InteropServices.Marshal.SizeOf<DriverBind.Native.DrvInfo>());
     }
 }
+
+public sealed class WindowsReadinessTests
+{
+    [Fact]
+    public void Reads_this_Windows_without_throwing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var f = WindowsReadiness.Read();
+        Assert.True(f.Build >= 10240);
+        Assert.NotEmpty(Alyman.Core.Pc.FlashReadiness.Evaluate(f));
+    }
+}

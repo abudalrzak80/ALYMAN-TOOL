@@ -76,8 +76,7 @@ internal sealed class UpdateService : IDisposable
                 _lastResult = result;
                 if (staged is not null) _ready = staged;
             }
-            if (_updater.LastOutcome is not (UpdateOutcome.UpToDate or UpdateOutcome.NotChecked))
-                AppLog.Info("فحص التحديث: " + _updater.LastOutcome + (staged is null ? string.Empty : " " + staged.Version));
+            AppLog.Info("فحص التحديث: " + result);
             if (staged is not null) _staged(staged);
             return Status();
         }

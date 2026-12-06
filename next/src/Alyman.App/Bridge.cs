@@ -96,6 +96,11 @@ internal sealed class Bridge : IDisposable
                     install = DriverInstallPlan.For(r.Key) is { Method: not InstallMethod.WithTool } p ? p.Method.ToString() : null,
                 }).ToList(),
                 "pc.info" => await Task.Run(() => { var i = PcInfo.Read(); return new { info = i, advice = i.Advice() }; }, ct).ConfigureAwait(false),
+                "pc.readiness" => await Task.Run(() =>
+                {
+                    var f = WindowsReadiness.Read();
+                    return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f) };
+                }, ct).ConfigureAwait(false),
                 "pc.problems" => await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false),
                 "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
