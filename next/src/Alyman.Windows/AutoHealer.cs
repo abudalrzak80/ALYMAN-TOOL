@@ -18,7 +18,6 @@ public static class AutoHealer
     private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-    private const long MaxInfBytes = 8 * 1024 * 1024;
 
     /// <summary>The device as Device Manager sees it now; null when it is not connected.</summary>
     private static Dev? Get(string id)
@@ -86,27 +85,6 @@ public static class AutoHealer
         return k is not null;
     }
 
-    /// <summary>INF files in the shop's Drivers folder that name this device.</summary>
-    private static List<string> LocalInfs(string driversDir, IReadOnlyList<string> keys, CancellationToken ct)
-    {
-        var hit = new List<string>();
-        if (keys.Count == 0 || !Directory.Exists(driversDir)) return hit;
-        IEnumerable<string> files;
-        try { files = Directory.EnumerateFiles(driversDir, "*.inf", new System.IO.EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return hit; }
-        foreach (var f in files)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                if (new FileInfo(f).Length > MaxInfBytes) continue;
-                if (AutoHeal.InfNames(File.ReadAllText(f), keys)) hit.Add(f);   // INFs are ANSI or UTF-16 with a BOM; ReadAllText reads both
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-        return hit;
-    }
-
     /// <summary>A phone interface worth binding a trusted Windows driver to: a USB device from a phone maker, or a known phone mode.</summary>
     private static bool IsPhoneInterface(Dev d)
     {
@@ -117,9 +95,26 @@ public static class AutoHealer
 
     private static string NeedFile(string stationRoot) => Path.Combine(stationRoot, "logs", "Driver-Needed.json");
 
+    /// <summary>Devices auto-heal could not fix, newest first.</summary>
+    public static IReadOnlyList<NeededDriver> Needs(string stationRoot) => ReadNeeds(NeedFile(stationRoot)).OrderByDescending(n => n.At).ToList();
+
+    /// <summary>Drops one device from the list (the technician solved it another way); false when it is not there.</summary>
+    public static bool ForgetNeed(string stationRoot, string id)
+    {
+        string file = NeedFile(stationRoot);
+        var list = ReadNeeds(file);
+        if (!list.Any(n => n.Id.Equals(id, StringComparison.OrdinalIgnoreCase))) return false;
+        WriteNeeds(file, AutoHeal.Forget(list, id));
+        return true;
+    }
+
     private static List<NeededDriver> ReadNeeds(string file)
     {
-        try { return File.Exists(file) ? JsonSerializer.Deserialize<List<NeededDriver>>(File.ReadAllText(file, Encoding.UTF8), Json) ?? [] : []; }
+        try
+        {
+            var list = File.Exists(file) ? JsonSerializer.Deserialize<List<NeededDriver>>(File.ReadAllText(file, Encoding.UTF8), Json) ?? [] : [];
+            return list.Where(n => n is { Id: not null, Name: not null, Mode: not null, Hw: not null, State: not null, Catalog: not null }).ToList();
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
     }
 
@@ -155,13 +150,15 @@ public static class AutoHealer
             ct.ThrowIfCancellationRequested();
             var dev = await Task.Run(() => Get(id), ct).ConfigureAwait(false);
             if (dev is null) { log.Write(LogKind.Note, "انفصل قبل الإصلاح: " + id); continue; }
-            string name = dev.Name.Length > 0 ? dev.Name : "جهاز غير معروف";
+            string? maker = UsbIds.Default.Describe(dev.Ids.Count > 0 ? dev.Ids[0] : id);
+            string name = dev.Name.Length > 0 ? dev.Name : maker ?? "جهاز غير معروف";
             if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); needs = [.. AutoHeal.Forget(needs, id)]; continue; }
 
             var mode = PhoneModes.Identify(id);
             var (meaning, _) = DeviceProblem.Explain(dev.Code);
             log.Write(LogKind.Head, "■ " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]") + "  ·  رمز " + N(dev.Code) + ": " + meaning);
             if (dev.Ids.Count > 0) log.Write(LogKind.Info, "  المعرّف: " + dev.Ids[0]);
+            if (maker is not null && maker != name) log.Write(LogKind.Info, "  الصانع: " + maker);
             var action = AutoHeal.ActionFor(dev.Code);
 
             // not a driver problem: no driver hunting and no "driver needed" record
@@ -220,16 +217,17 @@ public static class AutoHealer
             var keys = AutoHeal.Keys(dev.Ids);
             if (!fixedIt && now is not null)
             {
-                log.Write(LogKind.Progress, "الخطوة 3: تعريف من مجلد Drivers…");
-                var infs = await Task.Run(() => LocalInfs(driversDir, keys, ct), ct).ConfigureAwait(false);
-                if (infs.Count == 0) log.Write(LogKind.Info, "  ما في تعريف لهالجهاز بمجلد Drivers");
+                log.Write(LogKind.Progress, "الخطوة 3: تعريف من خزنة اليمان ومجلد Drivers…");
+                var infs = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
+                if (infs.Count == 0) log.Write(LogKind.Info, "  ما في تعريف لهالجهاز بالخزنة ولا بمجلد Drivers");
                 else
                 {
-                    foreach (var f in infs)
+                    LocalDrivers.WarnIfUnsigned(infs, log);
+                    foreach (var inf in infs)
                     {
                         ct.ThrowIfCancellationRequested();
-                        var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", f, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
-                        string leaf = Path.GetRelativePath(driversDir, f);
+                        var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", inf.Path, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
+                        string leaf = inf.Label;
                         if (InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Ok, "  انضاف للنظام: " + leaf); restart |= InstallResult.PnpNeedsRestart(r.ExitCode); }
                         else log.Write(LogKind.Warn, "  ويندوز رفض: " + leaf + " (رمز " + N(r.ExitCode) + ")" + (Unsigned(r) ? ": غير موقّع" : string.Empty));
                     }
@@ -281,8 +279,8 @@ public static class AutoHealer
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
             log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالمجلد ولا بويندوز أبديت ولا بمكتبة مايكروسوفت");
             log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
-                ? "  جرّب تعريف الشركة من صفحة «صحّة التعاريف»، أو حط التعريف بمجلد Drivers وأعد الإصلاح"
-                : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت)، فكّه بمجلد Drivers وأعد الإصلاح");
+                ? "  جرّب تعريف الشركة من صفحة «صحّة التعاريف»، أو حط التعريف بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح"
+                : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت) أو من الشركة، حطه بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح");
         }
 
         WriteNeeds(needFile, needs);

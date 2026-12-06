@@ -103,7 +103,12 @@ internal sealed class Bridge : IDisposable
                     var f = WindowsReadiness.Read();
                     return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f) };
                 }, ct).ConfigureAwait(false),
-                "pc.problems" => await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false),
+                "pc.problems" => (await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false))
+                    .Select(p => new { p.Name, p.InstanceId, p.Code, p.Meaning, p.Fix, p.Phone, maker = Alyman.Core.Devices.UsbIds.Default.Describe(p.InstanceId) }).ToList(),
+                "needs.list" => Needs(),
+                "needs.forget" => AutoHealer.ForgetNeed(_stationRoot, Str(args, "id")) ? new { } : throw new BridgeException("مش موجود بالقائمة"),
+                "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),
+                "vault.inbox" => OpenInbox(),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
                 "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
@@ -224,6 +229,11 @@ internal sealed class Bridge : IDisposable
             "modes.prepare" => arg.Length == 0 || Alyman.Core.Devices.ModeDrivers.Find(arg) is not null
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
+            "vault.import" => (log, ct) => VaultStore.ImportAsync(_stationRoot, log, ct),
+            "vault.verify" => (log, ct) => VaultStore.VerifyAsync(_stationRoot, log, ct),
+            "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
+                ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
+                : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
             "pc.heal" => arg.Length == 0
                 ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
                 : Mtp.IsValidInstanceId(arg)
@@ -314,6 +324,30 @@ internal sealed class Bridge : IDisposable
         if (kind == "folder" || (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal))) OpenUnelevated(target);
         else throw new BridgeException("غير مسموح");
         return new { };
+    }
+
+    /// <summary>The vault's import folder: a fixed place under the station, created on demand.</summary>
+    private object OpenInbox()
+    {
+        string inbox = VaultStore.Inbox(_stationRoot);
+        Directory.CreateDirectory(inbox);
+        OpenUnelevated(inbox);
+        return new { };
+    }
+
+    /// <summary>Devices auto-heal could not fix, with the maker from usb.ids; their catalog links become openable.</summary>
+    private List<object> Needs()
+    {
+        var list = AutoHealer.Needs(_stationRoot);
+        foreach (var n in list)
+            if (n.Catalog.StartsWith(DriverCatalog.Base, StringComparison.Ordinal)) _openable["url|" + n.Catalog] = 0;
+        return list.Select(n => (object)new
+        {
+            n.Id, n.Name, n.Mode, n.State, n.At,
+            hw = n.Hw.Take(6).ToList(),
+            maker = Alyman.Core.Devices.UsbIds.Default.Describe(n.Hw.Count > 0 ? n.Hw[0] : n.Id),
+            catalog = n.Catalog.StartsWith(DriverCatalog.Base, StringComparison.Ordinal) ? n.Catalog : null,
+        }).ToList();
     }
 
     /// <summary>Opens the log folder: a fixed place the app chose itself, never a path from the page.</summary>

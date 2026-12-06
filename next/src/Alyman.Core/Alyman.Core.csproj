@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Data\usb.ids.txt" LogicalName="Alyman.usb.ids" />
+  </ItemGroup>
+
 </Project>

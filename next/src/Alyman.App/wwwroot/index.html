@@ -64,10 +64,15 @@
       <div id="drv-sum" class="stats"></div>
       <div id="drv-list" class="list"></div>
       <div class="head section-head">
-        <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فالجوال بيتعرّف من أول ثانية. من مجلد Drivers أولاً، وإلا من مكتبة مايكروسوفت (موقّع فقط)</p></div>
+        <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فالجوال بيتعرّف من أول ثانية. من الخزنة ومجلد Drivers أولاً، وإلا من مكتبة مايكروسوفت (موقّع فقط)</p></div>
         <button id="mode-prep" class="link">جهّز الكل</button>
       </div>
       <div id="mode-list" class="list"></div>
+      <div class="head section-head">
+        <div><h2>خزنة اليمان</h2><p class="muted">تعاريف أدوات التفليش والأجهزة النادرة يلي مش موجودة عند مايكروسوفت. حط مجلد التعريف أو ملف zip بمجلد الاستيراد واكبس «استورد». كل ملف بينختم ببصمته، وأي حزمة بتتغيّر بعدين ما بتنثبّت</p></div>
+        <div class="head-side"><button id="vault-inbox" class="link" title="Drivers\Vault\_Inbox">مجلد الاستيراد</button><button id="vault-import" class="link">استورد</button><button id="vault-verify" class="link">افحص السلامة</button></div>
+      </div>
+      <div id="vault-list" class="list"></div>
       <div class="head section-head">
         <div><h2>النسخ الاحتياطي للتعاريف</h2><p class="muted">احفظ كل تعاريف الكمبيوتر قبل الفورمات، ثم أرجعها بضغطة بعده</p></div>
         <button id="bak-run" class="link">نسخة احتياطية الآن</button>
@@ -94,10 +99,14 @@
       <h2 class="section">الأقراص</h2>
       <div id="pc-disks" class="list"></div>
       <div class="head section-head">
-        <div><h2>أجهزة فيها مشكلة</h2><p class="muted">«إصلاح تلقائي» بيجرّب بالترتيب: إصلاح حسب العطل، ربط تعريف موثوق، مجلد Drivers، ويندوز أبديت، ثم مكتبة تعاريف مايكروسوفت على الإنترنت. وبيتأكد بعد كل خطوة</p></div>
-        <button id="pc-heal" class="link" title="لكل جهاز: إصلاح حسب العطل، ربط تعريف موثوق، مجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت" hidden>إصلاح تلقائي للكل</button>
+        <div><h2>أجهزة فيها مشكلة</h2><p class="muted">«إصلاح تلقائي» بيجرّب بالترتيب: إصلاح حسب العطل، ربط تعريف موثوق، خزنة اليمان ومجلد Drivers، ويندوز أبديت، ثم مكتبة تعاريف مايكروسوفت على الإنترنت. وبيتأكد بعد كل خطوة</p></div>
+        <button id="pc-heal" class="link" title="لكل جهاز: إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت" hidden>إصلاح تلقائي للكل</button>
       </div>
       <div id="pc-problems" class="list"></div>
+      <div class="head section-head" id="needs-head" hidden>
+        <div><h2>أجهزة ما لقيتلها تعريف</h2><p class="muted">كل جهاز ما انحلّ بالإصلاح التلقائي بيتسجّل هون مع الشركة المصنّعة ومعرّفه. انسخ المعرّف ودوّر عليه، وحط التعريف بالخزنة</p></div>
+      </div>
+      <div id="pc-needs" class="list"></div>
       <h2 class="section">من أين أجيب التعاريف</h2>
       <div id="pc-advice" class="card"></div>
     </section>

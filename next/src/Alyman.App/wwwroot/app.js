@@ -343,8 +343,31 @@
   }
   $('mode-prep').addEventListener('click', () => startJob('modes.prepare', '', 'تجهيز تعاريف كل أوضاع الجوال', loadModes));
 
+  // ---------- the Alyman driver vault ----------
+  const SIG = { Whql: 'ok', Vendor: 'ok', NotSigned: 'warn' };
+  async function loadVault() {
+    fill($('vault-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    try {
+      const rows = await call('vault.list');
+      fill($('vault-list'), rows.length ? rows.map((v) => h('div', { class: 'row' },
+        h('span', { class: 'dot ' + (SIG[v.signature] || 'warn') }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(v.name)),
+          h('div', { class: 'sub' }, v.ids + ' معرّف  ·  ' + v.files + ' ملف  ·  ' + when(v.addedAt), v.sample ? ['  ·  ', ltr(v.sample)] : '')),
+        chip(SIG[v.signature] || 'warn', v.words),
+        h('button', { class: 'link', on: { click: () => {
+          if (!window.confirm('شيل «' + v.name + '» من الخزنة؟\n\nالتعاريف يلي انثبّتت منها بتضل بويندوز.')) return;
+          startJob('vault.remove', v.name, 'شيل من الخزنة: ' + v.name, loadVault);
+        } } }, 'شيل')))
+        : h('div', { class: 'empty' }, h('b', null, 'الخزنة فاضية'), 'حط تعاريف أدوات التفليش (SP Flash، QFIL، Research…) أو أي تعريف نادر بمجلد الاستيراد واكبس «استورد»'));
+    } catch (e) { fill($('vault-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
+  }
+  $('vault-inbox').addEventListener('click', () => call('vault.inbox').catch((e) => toast(e.message)));
+  $('vault-import').addEventListener('click', () => startJob('vault.import', '', 'استيراد تعاريف للخزنة', () => { loadVault(); loadModes(); }));
+  $('vault-verify').addEventListener('click', () => startJob('vault.verify', '', 'فحص سلامة الخزنة', loadVault));
+
   async function runDrivers() {
     loadModes();
+    loadVault();
     const btn = $('drv-run'); btn.disabled = true;
     fill($('drv-sum'));
     fill($('drv-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري فحص التعاريف… قد يأخذ دقيقة'));
@@ -497,21 +520,42 @@
         : h('div', { class: 'empty' }, 'تعذّرت قراءة الأقراص'));
       fill($('pc-problems'), problems.length ? problems.map((p) => h('div', { class: 'row' },
         h('span', { class: 'dot ' + (p.code === 22 ? 'warn' : 'bad') }),
-        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.instanceId)),
-          h('div', { class: 'sub' }, p.meaning, p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
+          h('div', { class: 'sub' }, p.meaning, p.maker && p.maker !== p.name ? ['  ·  ', ltr(p.maker)] : '', p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
           p.fix ? h('div', { class: 'hint' }, p.fix) : null),
         chip('plain', 'رمز ' + p.code),
         p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
           startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
-        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، مجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت', on: { click: () =>
+        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت', on: { click: () =>
           startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       $('pc-heal').hidden = problems.length < 2;
+      loadNeeds();
       fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
       fill($('pc-info'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
     } finally { btn.disabled = false; }
   }
+  // ---------- devices auto-heal could not fix ----------
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); toast('انسخ ✓'); }
+    catch { toast('ما قدرت أنسخ: ' + text); }
+  }
+  async function loadNeeds() {
+    try {
+      const rows = await call('needs.list');
+      $('needs-head').hidden = rows.length === 0;
+      fill($('pc-needs'), rows.map((n) => h('div', { class: 'row' },
+        h('span', { class: 'dot bad' }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(n.name)),
+          h('div', { class: 'sub' }, n.maker ? [ltr(n.maker), '  ·  '] : '', n.mode ? [ltr(n.mode), '  ·  '] : '', n.state, '  ·  ', when(n.at)),
+          h('div', { class: 'hint' }, ltr(n.hw[0] || n.id))),
+        h('button', { class: 'link', title: 'كل معرّفات الجهاز، لتدوّر عليها', on: { click: () => copyText((n.hw.length ? n.hw : [n.id]).join('\n')) } }, 'انسخ المعرّف'),
+        n.catalog ? h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: n.catalog }).catch((e) => toast(e.message)) } }, 'مكتبة مايكروسوفت') : null,
+        h('button', { class: 'link', title: 'شيله من القائمة (انحلّ بطريقة تانية)', on: { click: () => call('needs.forget', { id: n.id }).then(loadNeeds).catch((e) => toast(e.message)) } }, 'انحلّت'))));
+    } catch (e) { $('needs-head').hidden = true; fill($('pc-needs')); }
+  }
+
   $('pc-run').addEventListener('click', runPc);
   $('pc-heal').addEventListener('click', () => startJob('pc.heal', '', 'الإصلاح التلقائي لكل الأجهزة', runPc));
 
@@ -617,12 +661,20 @@
           { pack: 'qc', packName: 'Qualcomm', label: 'EDL 9008', hardwareId: 'USB\\VID_05C6&PID_9008', ready: false },
           { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true }]);
         case 'pc.problems': return ok([{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
-          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' } },
-          { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null }]);
+          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },
+          { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null, maker: null }]);
         case 'job.start':
           Mock.fakeJob(1);
           return ok({ id: 1 });
-        case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': return ok({});
+        case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': case 'vault.inbox': case 'needs.forget': return ok({});
+        case 'vault.list': return ok([
+          { name: 'SP Flash Tool MTK', signature: 'Vendor', words: 'موقّع', ids: 9, files: 14, addedAt: '2026-12-05T21:10:00', sample: 'USB\\VID_0E8D&PID_0003' },
+          { name: 'Huawei Kirin Testpoint', signature: 'NotSigned', words: 'غير موقّع (بيحتاج وضع الاختبار)', ids: 2, files: 5, addedAt: '2026-12-06T10:02:00', sample: 'USB\\VID_12D1&PID_3609' },
+          { name: 'Qualcomm QDLoader', signature: 'Whql', words: 'موقّع من مايكروسوفت', ids: 31, files: 22, addedAt: '2026-12-04T16:45:00', sample: 'USB\\VID_05C6&PID_9008' }]);
+        case 'needs.list': return ok([
+          { id: 'USB\\VID_1782&PID_4D00\\7&2', name: 'SPRD U2S Diag', mode: 'Diag', state: 'ما في تعريف', at: '2026-12-06T11:20:00',
+            hw: ['USB\\VID_1782&PID_4D00&REV_0100', 'USB\\VID_1782&PID_4D00'], maker: 'Spreadtrum Communications Inc.',
+            catalog: 'https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_1782%26PID_4D00' }]);
         case 'update.status': return ok(Mock.upd);
         case 'update.check':
           await new Promise((r) => setTimeout(r, 900));

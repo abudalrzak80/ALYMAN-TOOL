@@ -48,20 +48,6 @@ public static class ModeDriverStore
         return ModeDrivers.Packs.SelectMany(p => p.Modes.Select(m => new ModeStatus(p.Key, p.Name, m.Label, m.HardwareId, InStore(store, m.HardwareId)))).ToList();
     }
 
-    /// <summary>INF files in the shop's Drivers folder that name this hardware ID.</summary>
-    private static List<string> LocalInfs(string driversDir, IReadOnlyList<string> keys, CancellationToken ct)
-    {
-        var hit = new List<string>();
-        if (!Directory.Exists(driversDir)) return hit;
-        foreach (var f in Directory.EnumerateFiles(driversDir, "*.inf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
-        {
-            ct.ThrowIfCancellationRequested();
-            try { if (new FileInfo(f).Length <= MaxInfBytes && AutoHeal.InfNames(File.ReadAllText(f), keys)) hit.Add(f); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-        return hit;
-    }
-
     /// <param name="pack">A pack key from <see cref="ModeDrivers.Packs"/>, or null for all of them.</param>
     public static async Task<JobResult> PrepareAsync(string stationRoot, string? pack, IJobLog log, CancellationToken ct)
     {
@@ -86,15 +72,16 @@ public static class ModeDriverStore
 
                 // the shop's own copy first: works offline
                 var keys = AutoHeal.Keys([m.HardwareId]);
-                var local = await Task.Run(() => LocalInfs(driversDir, keys, ct), ct).ConfigureAwait(false);
+                var local = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
+                LocalDrivers.WarnIfUnsigned(local, log);
                 int n = 0;
                 foreach (var inf in local)
                 {
-                    var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf, "/install"],
+                    var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf.Path, "/install"],
                         TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
                     if (InstallResult.PnpAddOk(r.ExitCode)) n++;
                 }
-                if (n > 0) { added++; log.Write(LogKind.Ok, "  " + m.Label + ": انضاف من مجلد Drivers"); store = await Task.Run(StoreInfs, ct).ConfigureAwait(false); continue; }
+                if (n > 0) { added++; log.Write(LogKind.Ok, "  " + m.Label + ": انضاف من " + (local.Any(l => l.Signature is not null) ? "خزنة اليمان" : "مجلد Drivers")); store = await Task.Run(StoreInfs, ct).ConfigureAwait(false); continue; }
 
                 if (offline) { missing.Add(p.Name + " · " + m.Label); continue; }
                 log.Write(LogKind.Progress, p.Name + " · " + m.Label + ": مكتبة مايكروسوفت…");
@@ -116,7 +103,7 @@ public static class ModeDriverStore
         if (missing.Count > 0)
         {
             log.Write(LogKind.Note, "الناقص: " + string.Join("، ", missing));
-            log.Write(LogKind.Note, "هدول بيجوا مع أداة الفلاش نفسها (SP Flash / QFIL / Research / Odin). حط ملفاتهم بمجلد Drivers وأعد التجهيز، أو بيتسجّلوا للخزنة لاحقاً");
+            log.Write(LogKind.Note, "هدول بيجوا مع أداة الفلاش نفسها (SP Flash / QFIL / Research / Odin). حط مجلد التعريف أو ملف zip بـ Drivers\\Vault\\_Inbox واضغط «استورد للخزنة» بصفحة التعاريف، وبعدين أعد التجهيز");
         }
         Directory.CreateDirectory(driversDir);
         return new JobResult(missing.Count == 0, false, [new JobLink("folder", driversDir, "افتح مجلد Drivers")]);

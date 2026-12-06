@@ -11,6 +11,9 @@ namespace Alyman.Windows;
 /// </summary>
 public static class CatalogSignature
 {
+    /// <summary>Windows trusts the signature, whoever signed it (a vendor certificate, not only Microsoft).</summary>
+    public static bool IsTrusted(string catPath) => SignerSubject(catPath) is not null && OperatingSystem.IsWindows() && Trusted(catPath);
+
     public static bool IsMicrosoftSigned(string catPath) =>
         DriverCatalog.IsMicrosoftSigner(SignerSubject(catPath)) && OperatingSystem.IsWindows() && Trusted(catPath);
 
