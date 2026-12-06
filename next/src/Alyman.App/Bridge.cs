@@ -30,6 +30,7 @@ internal sealed class Bridge : IDisposable
     private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _jobGate = new();
     private readonly ConcurrentDictionary<string, PhoneCard> _cards = new(StringComparer.Ordinal);
+    private IReadOnlyList<CleanItem> _clean = [];
     private AdbClient? _adb;
     private CancellationTokenSource? _job;
     private int _jobId;
@@ -96,6 +97,7 @@ internal sealed class Bridge : IDisposable
                     install = DriverInstallPlan.For(r.Key) is { Method: not InstallMethod.WithTool } p ? p.Method.ToString() : null,
                 }).ToList(),
                 "pc.info" => await Task.Run(() => { var i = PcInfo.Read(); return new { info = i, advice = i.Advice() }; }, ct).ConfigureAwait(false),
+                "clean.scan" => await CleanScanAsync(ct).ConfigureAwait(false),
                 "pc.readiness" => await Task.Run(() =>
                 {
                     var f = WindowsReadiness.Read();
@@ -215,6 +217,9 @@ internal sealed class Bridge : IDisposable
                     ? (log, ct) => MtpRepair.FixAsync(_stationRoot, log, ct)
                     : (log, ct) => PcRepair.RunAsync(tool, log, ct)
                 : throw new BridgeException("أداة غير معروفة"),
+            "drivers.clean" => Chosen(arg) is { Count: > 0 } chosen
+                ? (log, ct) => DriverCleanStore.ApplyAsync(_stationRoot, chosen, log, ct)
+                : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
             "driver.bind" => BindArgs(arg) is var (kind, device)
                 ? (log, ct) => MtpRepair.BindAsync(device, kind, log, ct)
                 : throw new BridgeException("طلب ربط غير صالح"),
@@ -248,6 +253,22 @@ internal sealed class Bridge : IDisposable
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
         });
         return new { id };
+    }
+
+    private async Task<IReadOnlyList<CleanItem>> CleanScanAsync(CancellationToken ct)
+    {
+        var items = await DriverCleanStore.ScanAsync(ct).ConfigureAwait(false);
+        Volatile.Write(ref _clean, items);
+        return items;
+    }
+
+    /// <summary>"b1,d3,g2": ids from the last scan only; the page never names a driver or device itself.</summary>
+    private List<CleanItem> Chosen(string arg)
+    {
+        var last = Volatile.Read(ref _clean);
+        var ids = arg.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        var chosen = last.Where(i => ids.Contains(i.Id)).ToList();
+        return chosen.Count == ids.Count ? chosen : [];
     }
 
     /// <summary>"auto|USB\VID_…" or "mtp|…": the kind, then the device instance ID.</summary>

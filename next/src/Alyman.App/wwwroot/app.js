@@ -333,6 +333,40 @@
   }
   $('bak-run').addEventListener('click', () => startJob('drivers.backup', '', 'نسخ احتياطي للتعاريف', loadBackups));
 
+  // ---------- driver conflict cleaner ----------
+  const CLEAN = { Broken: ['bad', 'معطوب'], Old: ['warn', 'نسخة قديمة'], Ghost: ['plain', 'شبح'] };
+  function cleanCount() {
+    const n = document.querySelectorAll('#cln-list input:checked').length;
+    $('cln-count').textContent = n ? 'محدد ' + n : '';
+    $('cln-apply').disabled = n === 0;
+  }
+  async function scanClean() {
+    const btn = $('cln-scan'); btn.disabled = true; $('cln-actions').hidden = true;
+    fill($('cln-list'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري فحص مخزن التعاريف… قد يأخذ دقيقة'));
+    try {
+      const items = await call('clean.scan');
+      if (!items.length) { fill($('cln-list'), h('div', { class: 'empty' }, h('b', null, 'نظيف'), 'لا يوجد تعاريف مكرّرة ولا معطوبة ولا أجهزة شبح')); return; }
+      fill($('cln-list'), items.map((it) => {
+        const [kind, label] = CLEAN[it.kind] || CLEAN.Ghost;
+        return h('label', { class: 'row' },
+          h('input', { type: 'checkbox', checked: true, 'data-id': it.id, on: { change: cleanCount } }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(it.title)), h('div', { class: 'sub' }, ltr(it.detail))),
+          chip(kind, label));
+      }));
+      $('cln-actions').hidden = false; cleanCount();
+    } catch (e) {
+      fill($('cln-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('cln-scan').addEventListener('click', scanClean);
+  $('cln-apply').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#cln-list input:checked')].map((x) => x.dataset.id);
+    if (!ids.length) return;
+    if (!window.confirm('رح ينشال ' + ids.length + ' عنصر.\n\nقبلها: نقطة استعادة، ونسخة احتياطية من كل تعريف بينشال. ويندوز بيرفض حذف أي تعريف مستعمل.\n\nمتابعة؟')) return;
+    $('cln-actions').hidden = true;
+    startJob('drivers.clean', ids.join(','), 'تنظيف التعاريف المتضاربة', scanClean);
+  });
+
   // ---------- jobs (driver install) ----------
   // jobId is null between asking the app to start a job and getting its id back: a quick job can
   // send its first lines (or even finish) before that reply arrives, so those events must not be dropped.
@@ -528,6 +562,11 @@
           await new Promise((r) => setTimeout(r, 900));
           Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });
           return ok(Mock.upd);
+        case 'clean.scan': return ok([
+          { id: 'b1', kind: 'Broken', title: 'حزمة معطوبة: Microsoft · wpdmtp.inf · v5.2.5326.4762', detail: 'ناقصها WpdUsb.sys: بتخرّب كل جهاز بتنركّب عليه. بعد إزالتها بيرجع ويندوز لتعريفه الأصلي', target: 'oem41.inf' },
+          { id: 'd1', kind: 'Old', title: 'نسخة قديمة: MediaTek Inc. · cdc-acm.inf · v1.1123.0', detail: '2015-11-23. الأحدث بيغطّي كل أجهزتها: MediaTek Inc. · cdc-acm.inf · v3.0.1504.0', target: 'oem17.inf' },
+          { id: 'd2', kind: 'Old', title: 'نسخة قديمة: Qualcomm Incorporated · qcser.inf · v2.1.1.2', detail: '2014-04-10. الأحدث بيغطّي كل أجهزتها: Qualcomm Incorporated · qcser.inf · v2.1.2.2', target: 'oem23.inf' },
+          { id: 'g1', kind: 'Ghost', title: 'جهاز شبح: Ports (COM)', detail: 'USB\\VID_0E8D&PID_2000\\5&1A2B&0&3', target: '' }]);
         case 'pc.readiness': return ok({ name: 'ويندوز 11 (build 26300.7309)', rows: [
           { key: 'insider', title: 'نسخة ويندوز', level: 'Warn', detail: 'ويندوز 11 (build 26300.7309): نسخة تجريبية Insider، قناة Dev', fix: 'النسخ التجريبية بتتغيّر كل كم أسبوع وبتكسر تعاريف التفليش. ارجع لنسخة عادية: الإعدادات ← Windows Update ← Windows Insider Program' },
           { key: 'hvci', title: 'سلامة الذاكرة (Memory integrity)', level: 'Warn', detail: 'مفعّلة: بتمنع تحميل تعاريف التفليش القديمة', fix: 'فقط إذا تعريف انرفض: أمان ويندوز ← أمان الجهاز ← عزل النواة ← أطفئ سلامة الذاكرة ← أعد التشغيل' },
