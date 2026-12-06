@@ -104,6 +104,7 @@ internal sealed class Bridge : IDisposable
                     return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f) };
                 }, ct).ConfigureAwait(false),
                 "pc.problems" => await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false),
+                "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
                 "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
@@ -220,6 +221,9 @@ internal sealed class Bridge : IDisposable
             "drivers.clean" => Chosen(arg) is { Count: > 0 } chosen
                 ? (log, ct) => DriverCleanStore.ApplyAsync(_stationRoot, chosen, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
+            "modes.prepare" => arg.Length == 0 || Alyman.Core.Devices.ModeDrivers.Find(arg) is not null
+                ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
+                : throw new BridgeException("مجموعة غير معروفة"),
             "pc.heal" => arg.Length == 0
                 ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
                 : Mtp.IsValidInstanceId(arg)

@@ -109,10 +109,40 @@
       setTimeout(() => a.close(), 800);
     } catch (_) { /* no sound device: the message is enough */ }
   }
+  // auto-heal on connect: a device that arrives without a working driver is queued, one job at a time
+  const AUTO_CODES = new Set([1, 10, 18, 28, 31, 32, 37, 39, 48, 52]);   // driver problems; never 22 (disabled by hand) or 43 (hardware)
+  const healTried = new Map();
+  const healQueue = [];
+  let autoHeal = true;
+  try { autoHeal = localStorage.getItem('autoHeal') !== 'off'; } catch (_) { /* default on */ }
+  const autoBox = document.getElementById('auto-heal');
+  if (autoBox) {
+    autoBox.checked = autoHeal;
+    autoBox.addEventListener('change', () => {
+      autoHeal = autoBox.checked;
+      try { localStorage.setItem('autoHeal', autoHeal ? 'on' : 'off'); } catch (_) { /* ignore */ }
+      if (!autoHeal) healQueue.length = 0;
+    });
+  }
+  const jobBusy = () => !$('job').hidden && !$('job-stop').hidden;
+  function pumpHeal() {
+    if (!autoHeal || jobBusy() || !healQueue.length) return;
+    const d = healQueue.shift();
+    startJob('pc.heal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null);
+  }
+  function queueHeal(d) {
+    if (!autoHeal || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
+    const last = healTried.get(d.instanceId);
+    if (last && Date.now() - last < 10 * 60 * 1000) return;   // tried in the last 10 minutes: no loops
+    healTried.set(d.instanceId, Date.now());
+    if (!healQueue.some((q) => q.instanceId === d.instanceId)) healQueue.push(d);
+    pumpHeal();
+  }
   function watchModes(list) {
     const ids = new Set(list.map((d) => d.instanceId));
     if (seenUsb) {
       for (const d of list) {
+        if (!seenUsb.has(d.instanceId)) queueHeal(d);
         if (seenUsb.has(d.instanceId) || !d.phone) continue;
         fresh.add(d.instanceId);
         setTimeout(() => { fresh.delete(d.instanceId); }, 15000);
@@ -146,7 +176,7 @@
       return h('div', { class: 'row' + (fresh.has(d.instanceId) ? ' new' : '') },
         h('span', { class: 'dot ' + kind }),
         h('div', { class: 'body' },
-          h('div', { class: 'title' }, ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
+          h('div', { class: 'title' }, d.model ? [ltr(d.model), ' · '] : '', ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
           (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null),
         p.family && p.family !== 'None' ? chip('plain', FAMILY[p.family] || p.family) : null,
@@ -289,7 +319,32 @@
   }
 
   // ---------- drivers ----------
+  async function loadModes() {
+    fill($('mode-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري الفحص…'));
+    try {
+      const rows = await call('modes.status');
+      const packs = [];
+      for (const r of rows) {
+        let p = packs.find((x) => x.key === r.pack);
+        if (!p) { p = { key: r.pack, name: r.packName, modes: [] }; packs.push(p); }
+        p.modes.push(r);
+      }
+      fill($('mode-list'), packs.map((p) => {
+        const miss = p.modes.filter((m) => !m.ready).length;
+        return h('div', { class: 'row' },
+          h('span', { class: 'dot ' + (miss ? 'warn' : 'ok') }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name)),
+            h('div', { class: 'modes' }, p.modes.map((m) => chip(m.ready ? 'ok' : 'plain', (m.ready ? '✓ ' : '✗ ') + m.label)))),
+          miss ? h('button', { class: 'link', on: { click: () => startJob('modes.prepare', p.key, 'تجهيز تعاريف ' + p.name, loadModes) } }, 'جهّز') : chip('ok', 'جاهز'));
+      }));
+    } catch (e) {
+      fill($('mode-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
+    }
+  }
+  $('mode-prep').addEventListener('click', () => startJob('modes.prepare', '', 'تجهيز تعاريف كل أوضاع الجوال', loadModes));
+
   async function runDrivers() {
+    loadModes();
     const btn = $('drv-run'); btn.disabled = true;
     fill($('drv-sum'));
     fill($('drv-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري فحص التعاريف… قد يأخذ دقيقة'));
@@ -398,6 +453,7 @@
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
     if (d.ok && jobAfter) jobAfter();
+    setTimeout(pumpHeal, 1500);
   });
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
   $('job-close').addEventListener('click', () => { $('job').hidden = true; });
@@ -511,7 +567,7 @@
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
     usb: [
-      { instanceId: 'USB\\VID_04E8&PID_6860\\R58M12ABCDE', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM7', driverOk: true,
+      { instanceId: 'USB\\VID_04E8&PID_6860\\R58M12ABCDE', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM7', driverOk: true, model: 'SM-A546E',
         phone: { brand: 'Samsung', mode: 'MTP/ADB', family: 'Samsung', service: false, hintAr: '' } },
       { instanceId: 'USB\\VID_0E8D&PID_0003\\5&1', name: 'MediaTek USB Port', errorCode: 28, comPort: '', driverOk: false,
         phone: { brand: 'MediaTek', mode: 'BROM', family: 'MediaTek', service: true, hintAr: 'ثبّت تعريف MediaTek VCOM ثم أعد وصل الجوال وهو مطفأ مع الضغط على زرّي الصوت' } },
@@ -555,6 +611,11 @@
             gpus: [{ name: 'Radeon RX 580 Series', driverVersion: '31.0.21921.1000' }],
             disks: [{ name: 'Samsung SSD 870 EVO 500GB', mediaType: 'SSD', sizeGb: 500, health: 'Healthy', healthy: true, temperatureC: 34, wearPercent: 2, powerOnHours: 5210 },
               { name: 'ST1000DM010-2EP102', mediaType: 'HDD', sizeGb: 1000, health: 'Warning', healthy: false, temperatureC: 41, wearPercent: null, powerOnHours: 31877 }] } });
+        case 'modes.status': return ok([
+          { pack: 'mtk', packName: 'MediaTek', label: 'Preloader', hardwareId: 'USB\\VID_0E8D&PID_2000', ready: true },
+          { pack: 'mtk', packName: 'MediaTek', label: 'BROM', hardwareId: 'USB\\VID_0E8D&PID_0003', ready: true },
+          { pack: 'qc', packName: 'Qualcomm', label: 'EDL 9008', hardwareId: 'USB\\VID_05C6&PID_9008', ready: false },
+          { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true }]);
         case 'pc.problems': return ok([{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
           fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' } },
           { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null }]);
@@ -621,6 +682,10 @@
   if (location.hash === '#watch') {
     setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_04E8&PID_685D\\9', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM9', driverOk: true,
       phone: { brand: 'Samsung', mode: 'Download', label: 'Samsung Download', family: 'Samsung', service: true, hintAr: 'الجوال بوضع التحميل وجاهز لـ Odin' } }]) }), 1200);
+  }
+  if (location.hash === '#autoheal') {
+    setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_05C6&PID_9008\\8&9', name: 'QHSUSB_BULK', errorCode: 28, comPort: '', driverOk: false, model: '',
+      phone: { brand: 'Qualcomm', mode: 'EDL 9008', label: 'Qualcomm EDL 9008', family: 'Qualcomm', service: true, hintAr: 'وضع التفليش الطارئ' } }]) }), 1200);
   }
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }
   if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }

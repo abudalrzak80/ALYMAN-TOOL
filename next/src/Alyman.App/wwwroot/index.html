@@ -38,7 +38,10 @@
     <section class="page" id="page-home">
       <header class="head">
         <div><h1>الأجهزة الموصولة</h1><p class="muted">تتحدّث تلقائياً عند وصل الجوال أو فصله أو تغيير وضعه</p></div>
-        <span class="live"><i></i>مباشر</span>
+        <div class="head-side">
+          <label class="toggle" title="أول ما ينوصل جهاز ما عليه تعريف، بيشتغل الإصلاح التلقائي لحاله (إصلاح حسب العطل، ربط تعريف موثوق، مجلد Drivers، ويندوز أبديت، مكتبة مايكروسوفت)"><input type="checkbox" id="auto-heal"> إصلاح تلقائي عند التوصيل</label>
+          <span class="live"><i></i>مباشر</span>
+        </div>
       </header>
       <div class="stats" id="stats"></div>
       <div id="usb-list" class="list"></div>
@@ -60,6 +63,11 @@
       </header>
       <div id="drv-sum" class="stats"></div>
       <div id="drv-list" class="list"></div>
+      <div class="head section-head">
+        <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فالجوال بيتعرّف من أول ثانية. من مجلد Drivers أولاً، وإلا من مكتبة مايكروسوفت (موقّع فقط)</p></div>
+        <button id="mode-prep" class="link">جهّز الكل</button>
+      </div>
+      <div id="mode-list" class="list"></div>
       <div class="head section-head">
         <div><h2>النسخ الاحتياطي للتعاريف</h2><p class="muted">احفظ كل تعاريف الكمبيوتر قبل الفورمات، ثم أرجعها بضغطة بعده</p></div>
         <button id="bak-run" class="link">نسخة احتياطية الآن</button>

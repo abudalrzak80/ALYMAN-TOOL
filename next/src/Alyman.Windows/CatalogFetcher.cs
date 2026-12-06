@@ -8,7 +8,8 @@ using Alyman.Core.Pc;
 
 namespace Alyman.Windows;
 
-public enum WebOutcome { Fixed, Gone, NotFound, Failed }
+/// <summary>Offline: the catalog could not be reached at all (no internet, or the site is blocked).</summary>
+public enum WebOutcome { Fixed, Gone, NotFound, Failed, Offline }
 
 /// <summary>
 /// One device: Microsoft Update Catalog search, download, verify, install, confirm. Everything kept stays in
@@ -109,11 +110,14 @@ public static class CatalogFetcher
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <param name="check">Reads the device back: its problem code, or null when it is gone.</param>
-    public static async Task<WebOutcome> FixAsync(IReadOnlyList<string> ids, string driversDir, Func<Task<int?>> check, IJobLog log, CancellationToken ct)
+    /// <summary>Puts the newest signed package for one hardware ID into the driver store ahead of time (no device needed).</summary>
+    public static Task<WebOutcome> StageAsync(string hardwareId, string driversDir, IJobLog log, CancellationToken ct) =>
+        FixAsync([hardwareId], driversDir, null, log, ct);
+
+    /// <param name="check">Reads the device back: its problem code, or null when it is gone. Null when staging: an installed package is the success.</param>
+    public static async Task<WebOutcome> FixAsync(IReadOnlyList<string> ids, string driversDir, Func<Task<int?>>? check, IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        ArgumentNullException.ThrowIfNull(check);
         ArgumentNullException.ThrowIfNull(log);
         var keys = AutoHeal.Keys(ids);
         var queries = DriverCatalog.Queries(ids);
@@ -131,7 +135,7 @@ public static class CatalogFetcher
             IReadOnlyList<CatalogRow> rows;
             try { rows = DriverCatalog.Rank(DriverCatalog.ParseSearch(await SearchAsync(q, ct).ConfigureAwait(false)), q); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
-            { log.Write(LogKind.Warn, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return WebOutcome.Failed; }
+            { log.Write(LogKind.Warn, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return WebOutcome.Offline; }
             if (rows.Count == 0) { log.Write(LogKind.Info, "  ما في نتائج لـ " + q); continue; }
             found += rows.Count;
             log.Write(LogKind.Ok, "  " + N(rows.Count) + " تعريف بالمكتبة لـ " + q);
@@ -177,6 +181,7 @@ public static class CatalogFetcher
                     }
                 }
                 if (installed == 0) continue;
+                if (check is null) return WebOutcome.Fixed;
                 int? code = await check().ConfigureAwait(false);
                 if (code is 0) return WebOutcome.Fixed;
                 if (code is null) return WebOutcome.Gone;

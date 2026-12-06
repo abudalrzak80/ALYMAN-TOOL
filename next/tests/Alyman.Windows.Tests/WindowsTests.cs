@@ -111,6 +111,7 @@ public sealed class DriverBindTests
         Assert.Equal(1568, System.Runtime.InteropServices.Marshal.SizeOf<DriverBind.Native.DrvInfo>());
         Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<CatalogSignature.Native.FileInfo>());
         Assert.Equal(88, System.Runtime.InteropServices.Marshal.SizeOf<CatalogSignature.Native.TrustData>());
+        Assert.Equal(20, System.Runtime.InteropServices.Marshal.SizeOf<DeviceProps.Native.PropKey>());
     }
 }
 

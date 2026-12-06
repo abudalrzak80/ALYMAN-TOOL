@@ -158,3 +158,9 @@ h2.section { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-wei
 .row.new { border-color: var(--info); box-shadow: 0 0 0 3px var(--info-soft); }
 .banner.update { background: var(--ok-soft); color: var(--ok); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .banner.update .primary { padding: 6px 14px; }
+
+.head-side { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; }
+.toggle input { width: 16px; height: 16px; accent-color: var(--accent, #0f8a7e); }
+.modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.head > button, .section-head > button { white-space: nowrap; flex-shrink: 0; }
