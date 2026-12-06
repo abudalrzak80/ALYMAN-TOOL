@@ -1,0 +1,70 @@
+ants.ErrorScriptError;
+	  return true;
+	}
+	window.onerror = supressError;
+</script>
+    <script language="javascript" type="text/javascript">  
+        // Writes the eula and file info arrays
+        var downloadInformation = new Array();
+downloadInformation[0] = new Object();
+downloadInformation[0].updateID ='5ba7efdd-7006-4d98-80f7-af875a694d00';
+downloadInformation[0].isHotFix =false;
+downloadInformation[0].enTitle ='MediaTek Inc. - Other hardware - MediaTek PreLoader USB VCOM (Android)';
+downloadInformation[0].sizeLanguage ='';
+downloadInformation[0].files = new Array();
+downloadInformation[0].files[0] = new Object();
+downloadInformation[0].files[0].url = 'https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2016/08/20913465_17e56bbd9fe9351b9477154c0414ce86e21a42bb.cab';
+downloadInformation[0].files[0].digest = 'F+VrvZ/pNRuUdxVMBBTOhuIaQrs=';
+downloadInformation[0].files[0].sha256 = 'hsOQmgCXO5YMdhrJp5ktrlFY5MIpZsCj2EmlhsBMNZo=';
+downloadInformation[0].files[0].architectures = '';
+downloadInformation[0].files[0].languages = '';
+downloadInformation[0].files[0].longLanguages = '';
+downloadInformation[0].files[0].fileName = '20913465_17e56bbd9fe9351b9477154c0414ce86e21a42bb.cab';
+downloadInformation[0].files[0].defaultFileNameLength = 133;
+downloadInformation[0].allFilesExist = false;
+var minFilePathLength =113;
+var eulaInfo =  new Array();
+var eulaInfo = '';
+   
+
+        // Gets the import, sku, ssl, portnumber info from request
+        var contentImport = '';
+        var sku = '';       
+        var serverName = '';
+        var ssl = '';
+        var portNumber = '';
+        var isScopedView =  '';
+        var WsusVersion = '';
+
+        // Get the information from server including stings that need to be passed to js
+        var hotfixUpdatesPresent = 'False'.toLowerCase();
+        var doneStatus = 'Done';
+        var failedStatus = 'Failed';
+        var canceledStatus = 'Canceled';
+        var locationRequiredText ='Please select a download location';
+
+        var internetExplorer = false;
+        var downloadManager;
+
+        function LoggingSuccessfulWSUSImport(updateid, IsSuccess, additionalinfo) {
+            var wsusinfo = sku + "," + serverName + "," + ssl + "," + portNumber + "," + WsusVersion;
+            if (additionalinfo == "") {
+                PageMethods.LoggingSuccessfulWSUSImport(updateid, IsSuccess,wsusinfo);
+            }
+            else {
+                PageMethods.LoggingSuccessfulWSUSImport(updateid, IsSuccess,wsusinfo + "," +  additionalinfo);
+            }
+        }
+
+        /// <summary>
+        ///   Page load
+        /// </summary>
+        function pageLoad() {
+            if (internetExplorer) {
+                // Any IE specific initialization.
+            } else {
+                // Replace the placeholder <div> with a list of updates and their files (as links) for download.
+                var downloadFilesDiv = $get('downloadFiles');
+                if (downloadInformation != null && downloadInformation.length > 0) {
+                    for (var updateIndex = 0; updateIndex < downloadInformation.length; updateIndex++) {
+                        var updateElement = document.createElemen

@@ -251,6 +251,15 @@ public static class AutoHealer
                 else if (got == 0) log.Write(LogKind.Info, "  ويندوز أبديت ما عنده تعريف لهالمعرّف");
             }
 
+            // 5) the Microsoft Update Catalog on the internet: many more signed drivers than Windows Update offers this PC
+            if (!fixedIt && now is not null && dev.Ids.Count > 0)
+            {
+                log.Write(LogKind.Progress, "الخطوة 5: مكتبة تعاريف مايكروسوفت على الإنترنت…");
+                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 5 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
+                else if (web == WebOutcome.Gone) now = null;
+            }
+
             if (fixedIt)
             {
                 healed++;
@@ -270,7 +279,7 @@ public static class AutoHealer
             string catalog = AutoHeal.CatalogUrl(first);
             needs = [.. AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog))];
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
-            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالمجلد ولا بويندوز أبديت");
+            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالمجلد ولا بويندوز أبديت ولا بمكتبة مايكروسوفت");
             log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
                 ? "  جرّب تعريف الشركة من صفحة «صحّة التعاريف»، أو حط التعريف بمجلد Drivers وأعد الإصلاح"
                 : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت)، فكّه بمجلد Drivers وأعد الإصلاح");

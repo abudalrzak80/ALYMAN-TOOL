@@ -1,0 +1,190 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Alyman.Core;
+using Alyman.Core.Drivers;
+using Alyman.Core.Pc;
+
+namespace Alyman.Windows;
+
+public enum WebOutcome { Fixed, Gone, NotFound, Failed }
+
+/// <summary>
+/// One device: Microsoft Update Catalog search, download, verify, install, confirm. Everything kept stays in
+/// Drivers\_Web\…, so the next time the Drivers-folder step finds it offline.
+/// </summary>
+public static class CatalogFetcher
+{
+    private static readonly HttpClient Http = MakeClient();
+    private static readonly ConcurrentDictionary<string, DateTime> Misses = new(StringComparer.OrdinalIgnoreCase);
+    private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
+    private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
+
+    private static HttpClient MakeClient()
+    {
+        var c = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = Timeout.InfiniteTimeSpan };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ALYMAN");
+        return c;
+    }
+
+    private static async Task<string> PageAsync(HttpRequestMessage req, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(60));
+        using var r = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
+        r.EnsureSuccessStatusCode();
+        return await r.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<string> SearchAsync(string query, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, DriverCatalog.SearchUrl(query));
+        return await PageAsync(req, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<CatalogFile>> FilesAsync(string updateId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(DriverCatalog.Base + "DownloadDialog.aspx"))
+        {
+            Content = new StringContent(DriverCatalog.DownloadForm(updateId), Encoding.ASCII, "application/x-www-form-urlencoded"),
+        };
+        return DriverCatalog.ParseDownload(await PageAsync(req, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Downloads to <paramref name="to"/> and checks the SHA-1 the catalog stated; a redirect off Microsoft's hosts is refused.</summary>
+    private static async Task<bool> DownloadAsync(CatalogFile f, string to, IJobLog log, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(15));
+        using var r = await Http.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        if (!DriverCatalog.IsTrustedDownload(r.RequestMessage?.RequestUri)) { log.Write(LogKind.Warn, "    الرابط حوّل لموقع غير مايكروسوفت: انرفض"); return false; }
+        r.EnsureSuccessStatusCode();
+        if (r.Content.Headers.ContentLength is > DriverCatalog.MaxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);   // the catalog states SHA-1; it is checked, not trusted for anything else
+        await using (var src = await r.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false))
+        await using (var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            var buf = new byte[81920];
+            long total = 0;
+            int n;
+            while ((n = await src.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
+            {
+                total += n;
+                if (total > DriverCatalog.MaxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
+                sha.AppendData(buf, 0, n);
+                await dst.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false);
+            }
+        }
+        if (CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), f.Sha1)) return true;
+        log.Write(LogKind.Warn, "    الملف المنزّل ما بيطابق بصمته بالمكتبة: انرفض");
+        return false;
+    }
+
+    /// <summary>INF files in the unpacked package that name this device and whose own .cat is signed by Microsoft.</summary>
+    internal static List<string> SignedInfsFor(string dir, IReadOnlyList<string> keys, IJobLog log)
+    {
+        var good = new List<string>();
+        foreach (var inf in Directory.EnumerateFiles(dir, "*.inf", SearchOption.AllDirectories))
+        {
+            string text;
+            try { text = File.ReadAllText(inf); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            if (!AutoHeal.InfNames(text, keys)) continue;
+            var cats = DriverCatalog.InfCatalogs(text);
+            string folder = Path.GetDirectoryName(inf)!;
+            if (cats.Count > 0 && cats.All(c => CatalogSignature.IsMicrosoftSigned(Path.Combine(folder, c)))) good.Add(inf);
+            else log.Write(LogKind.Warn, "    " + Path.GetFileName(inf) + ": توقيعه مش من مايكروسوفت: انرفض");
+        }
+        return good;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+            else if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <param name="check">Reads the device back: its problem code, or null when it is gone.</param>
+    public static async Task<WebOutcome> FixAsync(IReadOnlyList<string> ids, string driversDir, Func<Task<int?>> check, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(check);
+        ArgumentNullException.ThrowIfNull(log);
+        var keys = AutoHeal.Keys(ids);
+        var queries = DriverCatalog.Queries(ids);
+        if (keys.Count == 0 || queries.Count == 0) { log.Write(LogKind.Info, "  ما في معرّف ينبحث فيه"); return WebOutcome.NotFound; }
+        string family = queries[0];
+        if (Misses.TryGetValue(family, out var when) && DateTime.UtcNow - when < TimeSpan.FromMinutes(10))
+        { log.Write(LogKind.Info, "  نفس الجهاز انبحث عنه قبل شوي: ما في تعريف بالمكتبة"); return WebOutcome.NotFound; }
+
+        string root = Path.Combine(driversDir, "_Web", DriverCatalog.FolderTag(keys[0]));
+        int found = 0, tried = 0;
+        foreach (var q in queries)
+        {
+            ct.ThrowIfCancellationRequested();
+            log.Write(LogKind.Progress, "البحث بمكتبة تعاريف مايكروسوفت: " + q);
+            IReadOnlyList<CatalogRow> rows;
+            try { rows = DriverCatalog.Rank(DriverCatalog.ParseSearch(await SearchAsync(q, ct).ConfigureAwait(false)), q); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            { log.Write(LogKind.Warn, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return WebOutcome.Failed; }
+            if (rows.Count == 0) { log.Write(LogKind.Info, "  ما في نتائج لـ " + q); continue; }
+            found += rows.Count;
+            log.Write(LogKind.Ok, "  " + N(rows.Count) + " تعريف بالمكتبة لـ " + q);
+
+            foreach (var r in rows.Take(3))
+            {
+                if (tried >= 3) break;
+                ct.ThrowIfCancellationRequested();
+                tried++;
+                log.Write(LogKind.Info, "  ↓ " + r.Title + (r.Date is { } d ? "  ·  " + d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty)
+                    + "  ·  " + N(r.Bytes / 1048576) + " MB");
+                IReadOnlyList<CatalogFile> files;
+                try { files = await FilesAsync(r.Id, ct).ConfigureAwait(false); }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+                { log.Write(LogKind.Warn, "    تعذّر جلب رابط التنزيل: " + e.Message); continue; }
+                if (files.Count == 0) { log.Write(LogKind.Info, "    ما في رابط تنزيل رسمي"); continue; }
+
+                int installed = 0;
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    string dir = Path.Combine(root, r.Id[..8] + (i == 0 ? string.Empty : "_" + N(i)));
+                    Directory.CreateDirectory(root);
+                    string cab = Path.Combine(root, Path.GetFileName(f.Url.AbsolutePath));
+                    log.Write(LogKind.Progress, "تنزيل " + Path.GetFileName(cab) + "…");
+                    bool ok;
+                    try { ok = await DownloadAsync(f, cab, log, ct).ConfigureAwait(false); }
+                    catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
+                    { log.Write(LogKind.Warn, "    فشل التنزيل: " + e.Message); ok = false; }
+                    if (!ok) { TryDelete(cab); continue; }
+
+                    TryDelete(dir);
+                    Directory.CreateDirectory(dir);
+                    await ProcessRunner.RunAsync(Sys("expand.exe"), ["-F:*", cab, dir], TimeSpan.FromMinutes(5), ProcessRunner.Oem, ct).ConfigureAwait(false);
+                    TryDelete(cab);
+                    var infs = await Task.Run(() => SignedInfsFor(dir, keys, log), ct).ConfigureAwait(false);
+                    if (infs.Count == 0) { log.Write(LogKind.Info, "    الحزمة ما فيها تعريف موقّع بيسمّي جهازك: تجاوزتها"); TryDelete(dir); continue; }
+                    foreach (var inf in infs)
+                    {
+                        var x = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", inf, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
+                        if (InstallResult.PnpAddOk(x.ExitCode)) { installed++; log.Write(LogKind.Ok, "    ✔ موقّع من مايكروسوفت ومثبّت: " + Path.GetFileName(inf)); }
+                        else log.Write(LogKind.Warn, "    ويندوز رفض " + Path.GetFileName(inf) + " (رمز " + N(x.ExitCode) + ")");
+                    }
+                }
+                if (installed == 0) continue;
+                int? code = await check().ConfigureAwait(false);
+                if (code is 0) return WebOutcome.Fixed;
+                if (code is null) return WebOutcome.Gone;
+                log.Write(LogKind.Note, "    التعريف انثبّت بس الجهاز لسّا فيه مشكلة (رمز " + N(code.Value) + "): بجرّب اللي بعده");
+            }
+            if (tried >= 3) break;
+        }
+        if (found == 0) Misses[family] = DateTime.UtcNow;
+        return found == 0 ? WebOutcome.NotFound : WebOutcome.Failed;
+    }
+}

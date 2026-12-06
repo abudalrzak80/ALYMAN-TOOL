@@ -447,7 +447,7 @@
         chip('plain', 'رمز ' + p.code),
         p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
           startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
-        h('button', { class: 'link', title: 'إصلاح حسب العطل، ثم ربط تعريف موثوق، ثم مجلد Drivers، ثم ويندوز أبديت', on: { click: () =>
+        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، مجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت', on: { click: () =>
           startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       $('pc-heal').hidden = problems.length < 2;
