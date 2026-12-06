@@ -18,11 +18,13 @@ public static class WindowsReadiness
 
         // enrolled PCs carry the channel here; an unenrolled PC either has no value or EnablePreviewBuilds = 0
         string? branch = null;
+        bool left = false;
         using (var a = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\WindowsSelfHost\Applicability"))
         {
             string? name = a?.GetValue("BranchName") as string;
             bool off = a?.GetValue("EnablePreviewBuilds") is int e && e == 0;
             if (!string.IsNullOrWhiteSpace(name) && !off) branch = name;
+            left = !string.IsNullOrWhiteSpace(name) && off;
         }
 
         return new WindowsFacts(
@@ -33,7 +35,8 @@ public static class WindowsReadiness
             Dword(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") is { } sb ? sb == 1 : null,
             Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control") is { } c
                 ? Using(c, k => (k.GetValue("SystemStartOptions") as string ?? string.Empty).Contains("TESTSIGNING", StringComparison.OrdinalIgnoreCase))
-                : null);
+                : null,
+            left);
     }
 
     private static int? Dword(string path, string name)

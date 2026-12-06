@@ -26,7 +26,20 @@ public sealed class ReadinessTests
         var w10 = Row(Stable(19045), "insider");
         Assert.Equal(Readiness.Warn, w10.Level);
         Assert.StartsWith("ويندوز 10", w10.Detail, StringComparison.Ordinal);
-        Assert.Equal(Readiness.Ok, Row(Stable(26300) with { InsiderBranch = " " }, "insider").Level);
+        Assert.Equal(Readiness.Info, Row(Stable(26300) with { InsiderBranch = " " }, "insider").Level);
+    }
+
+    [Fact]
+    public void A_preview_build_after_leaving_insider_is_still_flagged()
+    {
+        var left = Row(Stable(26300) with { InsiderLeft = true }, "insider");
+        Assert.Equal(Readiness.Warn, left.Level);
+        Assert.Contains("طلعت من Insider", left.Detail, StringComparison.Ordinal);
+        var unknown = Row(Stable(26300), "insider");
+        Assert.Equal(Readiness.Info, unknown.Level);
+        Assert.Contains("26200", unknown.Detail, StringComparison.Ordinal);
+        Assert.Equal(Readiness.Ok, Row(Stable(26200), "insider").Level);
+        Assert.Equal(Readiness.Ok, Row(Stable(26100) with { InsiderLeft = true }, "insider").Level);   // back on a released build
     }
 
     [Fact]

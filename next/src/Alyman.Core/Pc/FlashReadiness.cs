@@ -11,6 +11,7 @@ namespace Alyman.Core.Pc;
 /// <param name="VulnerableDriverBlocklist">Microsoft's vulnerable driver blocklist.</param>
 /// <param name="SecureBoot">UEFI Secure Boot.</param>
 /// <param name="TestSigning">Booted with TESTSIGNING (unsigned drivers allowed).</param>
+/// <param name="InsiderLeft">Was enrolled and "Stop getting preview builds" is on: the installed build stays a preview one.</param>
 public sealed record WindowsFacts(
     int Build,
     int Ubr,
@@ -19,7 +20,8 @@ public sealed record WindowsFacts(
     int? SmartAppControl,
     bool? VulnerableDriverBlocklist,
     bool? SecureBoot,
-    bool? TestSigning);
+    bool? TestSigning,
+    bool InsiderLeft = false);
 
 public enum Readiness { Ok, Info, Warn }
 
@@ -34,6 +36,9 @@ public static class FlashReadiness
 {
     /// <summary>The first Windows 11 build.</summary>
     public const int Windows11 = 22000;
+
+    /// <summary>The newest Windows 11 build released to everyone (25H2). A higher build is almost always a preview.</summary>
+    public const int LatestRelease = 26200;
 
     public static string Name(WindowsFacts f)
     {
@@ -50,6 +55,12 @@ public static class FlashReadiness
         if (!string.IsNullOrWhiteSpace(f.InsiderBranch))
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": نسخة تجريبية Insider، قناة " + f.InsiderBranch.Trim(),
                 "النسخ التجريبية بتتغيّر كل كم أسبوع وبتكسر تعاريف التفليش. ارجع لنسخة عادية: الإعدادات ← Windows Update ← Windows Insider Program"));
+        else if (f.InsiderLeft && f.Build > LatestRelease)
+            rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": طلعت من Insider، بس النسخة المركّبة لسّا تجريبية",
+                "إيقاف النسخ التجريبية ما بيرجّع النسخة لحاله. للرجوع لويندوز 11 العادي: نسخة احتياطية ثم تنصيب نظيف من موقع مايكروسوفت"));
+        else if (f.Build > LatestRelease)
+            rows.Add(new("insider", "نسخة ويندوز", Readiness.Info, Name(f) + ": رقمها أعلى من آخر نسخة عادية (" + LatestRelease.ToString(CultureInfo.InvariantCulture) + ")، غالباً تجريبية",
+                "تأكد من: الإعدادات ← Windows Update ← Windows Insider Program"));
         else if (f.Build < Windows11)
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": انتهى دعمها في أكتوبر 2025",
                 "ما عاد في تحديثات أمان. الأفضل الترقية لويندوز 11 العادي"));
