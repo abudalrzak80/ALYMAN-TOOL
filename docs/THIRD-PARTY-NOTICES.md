@@ -29,3 +29,7 @@ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVI
 DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
 IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Downloaded at run time, not shipped with ALYMAN
+- **7-Zip 26.06** (Igor Pavlov, GNU LGPL + unRAR restriction): `7zr.exe` and the x64 setup are fetched from the official release (`github.com/ip7z/7zip`, linked from 7-zip.org), pinned by SHA-256, and used only to open the Huawei / Honor installers. An installed 7-Zip is used first.
+- **HUAWEI HiSuite / HONOR Suite** drivers: fetched from the makers' own download servers on the technician's PC; only their WHQL-signed driver folder is used. Nothing of them is stored in this repository.

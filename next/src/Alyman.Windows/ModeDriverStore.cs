@@ -86,6 +86,13 @@ public static class ModeDriverStore
             if (google == WebOutcome.Fixed) return (google, "من موقع Google الرسمي");
             if (got == WebOutcome.Offline && google != WebOutcome.Offline) got = google;
         }
+        // Huawei / Honor: the maker's own suite carries WHQL drivers that the Microsoft catalog does not list
+        if (VendorSuites.For([hardwareId]) is { } suite)
+        {
+            var maker = await VendorSuiteStore.StageAsync(stationRoot, suite, log, ct).ConfigureAwait(false);
+            if (maker == WebOutcome.Fixed) return (maker, "من موقع " + suite.Name + " الرسمي");
+            if (got == WebOutcome.Offline && maker != WebOutcome.Offline) got = maker;
+        }
         return (got, string.Empty);
     }
 

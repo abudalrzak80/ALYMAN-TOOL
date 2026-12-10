@@ -116,7 +116,8 @@ internal sealed class Bridge : IDisposable
                     return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f) };
                 }, ct).ConfigureAwait(false),
                 "pc.problems" => (await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false))
-                    .Select(p => new { p.Name, p.InstanceId, p.Code, p.Meaning, p.Fix, p.Phone, maker = Alyman.Core.Devices.UsbIds.Default.Describe(p.InstanceId) }).ToList(),
+                    .OrderBy(p => p.Minor is null ? 0 : 1)
+                    .Select(p => new { p.Name, p.InstanceId, p.Code, p.Meaning, p.Fix, p.Phone, p.Minor, maker = Alyman.Core.Devices.UsbIds.Default.Describe(p.InstanceId) }).ToList(),
                 "needs.list" => Needs(),
                 "needs.forget" => AutoHealer.ForgetNeed(_stationRoot, Str(args, "id")) ? new { } : throw new BridgeException("مش موجود بالقائمة"),
                 "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),

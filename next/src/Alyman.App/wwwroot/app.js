@@ -579,7 +579,12 @@
             d.powerOnHours ? 'ساعات التشغيل ' + d.powerOnHours : ''].filter(Boolean).join('  ·  '))),
         chip(d.healthy ? 'ok' : 'bad', d.healthy ? 'سليم' : d.health === 'Warning' ? 'تحذير' : 'معطوب')))
         : h('div', { class: 'empty' }, 'تعذّرت قراءة الأقراص'));
-      fill($('pc-problems'), problems.length ? problems.map((p) => h('div', { class: 'row' },
+      fill($('pc-problems'), problems.length ? problems.map((p) => p.minor ? h('div', { class: 'row' },
+        h('span', { class: 'dot info' }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
+          h('div', { class: 'sub' }, p.meaning, '  ·  ', ltr(p.instanceId)),
+          h('div', { class: 'hint' }, p.minor)),
+        chip('plain', 'تنبيه خفيف، مش عطل')) : h('div', { class: 'row' },
         h('span', { class: 'dot ' + (p.code === 22 ? 'warn' : 'bad') }),
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
           h('div', { class: 'sub' }, p.meaning, p.maker && p.maker !== p.name ? ['  ·  ', ltr(p.maker)] : '', p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
@@ -590,7 +595,7 @@
         h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
           startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
-      $('pc-heal').hidden = problems.length < 2;
+      $('pc-heal').hidden = problems.filter((p) => !p.minor).length < 2;
       loadNeeds();
       fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
@@ -768,7 +773,9 @@
           { pack: 'mtk', packName: 'MediaTek', label: 'BROM', hardwareId: 'USB\\VID_0E8D&PID_0003', ready: true },
           { pack: 'qc', packName: 'Qualcomm', label: 'EDL 9008', hardwareId: 'USB\\VID_05C6&PID_9008', ready: false },
           { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true }]);
-        case 'pc.problems': return ok([{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
+        case 'pc.problems': return ok([
+          { name: 'High Definition Audio Controller', instanceId: 'PCI\\VEN_1002&DEV_AAF0&SUBSYS_AAF01462&REV_00\\4&280B1369&0&0109', code: 10, meaning: 'الجهاز لا يقلع', fix: '', phone: null, maker: 'Advanced Micro Devices, Inc. [AMD/ATI]',
+            minor: 'صوت HDMI / DisplayPort تبع كرت الشاشة، مش صوت السماعات. بيشتغل لما تثبّت تعريف كرت الشاشة الكامل من موقع الشركة (AMD Adrenalin أو NVIDIA). إذا ما بتطلّع صوت من الشاشة نفسها، تجاهله' },{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
           fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },
           { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null, maker: null }]);
         case 'job.start':

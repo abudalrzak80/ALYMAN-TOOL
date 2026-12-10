@@ -133,14 +133,29 @@ public static class AutoHealer
     {
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "الإصلاح التلقائي: كل خطوة بتتأكد من مدير الأجهزة");
-        var targets = instanceId is not null
-            ? [instanceId]
-            : (await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false)).Select(p => p.InstanceId).ToList();
-        if (targets.Count == 0) { log.Write(LogKind.Ok, "مدير الأجهزة نظيف: ما في شي بدّه إصلاح"); return JobResult.Done(true); }
-
-        string driversDir = Path.Combine(stationRoot, "Drivers");
         string needFile = NeedFile(stationRoot);
         var needs = ReadNeeds(needFile);
+        List<string> targets;
+        if (instanceId is not null) targets = [instanceId];
+        else
+        {
+            var problems = await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false);
+            foreach (var p in problems.Where(p => p.Minor is not null))
+            {
+                log.Write(LogKind.Info, "تنبيه خفيف، مش عطل: " + (p.Name.Length > 0 ? p.Name : p.InstanceId));
+                log.Write(LogKind.Note, "  " + p.Minor);
+                needs = [.. AutoHeal.Forget(needs, p.InstanceId)];
+            }
+            targets = problems.Where(p => p.Minor is null).Select(p => p.InstanceId).ToList();
+        }
+        if (targets.Count == 0)
+        {
+            WriteNeeds(needFile, needs);
+            log.Write(LogKind.Ok, "ما في عطل حقيقي بدّه إصلاح");
+            return JobResult.Done(true);
+        }
+
+        string driversDir = Path.Combine(stationRoot, "Drivers");
         var links = new List<JobLink>();
         int healed = 0, left = 0, notDriver = 0;
         bool restart = false;
@@ -153,6 +168,16 @@ public static class AutoHealer
             string? maker = UsbIds.Default.Describe(dev.Ids.Count > 0 ? dev.Ids[0] : id);
             string name = dev.Name.Length > 0 ? dev.Name : maker ?? "جهاز غير معروف";
             if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); needs = [.. AutoHeal.Forget(needs, id)]; continue; }
+
+            // a mark that stops nothing (HDMI sound of the graphics card, a spare interface of a working mouse): not a job for drivers
+            if (await Task.Run(() => PcInfo.MinorFor(id, dev.Name, dev.Ids), ct).ConfigureAwait(false) is { } minor)
+            {
+                log.Write(LogKind.Info, "تنبيه خفيف، مش عطل: " + name);
+                log.Write(LogKind.Note, "  " + minor);
+                needs = [.. AutoHeal.Forget(needs, id)];
+                notDriver++;
+                continue;
+            }
 
             var started = System.Diagnostics.Stopwatch.StartNew();
             var mode = PhoneModes.Identify(id);
@@ -264,6 +289,19 @@ public static class AutoHealer
                 if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
                 else if (web == WebOutcome.Gone) now = null;
                 offline = web == WebOutcome.Offline;
+            }
+
+            // 4b) Huawei / Honor: the maker's own site (WHQL drivers taken out of its PC suite)
+            if (!fixedIt && now is not null && !offline && VendorSuites.For(dev.Ids) is { } suite)
+            {
+                log.Write(LogKind.Progress, "الخطوة 4ب: موقع " + suite.Name + " الرسمي…");
+                var fromMaker = await VendorSuiteStore.StageAsync(stationRoot, suite, log, ct).ConfigureAwait(false);
+                if (fromMaker == WebOutcome.Fixed)
+                {
+                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 4ب حلّتها: تعريف الشركة الرسمي موقّع من مايكروسوفت"); fixedIt = true; }
+                }
+                else if (fromMaker == WebOutcome.Offline) offline = true;
             }
 
             // 5) Windows Update: slower, the last resort; pointless without internet

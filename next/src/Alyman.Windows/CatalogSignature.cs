@@ -31,7 +31,8 @@ public static class CatalogSignature
         catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
     }
 
-    private static bool Trusted(string path)
+    /// <summary>Windows trusts the file's signature (a .cat, or an .exe with its Authenticode signature), offline.</summary>
+    internal static bool Trusted(string path)
     {
         var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");   // WINTRUST_ACTION_GENERIC_VERIFY_V2
         var file = new Native.FileInfo { cbStruct = Marshal.SizeOf<Native.FileInfo>(), pcwszFilePath = path };

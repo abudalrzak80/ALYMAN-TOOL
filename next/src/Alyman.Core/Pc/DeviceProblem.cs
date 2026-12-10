@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
 using Alyman.Core.Devices;
 
 namespace Alyman.Core.Pc;
 
 /// <summary>A device with a yellow mark in Device Manager, explained.</summary>
-public sealed record DeviceProblem(string Name, string InstanceId, int Code, string Meaning, string Fix, PhoneMode? Phone)
+/// <param name="Minor">Set when the mark does not stop anything that works (why, in Arabic): no auto-repair, no "driver needed" record.</param>
+public sealed partial record DeviceProblem(string Name, string InstanceId, int Code, string Meaning, string Fix, PhoneMode? Phone, string? Minor = null)
 {
     /// <summary>Device Manager problem code → what it means and what to do, in Arabic.</summary>
     public static (string Meaning, string Fix) Explain(int code) => code switch
@@ -34,6 +36,53 @@ public sealed record DeviceProblem(string Name, string InstanceId, int Code, str
     {
         var (m, f) = Explain(code);
         return new DeviceProblem(name, instanceId, code, m, f, PhoneModes.Identify(instanceId));
+    }
+
+    public const string GpuAudio =
+        "صوت HDMI / DisplayPort تبع كرت الشاشة، مش صوت السماعات. بيشتغل لما تثبّت تعريف كرت الشاشة الكامل من موقع الشركة (AMD Adrenalin أو NVIDIA). إذا ما بتطلّع صوت من الشاشة نفسها، تجاهله";
+
+    public const string ExtraInterface =
+        "واجهة إضافية لجهاز شغّال (أزرار إضافية، إضاءة، أو برنامج الشركة). الجهاز نفسه شغّال وما بتأثر على الشغل. بتنحل بتعريف أو برنامج الشركة إذا بدك هالميزة";
+
+    [GeneratedRegex(@"^(?:PCI\\VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_8086&DEV_28)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GpuVendor();
+
+    [GeneratedRegex(@"^(?:USB|HID)\\(VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UsbFunction();
+
+    /// <summary>
+    /// The marks that do not stop anything: the HDMI sound of a graphics card (AMD / NVIDIA, Intel display audio), and a
+    /// spare interface of a mouse, keyboard or headset whose other part works. A phone, the main mouse or keyboard function,
+    /// and a device with nothing else working are never minor.
+    /// </summary>
+    /// <param name="compatibleIds">The device's compatible IDs (CC_0403 is an HD Audio controller).</param>
+    /// <param name="workingIds">Instance IDs of every device that works now.</param>
+    public static string? Triage(string instanceId, string name, IReadOnlyList<string> compatibleIds, IEnumerable<string> workingIds)
+    {
+        ArgumentNullException.ThrowIfNull(compatibleIds);
+        ArgumentNullException.ThrowIfNull(workingIds);
+        if (string.IsNullOrEmpty(instanceId)) return null;
+
+        if (GpuVendor().IsMatch(instanceId))
+        {
+            bool hdmiAudio = instanceId.StartsWith("HDAUDIO", StringComparison.OrdinalIgnoreCase)
+                || compatibleIds.Any(c => c.Contains("CC_0403", StringComparison.OrdinalIgnoreCase))
+                || (name ?? string.Empty).Contains("Audio", StringComparison.OrdinalIgnoreCase);
+            return hdmiAudio ? GpuAudio : null;
+        }
+
+        if (PhoneModes.Identify(instanceId) is not null) return null;
+        if (UsbFunction().Match(instanceId) is not { Success: true } m) return null;
+        bool spare = instanceId.StartsWith("HID", StringComparison.OrdinalIgnoreCase) || instanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
+        if (!spare) return null;
+        // Android's own class (ADB / Fastboot) on any brand is never a spare part
+        if (compatibleIds.Any(c => c.Contains("SubClass_42", StringComparison.OrdinalIgnoreCase))) return null;
+        if (compatibleIds.Any(c => c.Contains("HID_DEVICE_SYSTEM_MOUSE", StringComparison.OrdinalIgnoreCase) || c.Contains("HID_DEVICE_SYSTEM_KEYBOARD", StringComparison.OrdinalIgnoreCase))) return null;
+        string key = m.Groups[1].Value;
+        bool sibling = workingIds.Any(w => !w.Equals(instanceId, StringComparison.OrdinalIgnoreCase)
+            && UsbFunction().Match(w) is { Success: true } wm && wm.Groups[1].Value.Equals(key, StringComparison.OrdinalIgnoreCase)
+            && (w.StartsWith("HID", StringComparison.OrdinalIgnoreCase) || w.Contains("&MI_", StringComparison.OrdinalIgnoreCase)));
+        return sibling ? ExtraInterface : null;
     }
 
     /// <summary>Code 45 (not plugged in now) is not a real problem; leave it out of the list.</summary>
