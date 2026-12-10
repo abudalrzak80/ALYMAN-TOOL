@@ -27,7 +27,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       # Silent updates (optional). Repository variables: UPDATES_REPO (public repo that hosts the
       # downloads, e.g. owner/alyman-updates) and UPDATE_PUBLIC_KEY. Secrets: UPDATE_SIGNING_KEY and

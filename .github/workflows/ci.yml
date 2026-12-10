@@ -67,7 +67,7 @@ jobs:
           if-no-files-found: error
 
   dotnet:
-    name: New engine (.NET 8) - build, test, publish
+    name: New engine (.NET 10) - build, test, publish
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -78,7 +78,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - uses: actions/setup-node@v4
         with:

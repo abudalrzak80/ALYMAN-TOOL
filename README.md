@@ -64,7 +64,7 @@
 | `tools/` | البناء والفحص |
 | `tests/` | الفحوصات على ويندوز |
 | `dist/` | الناتج الجاهز، **لا تعدّل عليه بإيدك** |
-| `next/` | **النسخة 11** بـ C# و .NET 8: `Alyman.Core` (المنطق) و `Alyman.Windows` (ويندوز) و `Alyman.App` (النافذة) والاختبارات |
+| `next/` | **النسخة 11** بـ C# و .NET 10: `Alyman.Core` (المنطق) و `Alyman.Windows` (ويندوز) و `Alyman.App` (النافذة) والاختبارات |
 
 ## قواعد العمل
 
@@ -84,7 +84,7 @@
 
 ## Build & test (English)
 
-Version 11 (`next/`, .NET 8 SDK):
+Version 11 (`next/`, .NET 10 SDK):
 
 ```
 dotnet build next/Alyman.sln -c Release          # warnings are errors
