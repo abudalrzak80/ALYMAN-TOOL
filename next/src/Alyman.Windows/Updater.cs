@@ -41,19 +41,22 @@ public sealed record StartupResult(StartupState State, string Version);
 public sealed class Updater : IDisposable
 {
     private readonly Uri _feed;
-    private readonly byte[] _publicKey;
+    private readonly IReadOnlyList<byte[]> _keys;
     private readonly string _exePath;
     private readonly Version _current;
     private readonly HttpClient _http;
 
-    public Updater(Uri feed, byte[] publicKey, string exePath, Version current)
-        : this(feed, publicKey, exePath, current, new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { }
+    /// <param name="keys">The trusted public keys (see <see cref="UpdateManifest.ParseKeys"/>); an update signed by any of them is accepted.</param>
+    public Updater(Uri feed, IReadOnlyList<byte[]> keys, string exePath, Version current)
+        : this(feed, keys, exePath, current, new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { }
 
     /// <param name="handler">The HTTP stack; tests pass a fake one.</param>
-    public Updater(Uri feed, byte[] publicKey, string exePath, Version current, HttpMessageHandler handler)
+    public Updater(Uri feed, IReadOnlyList<byte[]> keys, string exePath, Version current, HttpMessageHandler handler)
     {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (keys.Count == 0) throw new ArgumentException("at least one trusted key is needed", nameof(keys));
         _feed = feed;
-        _publicKey = publicKey;
+        _keys = keys;
         _exePath = exePath;
         _current = current;
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
@@ -145,7 +148,7 @@ public sealed class Updater : IDisposable
         var m = UpdateManifest.Parse(json);
         if (m is null) return Outcome(UpdateOutcome.FeedUnavailable);
         if (!m.IsNewerThan(_current)) return Outcome(UpdateOutcome.UpToDate);
-        if (!m.SignatureValid(_publicKey)) return Outcome(UpdateOutcome.BadSignature);
+        if (!m.SignedByAny(_keys)) return Outcome(UpdateOutcome.BadSignature);
         if (IsBlocked(m.Version)) return Outcome(UpdateOutcome.Blocked);
 
         string dir = Path.GetDirectoryName(_exePath)!;

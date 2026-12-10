@@ -9,6 +9,13 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <Deterministic>true</Deterministic>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Supply chain: every package, direct or pulled in, is checked against the NuGet advisory list at
+         restore, and a known security hole of any level stops the build (NU1900, "advisory list unreachable",
+         stays a warning so an offline build still works). nuget.config allows nuget.org only. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
     <Version>11.0.0</Version>
     <Company>اليمان للاتصالات</Company>
     <Product>ALYMAN TOOL</Product>

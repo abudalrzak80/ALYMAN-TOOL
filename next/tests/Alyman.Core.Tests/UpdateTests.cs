@@ -45,6 +45,60 @@ public sealed class UpdateTests : IDisposable
         Assert.False(UpdateManifest.Parse(Json(sig: "bm90IGEgc2lnbmF0dXJl"))!.SignatureValid(_key.ExportSubjectPublicKeyInfo()));
     }
 
+    [Fact]
+    public void Any_trusted_key_may_sign()
+    {
+        using var backup = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] main = _key.ExportSubjectPublicKeyInfo(), spare = backup.ExportSubjectPublicKeyInfo();
+        string bySpare = Convert.ToBase64String(backup.SignData(UpdateManifest.SignedBytes("11.1.0", Hash, 1000), HashAlgorithmName.SHA256));
+        var signedBySpare = UpdateManifest.Parse(Json(sig: bySpare))!;
+        Assert.True(signedBySpare.SignedByAny([main, spare]));
+        Assert.False(signedBySpare.SignedByAny([main]));
+        Assert.False(signedBySpare.SignedByAny([]));
+        Assert.True(UpdateManifest.Parse(Json())!.SignedByAny([spare, main]));
+        Assert.False(UpdateManifest.Parse(Json())!.SignedByAny([spare, stranger.ExportSubjectPublicKeyInfo()]));
+    }
+
+    [Fact]
+    public void Keys_are_read_from_the_build_setting()
+    {
+        using var b = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string main = Convert.ToBase64String(_key.ExportSubjectPublicKeyInfo()), spare = Convert.ToBase64String(b.ExportSubjectPublicKeyInfo());
+
+        Assert.Single(UpdateManifest.ParseKeys(main));                                   // today's single key still works
+        var two = UpdateManifest.ParseKeys(main + "|" + spare);
+        Assert.Equal(2, two.Count);
+        Assert.Equal(_key.ExportSubjectPublicKeyInfo(), two[0]);                         // order kept: the signing key first
+        Assert.Equal(2, UpdateManifest.ParseKeys($" {main} ,\n{spare}; ").Count);
+        Assert.Single(UpdateManifest.ParseKeys(main + "|" + main));                      // twice counts once
+        Assert.Empty(UpdateManifest.ParseKeys(null));
+        Assert.Empty(UpdateManifest.ParseKeys("   "));
+        Assert.Single(UpdateManifest.ParseKeys("not-base64!|" + main + "|bm90IGEga2V5"));  // junk is dropped
+    }
+
+    [Fact]
+    public void Only_256_bit_ec_public_keys_count()
+    {
+        using var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var rsa = RSA.Create(2048);
+        byte[] good = _key.ExportSubjectPublicKeyInfo();
+        Assert.True(UpdateManifest.IsPublicKey(good));
+        Assert.False(UpdateManifest.IsPublicKey(p384.ExportSubjectPublicKeyInfo()));
+        Assert.False(UpdateManifest.IsPublicKey(rsa.ExportSubjectPublicKeyInfo()));
+        Assert.False(UpdateManifest.IsPublicKey(_key.ExportPkcs8PrivateKey()));          // a private key is never a trusted key
+        Assert.False(UpdateManifest.IsPublicKey([.. good, 0]));                          // nothing may follow the key
+        Assert.False(UpdateManifest.IsPublicKey(null));
+        Assert.False(UpdateManifest.IsPublicKey([]));
+    }
+
+    [Fact]
+    public void At_most_four_keys_are_trusted()
+    {
+        var many = Enumerable.Range(0, 6).Select(_ => { using var k = ECDsa.Create(ECCurve.NamedCurves.nistP256); return Convert.ToBase64String(k.ExportSubjectPublicKeyInfo()); });
+        Assert.Equal(UpdateManifest.MaxKeys, UpdateManifest.ParseKeys(string.Join('|', many)).Count);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

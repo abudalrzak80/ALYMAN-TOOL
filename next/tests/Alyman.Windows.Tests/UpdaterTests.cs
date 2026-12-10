@@ -31,7 +31,7 @@ public sealed class UpdaterTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) => Task.FromResult(answer(r.RequestUri!));
     }
 
-    private Updater Make(string version = "11.1.0", byte[]? served = null, string? hash = null, ECDsa? signer = null, string? exe = null)
+    private Updater Make(string version = "11.1.0", byte[]? served = null, string? hash = null, ECDsa? signer = null, string? exe = null, IReadOnlyList<byte[]>? trusted = null)
     {
         hash ??= Convert.ToHexString(SHA256.HashData(NewExe)).ToLowerInvariant();
         long size = NewExe.Length;
@@ -41,8 +41,21 @@ public sealed class UpdaterTests : IDisposable
         {
             Content = u.AbsolutePath.EndsWith(".json", StringComparison.Ordinal) ? new StringContent(json) : new ByteArrayContent(served ?? NewExe),
         });
-        return new Updater(Feed, _key.ExportSubjectPublicKeyInfo(), exe ?? Exe, new Version(11, 0, 0, 0), handler);
+        return new Updater(Feed, trusted ?? [_key.ExportSubjectPublicKeyInfo()], exe ?? Exe, new Version(11, 0, 0, 0), handler);
     }
+
+    [Fact]
+    public async Task An_update_signed_by_the_backup_key_is_accepted()
+    {
+        using var backup = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var u = Make(signer: backup, trusted: [_key.ExportSubjectPublicKeyInfo(), backup.ExportSubjectPublicKeyInfo()]);
+        Assert.Equal("11.1.0", (await u.CheckAndStageAsync(CancellationToken.None))!.Version);
+        Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe));
+    }
+
+    [Fact]
+    public void An_updater_without_keys_is_refused() =>
+        Assert.Throws<ArgumentException>(() => new Updater(Feed, [], Exe, new Version(11, 0, 0)));
 
     [Fact]
     public async Task A_good_update_is_swapped_in()

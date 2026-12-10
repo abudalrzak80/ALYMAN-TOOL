@@ -8,7 +8,8 @@ internal static class Program
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if (args.Length == 1 && args[0] == "--new-update-key") { AppUpdate.WriteNewKey(); return; }
+        if (args.Length == 1 && args[0] == "--new-update-key") { AppUpdate.WriteNewKey(spare: false); return; }
+        if (args.Length == 1 && args[0] == "--new-backup-key") { AppUpdate.WriteNewKey(spare: true); return; }
 
         // the log goes next to the exe (C:\ALYMAN\logs); when that folder is read-only, to the user's AppData
         AppLog.Start(

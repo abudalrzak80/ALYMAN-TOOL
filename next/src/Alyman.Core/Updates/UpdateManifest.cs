@@ -41,6 +41,50 @@ public sealed record UpdateManifest(string Version, string Url, string Sha256, l
         catch (JsonException) { return null; }
     }
 
+    /// <summary>Most public keys one exe trusts: the key that signs today plus spares for a key change.</summary>
+    public const int MaxKeys = 4;
+
+    /// <summary>
+    /// The public keys built into the exe: base64 SubjectPublicKeyInfo of P-256 keys, separated by '|'
+    /// (',' ';' and white space work too). The first one signs today; the others are spare keys whose private
+    /// halves are kept offline, so a lost or leaked signing key can be replaced without breaking updates.
+    /// Anything that is not a 256-bit EC public key is dropped, and a key given twice counts once.
+    /// </summary>
+    public static IReadOnlyList<byte[]> ParseKeys(string? text)
+    {
+        var keys = new List<byte[]>();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 8 * 1024) return keys;
+        foreach (var part in text.Split(['|', ',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (keys.Count == MaxKeys) break;
+            byte[] spki;
+            try { spki = Convert.FromBase64String(part); } catch (FormatException) { continue; }
+            if (!IsPublicKey(spki) || keys.Exists(k => k.AsSpan().SequenceEqual(spki))) continue;
+            keys.Add(spki);
+        }
+        return keys;
+    }
+
+    /// <summary>True for exactly one 256-bit EC public key (SubjectPublicKeyInfo) and nothing after it.</summary>
+    public static bool IsPublicKey(byte[]? spki)
+    {
+        if (spki is null || spki.Length is < 32 or > 512) return false;
+        try
+        {
+            using var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(spki, out int read);
+            return read == spki.Length && key.KeySize == 256;
+        }
+        catch (CryptographicException) { return false; }
+    }
+
+    /// <summary>True when any of the trusted keys made the signature.</summary>
+    public bool SignedByAny(IEnumerable<byte[]> trustedKeys)
+    {
+        ArgumentNullException.ThrowIfNull(trustedKeys);
+        return trustedKeys.Any(SignatureValid);
+    }
+
     /// <summary>True when the signature was made by the private half of <paramref name="publicKeySpki"/>.</summary>
     public bool SignatureValid(byte[] publicKeySpki)
     {
