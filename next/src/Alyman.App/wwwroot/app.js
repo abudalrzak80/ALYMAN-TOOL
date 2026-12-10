@@ -125,11 +125,29 @@
     });
   }
   const jobBusy = () => !$('job').hidden && !$('job-stop').hidden;
+  // once a day, in the background: every phone mode gets its driver before the phone is even plugged in
+  let prepPending = false;
   function pumpHeal() {
-    if (!autoHeal || jobBusy() || !healQueue.length) return;
+    if (!autoHeal || jobBusy()) return;
+    if (!healQueue.length) {
+      if (prepPending) { prepPending = false; startJob('modes.prepare', '', 'تجهيز تلقائي لتعاريف أوضاع الجوال', null); }
+      return;
+    }
     const d = healQueue.shift();
     startJob('pc.heal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null);
   }
+  async function autoPrepare() {
+    if (!autoHeal || preview) return;
+    let last = 0;
+    try { last = Number(localStorage.getItem('autoPrepAt')) || 0; } catch (_) { /* first time */ }
+    if (Date.now() - last < 24 * 3600 * 1000) return;
+    try {
+      const rows = await call('modes.status');
+      try { localStorage.setItem('autoPrepAt', String(Date.now())); } catch (_) { /* ignore */ }
+      if (rows.some((r) => !r.ready)) { prepPending = true; pumpHeal(); }
+    } catch (_) { /* try again next start */ }
+  }
+  setTimeout(autoPrepare, 8000);
   function queueHeal(d) {
     if (!autoHeal || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
     const last = healTried.get(d.instanceId);
@@ -526,7 +544,7 @@
         chip('plain', 'رمز ' + p.code),
         p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
           startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
-        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، ويندوز أبديت، ثم مكتبة مايكروسوفت', on: { click: () =>
+        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
           startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       $('pc-heal').hidden = problems.length < 2;

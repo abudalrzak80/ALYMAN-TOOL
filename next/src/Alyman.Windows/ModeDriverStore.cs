@@ -48,6 +48,34 @@ public static class ModeDriverStore
         return ModeDrivers.Packs.SelectMany(p => p.Modes.Select(m => new ModeStatus(p.Key, p.Name, m.Label, m.HardwareId, InStore(store, m.HardwareId)))).ToList();
     }
 
+    /// <summary>Google's ADB/Fastboot interface: its WHQL package (from Microsoft) is the ADB driver bound to every brand.</summary>
+    public const string GoogleAdb = @"USB\VID_18D1&PID_4EE7";
+
+    /// <summary>
+    /// Adds a driver for one hardware ID to the driver store: the vault and the Drivers folder first (offline, instant),
+    /// then the newest Microsoft-signed package from the catalog. Returns where it came from.
+    /// </summary>
+    public static async Task<(WebOutcome Outcome, string Source)> AddAsync(string stationRoot, string hardwareId, bool web, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        var keys = AutoHeal.Keys([hardwareId]);
+        var local = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
+        LocalDrivers.WarnIfUnsigned(local, log);
+        bool fromVault = false;
+        int n = 0;
+        foreach (var inf in local)
+        {
+            var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf.Path, "/install"],
+                TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
+            if (InstallResult.PnpAddOk(r.ExitCode)) { n++; fromVault |= inf.Signature is not null; }
+        }
+        if (n > 0) return (WebOutcome.Fixed, fromVault ? "من خزنة اليمان" : "من مجلد Drivers");
+        if (!web) return (WebOutcome.Offline, string.Empty);
+        log.Write(LogKind.Progress, "مكتبة مايكروسوفت: " + hardwareId + "…");
+        var got = await CatalogFetcher.StageAsync(hardwareId, Path.Combine(stationRoot, "Drivers"), log, ct).ConfigureAwait(false);
+        return (got, got == WebOutcome.Fixed ? "موقّع من مايكروسوفت" : string.Empty);
+    }
+
     /// <param name="pack">A pack key from <see cref="ModeDrivers.Packs"/>, or null for all of them.</param>
     public static async Task<JobResult> PrepareAsync(string stationRoot, string? pack, IJobLog log, CancellationToken ct)
     {
@@ -70,29 +98,16 @@ public static class ModeDriverStore
                 ct.ThrowIfCancellationRequested();
                 if (InStore(store, m.HardwareId)) { ready++; log.Write(LogKind.Ok, "  " + m.Label + ": جاهز"); continue; }
 
-                // the shop's own copy first: works offline
-                var keys = AutoHeal.Keys([m.HardwareId]);
-                var local = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
-                LocalDrivers.WarnIfUnsigned(local, log);
-                int n = 0;
-                foreach (var inf in local)
-                {
-                    var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf.Path, "/install"],
-                        TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
-                    if (InstallResult.PnpAddOk(r.ExitCode)) n++;
-                }
-                if (n > 0) { added++; log.Write(LogKind.Ok, "  " + m.Label + ": انضاف من " + (local.Any(l => l.Signature is not null) ? "خزنة اليمان" : "مجلد Drivers")); store = await Task.Run(StoreInfs, ct).ConfigureAwait(false); continue; }
-
-                if (offline) { missing.Add(p.Name + " · " + m.Label); continue; }
-                log.Write(LogKind.Progress, p.Name + " · " + m.Label + ": مكتبة مايكروسوفت…");
-                var web = await CatalogFetcher.StageAsync(m.HardwareId, driversDir, log, ct).ConfigureAwait(false);
-                if (web == WebOutcome.Fixed)
+                var (got, source) = await AddAsync(stationRoot, m.HardwareId, web: !offline, log, ct).ConfigureAwait(false);
+                if (got == WebOutcome.Fixed)
                 {
                     added++;
-                    log.Write(LogKind.Ok, "  " + m.Label + ": انضاف (موقّع من مايكروسوفت)");
+                    log.Write(LogKind.Ok, "  " + m.Label + ": انضاف (" + source + ")");
                     store = await Task.Run(StoreInfs, ct).ConfigureAwait(false);
                     continue;
                 }
+                if (offline) { missing.Add(p.Name + " · " + m.Label); continue; }
+                var web = got;
                 if (web == WebOutcome.Offline) { offline = true; log.Write(LogKind.Warn, "ما في إنترنت أو المكتبة محجوبة: بكمّل بالموجود بالمحل بس"); }
                 else log.Write(LogKind.Info, "  " + m.Label + ": ما في تعريف موقّع بالمكتبة");
                 missing.Add(p.Name + " · " + m.Label);

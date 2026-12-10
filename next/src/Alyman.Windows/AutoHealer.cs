@@ -154,6 +154,7 @@ public static class AutoHealer
             string name = dev.Name.Length > 0 ? dev.Name : maker ?? "جهاز غير معروف";
             if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); needs = [.. AutoHeal.Forget(needs, id)]; continue; }
 
+            var started = System.Diagnostics.Stopwatch.StartNew();
             var mode = PhoneModes.Identify(id);
             var (meaning, _) = DeviceProblem.Explain(dev.Code);
             log.Write(LogKind.Head, "■ " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]") + "  ·  رمز " + N(dev.Code) + ": " + meaning);
@@ -202,15 +203,28 @@ public static class AutoHealer
             }
 
             // 2) a phone interface of a known kind: bind the trusted, signed Windows driver to it
-            if (!fixedIt && now is not null && IsPhoneInterface(dev) && Mtp.Guess(dev.Ids, dev.Name) is var kind && kind != BindKind.None
-                && DriverBind.InfFor(kind) is { } bindInf)
+            var kind = Mtp.Guess(dev.Ids, dev.Name);
+            // an ADB/Fastboot interface is Android's own USB class: safe to bind for any brand, even one not in the phone table
+            if (!fixedIt && now is not null && kind != BindKind.None && (IsPhoneInterface(dev) || kind is BindKind.Adb or BindKind.Fastboot))
             {
-                log.Write(LogKind.Progress, "الخطوة 2: ربط تعريف موثوق (" + Mtp.Title(kind) + ")…");
-                string? why = await Task.Run(() => DriverBind.Bind(id, bindInf, Mtp.DescriptionFor(kind)), ct).ConfigureAwait(false);
-                if (why is not null) log.Write(LogKind.Info, "  ويندوز رفض الربط: " + why);
-                await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                now = await Task.Run(() => Get(id), ct).ConfigureAwait(false);
-                if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 2 حلّتها: " + Mtp.Title(kind)); fixedIt = true; }
+                string? bindInf = DriverBind.InfFor(kind);
+                if (bindInf is null && kind is BindKind.Adb or BindKind.Fastboot)
+                {
+                    // a fresh PC has no ADB driver at all: fetch Google's (WHQL, from Microsoft) once, then it serves every brand
+                    log.Write(LogKind.Progress, "الخطوة 2: تعريف ADB الرسمي (Google، موقّع من مايكروسوفت)…");
+                    var (got, _) = await ModeDriverStore.AddAsync(stationRoot, ModeDriverStore.GoogleAdb, web: true, log, ct).ConfigureAwait(false);
+                    if (got == WebOutcome.Fixed) bindInf = await Task.Run(() => DriverBind.InfFor(kind), ct).ConfigureAwait(false);
+                    if (bindInf is null) log.Write(LogKind.Info, "  ما قدرت جيب تعريف ADB" + (got == WebOutcome.Offline ? ": ما في إنترنت" : string.Empty));
+                }
+                if (bindInf is not null)
+                {
+                    log.Write(LogKind.Progress, "الخطوة 2: ربط تعريف موثوق (" + Mtp.Title(kind) + ")…");
+                    string? why = await Task.Run(() => DriverBind.Bind(id, bindInf, Mtp.DescriptionFor(kind)), ct).ConfigureAwait(false);
+                    if (why is not null) log.Write(LogKind.Info, "  ويندوز رفض الربط: " + why);
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                    now = await Task.Run(() => Get(id), ct).ConfigureAwait(false);
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 2 حلّتها: " + Mtp.Title(kind)); fixedIt = true; }
+                }
             }
 
             // 3) the shop's own Drivers folder: only INF files that name this device
@@ -236,33 +250,36 @@ public static class AutoHealer
                 }
             }
 
-            // 4) Windows Update: the official driver for this exact hardware ID
+            // 4) the Microsoft Update Catalog: answers in seconds and has far more signed drivers than Windows Update offers this PC
+            bool offline = false;
             if (!fixedIt && now is not null && dev.Ids.Count > 0)
             {
-                log.Write(LogKind.Progress, "الخطوة 4: التعريف الرسمي من مايكروسوفت…");
+                log.Write(LogKind.Progress, "الخطوة 4: مكتبة تعاريف مايكروسوفت على الإنترنت…");
+                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
+                else if (web == WebOutcome.Gone) now = null;
+                offline = web == WebOutcome.Offline;
+            }
+
+            // 5) Windows Update: slower, the last resort; pointless without internet
+            if (!fixedIt && now is not null && dev.Ids.Count > 0 && !offline)
+            {
+                log.Write(LogKind.Progress, "الخطوة 5: ويندوز أبديت (ممكن ياخد دقيقة)…");
                 int got = await WindowsUpdateDrivers.InstallForAsync(dev.Ids, log, ct).ConfigureAwait(false);
                 if (got > 0)
                 {
                     now = await RescanAsync(id, ct).ConfigureAwait(false);
-                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي"); fixedIt = true; }
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 5 حلّتها: تعريف رسمي"); fixedIt = true; }
                 }
                 else if (got == 0) log.Write(LogKind.Info, "  ويندوز أبديت ما عنده تعريف لهالمعرّف");
             }
-
-            // 5) the Microsoft Update Catalog on the internet: many more signed drivers than Windows Update offers this PC
-            if (!fixedIt && now is not null && dev.Ids.Count > 0)
-            {
-                log.Write(LogKind.Progress, "الخطوة 5: مكتبة تعاريف مايكروسوفت على الإنترنت…");
-                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
-                if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 5 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
-                else if (web == WebOutcome.Gone) now = null;
-            }
+            else if (offline && !fixedIt && now is not null) log.Write(LogKind.Warn, "  ما في إنترنت: ويندوز أبديت ومكتبة مايكروسوفت ما بيشتغلوا");
 
             if (fixedIt)
             {
                 healed++;
                 needs = [.. AutoHeal.Forget(needs, id)];
-                log.Write(LogKind.Ok, "✔ انحلّت: " + name);
+                log.Write(LogKind.Ok, "✔ انحلّت: " + name + " (" + N((int)Math.Ceiling(started.Elapsed.TotalSeconds)) + " ثانية)");
                 continue;
             }
             if (now is null)
@@ -277,7 +294,7 @@ public static class AutoHealer
             string catalog = AutoHeal.CatalogUrl(first);
             needs = [.. AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog))];
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
-            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالمجلد ولا بويندوز أبديت ولا بمكتبة مايكروسوفت");
+            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالخزنة ولا بمكتبة مايكروسوفت ولا بويندوز أبديت");
             log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
                 ? "  جرّب تعريف الشركة من صفحة «صحّة التعاريف»، أو حط التعريف بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح"
                 : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت) أو من الشركة، حطه بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح");

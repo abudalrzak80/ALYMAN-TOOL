@@ -53,3 +53,27 @@ public sealed class ModeTests
     public void Model_comes_from_the_usb_descriptor_when_it_is_real(string? bus, string? friendly, string expected) =>
         Assert.Equal(expected, PhoneNames.Model(bus, friendly));
 }
+
+public sealed class AnyBrandTests
+{
+    [Theory]
+    [InlineData(@"USB\VID_22D9&PID_2769&MI_01", "Oppo / Realme")]
+    [InlineData(@"USB\VID_2D95&PID_6002&MI_01", "Vivo")]
+    [InlineData(@"USB\VID_2A70&PID_4EE7&MI_01", "OnePlus")]
+    [InlineData(@"USB\VID_ABCD&PID_1234&MI_01", null)]   // a brand nobody knows: the class still says ADB
+    public void An_adb_interface_is_recognised_by_its_usb_class_for_any_brand(string hw, string? brand)
+    {
+        var ids = new[] { hw, @"USB\Class_FF&SubClass_42&Prot_01", @"USB\Class_FF&SubClass_42", @"USB\Class_FF" };
+        Assert.Equal(Alyman.Core.Drivers.BindKind.Adb, Alyman.Core.Drivers.Mtp.Guess(ids, "ADB Interface"));
+        Assert.Equal(Alyman.Core.Drivers.BindKind.Fastboot, Alyman.Core.Drivers.Mtp.Guess([hw, @"USB\Class_FF&SubClass_42&Prot_03"], "Android"));
+        Assert.Equal(brand, PhoneModes.Identify(hw + @"\1")?.Brand);
+    }
+
+    [Fact]
+    public void The_google_adb_driver_is_prepared_with_the_modes_and_found_in_the_catalog()
+    {
+        const string google = @"USB\VID_18D1&PID_4EE7";
+        Assert.Contains(ModeDrivers.All, m => m.HardwareId == google);
+        Assert.Contains(Core.Drivers.DriverCatalog.Queries([google]), q => q.Contains("VID_18D1&PID_4EE7", StringComparison.OrdinalIgnoreCase));
+    }
+}
