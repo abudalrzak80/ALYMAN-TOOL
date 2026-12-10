@@ -56,6 +56,23 @@ jobs:
       - name: Publish the exe
         run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=${{ env.NUMBER }} "-p:UpdateFeed=${{ env.FEED }}" "-p:UpdateKey=${{ env.UPDATE_KEY }}" -o out/win-x64
 
+      # the exe carries its own .NET: it must be the latest security patch the SDK knows, never an older one
+      - name: Runtime security patch
+        shell: pwsh
+        run: |
+          $sdk = (dotnet --version).Trim()
+          $root = Split-Path (Get-Command dotnet).Source
+          $props = Join-Path $root "sdk/$sdk/Microsoft.NETCoreSdk.BundledVersions.props"
+          $want = (Select-String -Path $props -Pattern '<BundledNETCoreAppPackageVersion>([^<]+)<').Matches[0].Groups[1].Value
+          $assets = Get-Content src/Alyman.App/obj/project.assets.json -Raw | ConvertFrom-Json
+          $packs = @($assets.project.frameworks.PSObject.Properties.Value | ForEach-Object { $_.downloadDependencies } |
+            Where-Object { $_.name -match '^Microsoft\.(NETCore|WindowsDesktop)\.App\.Runtime\.win-x64$' })
+          "dotnet: $root  SDK $sdk  latest runtime $want"
+          dotnet --list-sdks
+          foreach ($p in $packs) { "packed: $($p.name) $($p.version)" }
+          if ($packs.Count -eq 0) { throw 'no runtime pack found in project.assets.json' }
+          foreach ($p in $packs) { if ($p.version -ne "[$want, $want]") { throw "the exe would carry an old runtime: $($p.name) $($p.version), latest is $want" } }
+
       - name: Checksum
         shell: pwsh
         run: (Get-FileHash out/win-x64/ALYMAN.exe -Algorithm SHA256).Hash + '  ALYMAN.exe' | Set-Content -Encoding ascii out/win-x64/ALYMAN.exe.sha256
