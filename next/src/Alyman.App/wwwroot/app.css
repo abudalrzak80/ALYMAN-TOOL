@@ -164,3 +164,5 @@ h2.section { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-wei
 .toggle input { width: 16px; height: 16px; accent-color: var(--accent, #0f8a7e); }
 .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .head > button, .section-head > button { white-space: nowrap; flex-shrink: 0; }
+.vendor-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.vendor-links:empty { display: none; }

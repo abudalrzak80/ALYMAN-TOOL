@@ -96,7 +96,18 @@ internal sealed class Bridge : IDisposable
                     r.Key, r.Title, r.Description, r.Ok, r.InfoOnly, r.Detail,
                     install = DriverInstallPlan.For(r.Key) is { Method: not InstallMethod.WithTool } p ? p.Method.ToString() : null,
                 }).ToList(),
-                "pc.info" => await Task.Run(() => { var i = PcInfo.Read(); return new { info = i, advice = i.Advice() }; }, ct).ConfigureAwait(false),
+                "pc.info" => await Task.Run(() =>
+                {
+                    var i = PcInfo.Read();
+                    var links = PcDrivers.VendorLinks(i);
+                    foreach (var l in links) _openable["url|" + l.Url] = 0;
+                    return new { info = i, advice = i.Advice(), links };
+                }, ct).ConfigureAwait(false),
+                "pcdrivers.list" => PcDriverUpdates.Last.Select(u => new
+                {
+                    u.Id, u.Title, cls = u.ClassName, u.Manufacturer, u.Device, u.CurrentVersion, u.CurrentDate, u.NewVersion, u.NewDate, u.Bytes,
+                    advice = u.Advice.ToString(), u.Why,
+                }).ToList(),
                 "clean.scan" => await CleanScanAsync(ct).ConfigureAwait(false),
                 "pc.readiness" => await Task.Run(() =>
                 {
@@ -234,6 +245,10 @@ internal sealed class Bridge : IDisposable
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
                 ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
+            "pcdrivers.scan" => (log, ct) => PcDriverUpdates.ScanAsync(log, ct),
+            "pcdrivers.install" => ChosenUpdates(arg) is { Count: > 0 } updates
+                ? (log, ct) => PcDriverUpdates.InstallAsync(_stationRoot, updates, log, ct)
+                : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
             "pc.heal" => arg.Length == 0
                 ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
                 : Mtp.IsValidInstanceId(arg)
@@ -279,6 +294,13 @@ internal sealed class Bridge : IDisposable
         var items = await DriverCleanStore.ScanAsync(ct).ConfigureAwait(false);
         Volatile.Write(ref _clean, items);
         return items;
+    }
+
+    /// <summary>"u1,u4": updates from the last scan only; the page never names an update itself.</summary>
+    private static List<PcDriverUpdate> ChosenUpdates(string arg)
+    {
+        var ids = arg.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        return PcDriverUpdates.Last.Where(u => ids.Contains(u.Id)).ToList();
     }
 
     /// <summary>"b1,d3,g2": ids from the last scan only; the page never names a driver or device itself.</summary>

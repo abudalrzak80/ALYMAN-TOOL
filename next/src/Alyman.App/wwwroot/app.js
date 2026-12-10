@@ -522,6 +522,7 @@
     try {
       const [r, problems] = await Promise.all([call('pc.info'), call('pc.problems')]);
       const i = r.info;
+      renderVendorLinks(r.links);
       fill($('pc-info'), h('div', { class: 'card flat' }, h('div', { class: 'grid' },
         kv('اسم الكمبيوتر', i.machine, true), kv('النظام', i.os, true),
         kv('اللوحة الأم', [i.boardVendor, i.boardModel].filter(Boolean).join(' '), true), kv('البيوس', i.bios, true),
@@ -572,6 +573,53 @@
         n.catalog ? h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: n.catalog }).catch((e) => toast(e.message)) } }, 'مكتبة مايكروسوفت') : null,
         h('button', { class: 'link', title: 'شيله من القائمة (انحلّ بطريقة تانية)', on: { click: () => call('needs.forget', { id: n.id }).then(loadNeeds).catch((e) => toast(e.message)) } }, 'انحلّت'))));
     } catch (e) { $('needs-head').hidden = true; fill($('pc-needs')); }
+  }
+
+  // ---------- the whole PC's drivers ----------
+  const ADVICE = { Recommended: ['ok', 'مستحسن'], Optional: ['plain', 'اختياري'], Risky: ['warn', 'بحذر'] };
+  const day = (iso) => { const d = new Date(iso); return iso && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('ar-SY') : ''; };
+  function pcdCount() {
+    const n = document.querySelectorAll('#pcd-list input:checked').length;
+    $('pcd-count').textContent = n ? 'محدد ' + n : '';
+    $('pcd-apply').disabled = n === 0;
+  }
+  async function loadPcDrivers() {
+    try {
+      const rows = await call('pcdrivers.list');
+      if (!rows.length) {
+        fill($('pcd-list'), h('div', { class: 'empty' }, h('b', null, 'كل التعاريف محدّثة'), 'ويندوز أبديت ما عنده شي أحدث لهالكمبيوتر'));
+        $('pcd-actions').hidden = true; return;
+      }
+      fill($('pcd-list'), rows.map((u) => {
+        const [kind, label] = ADVICE[u.advice] || ADVICE.Optional;
+        const now = [u.currentVersion, day(u.currentDate)].filter(Boolean).join(' · ') || 'ما في';
+        const next = [u.newVersion, day(u.newDate)].filter(Boolean).join(' · ');
+        return h('label', { class: 'row' },
+          h('input', { type: 'checkbox', checked: u.advice === 'Recommended', 'data-id': u.id, on: { change: pcdCount } }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(u.device || u.title)),
+            h('div', { class: 'sub' }, u.cls, '  ·  المثبّت: ', ltr(now), '  ←  الجديد: ', ltr(next || '—'), u.bytes ? ['  ·  ', ltr(MB(u.bytes))] : ''),
+            h('div', { class: 'hint' }, u.why)),
+          chip(kind, label));
+      }));
+      $('pcd-actions').hidden = false; pcdCount();
+    } catch (e) { fill($('pcd-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
+  }
+  $('pcd-scan').addEventListener('click', () => {
+    $('pcd-actions').hidden = true;
+    fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت (دقيقة أو دقيقتين). تابع بالسجل فوق، والنتيجة بتطلع هون'));
+    startJob('pcdrivers.scan', '', 'فحص تعاريف الكمبيوتر', loadPcDrivers);
+  });
+  $('pcd-apply').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#pcd-list input:checked')].map((i) => i.getAttribute('data-id'));
+    if (!ids.length) return;
+    const risky = [...document.querySelectorAll('#pcd-list input:checked')].some((i) => i.closest('.row').querySelector('.chip.warn'));
+    if (!window.confirm('رح يتثبّت ' + ids.length + ' تعريف من ويندوز أبديت.\n\nقبلها: نقطة استعادة، ونسخة احتياطية من كل تعريف قديم بينبدّل.'
+      + (risky ? '\n\n⚠ اخترت تحديث فيرموير: لا تطفي الكمبيوتر أثناءه.' : '') + '\n\nمتابعة؟')) return;
+    startJob('pcdrivers.install', ids.join(','), 'تحديث تعاريف الكمبيوتر', loadPcDrivers);
+  });
+  function renderVendorLinks(links) {
+    fill($('pcd-links'), (links || []).map((l) => h('button', { class: 'link', on: { click: () =>
+      call('shell.open', { kind: 'url', target: l.url }).catch((e) => toast(e.message)) } }, l.label)));
   }
 
   $('pc-run').addEventListener('click', runPc);
@@ -666,7 +714,7 @@
           { key: 'mtp', title: 'MTP (نقل الملفات)', description: 'تعريف ويندوز الأصلي', ok: false, infoOnly: false, detail: 'في فلتر غريب على فئة MTP' },
           { key: 'usbdk', title: 'UsbDk', description: 'مطلوب لبعض أدوات التفليش فقط', ok: false, infoOnly: true, detail: 'غير مثبّت (اختياري)' }]
           .map((r) => Object.assign(r, { install: r.ok ? null : r.key === 'usbdk' || r.key === 'mtp' ? null : r.key === 'samsung' ? 'Winget' : 'InfFolder' })));
-        case 'pc.info': return ok({ advice: ['اللوحة الأم: gigabyte.com ← ابحث عن B450M DS3H', 'الشيبست: amd.com ← Chipset drivers حسب السوكيت',
+        case 'pc.info': return ok({ links: [{ label: 'تعريف كرت الشاشة AMD', url: 'https://www.amd.com/en/support/download/drivers.html' }, { label: 'دعم Gigabyte (اللوحة الأم)', url: 'https://www.gigabyte.com/Support' }], advice: ['اللوحة الأم: gigabyte.com ← ابحث عن B450M DS3H', 'الشيبست: amd.com ← Chipset drivers حسب السوكيت',
             'كرت الشاشة Radeon RX 580 Series: من فئة Polaris/Vega، استعمل فرع Adrenalin الخاص بها فقط', 'البيوس F62: لا تحدّثه بدون سبب واضح'],
           info: { machine: 'ALYMAN-PC', os: 'Microsoft Windows 11 Pro (build 26100)', boardVendor: 'Gigabyte Technology Co., Ltd.', boardModel: 'B450M DS3H-CF',
             bios: 'F62', cpu: 'AMD Ryzen 5 3600 6-Core Processor', ramGb: 15.9, hasBattery: false,
@@ -685,6 +733,11 @@
           Mock.fakeJob(1);
           return ok({ id: 1 });
         case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': case 'vault.inbox': case 'needs.forget': return ok({});
+        case 'pcdrivers.list': return ok([
+          { id: 'u1', title: 'Realtek - Net - 10.68.815.2023', cls: 'الشبكة', manufacturer: 'Realtek', device: 'Realtek PCIe GbE Family Controller', currentVersion: '10.38.1118.2019', currentDate: '2019-11-18T00:00:00', newVersion: '10.68.815.2023', newDate: '2023-08-15T00:00:00', bytes: 2210000, advice: 'Recommended', why: 'أحدث من المثبّت' },
+          { id: 'u2', title: 'Advanced Micro Devices, Inc. - System - 3.0.1.0', cls: 'النظام والشيبست', manufacturer: 'AMD', device: 'AMD SMBus', currentVersion: '', currentDate: null, newVersion: '3.0.1.0', newDate: '2022-05-02T00:00:00', bytes: 120000, advice: 'Recommended', why: 'الجهاز ما عليه تعريف' },
+          { id: 'u3', title: 'Advanced Micro Devices, Inc. - Display - 31.0.21921.1000', cls: 'كرت الشاشة', manufacturer: 'AMD', device: 'Radeon RX 580 Series', currentVersion: '31.0.21910.5', currentDate: '2023-09-12T00:00:00', newVersion: '31.0.21921.1000', newDate: '2024-03-20T00:00:00', bytes: 512000000, advice: 'Optional', why: 'كرت الشاشة: تعريف الشركة من موقعها عادة أكمل من نسخة ويندوز أبديت (الرابط تحت)' },
+          { id: 'u4', title: 'Gigabyte - Firmware - 1.0.0.62', cls: 'فيرموير / بيوس', manufacturer: 'Gigabyte', device: 'System Firmware', currentVersion: '1.0.0.61', currentDate: '2022-01-01T00:00:00', newVersion: '1.0.0.62', newDate: '2024-01-01T00:00:00', bytes: 16000000, advice: 'Risky', why: 'تحديث فيرموير: بيكتب على العتاد نفسه، وانقطاع الكهربا أثناءه ممكن يعطّل الجهاز. لا تثبّته إلا لسبب واضح' }]);
         case 'vault.list': return ok([
           { name: 'SP Flash Tool MTK', signature: 'Vendor', words: 'موقّع', ids: 9, files: 14, addedAt: '2026-12-05T21:10:00', sample: 'USB\\VID_0E8D&PID_0003' },
           { name: 'Huawei Kirin Testpoint', signature: 'NotSigned', words: 'غير موقّع (بيحتاج وضع الاختبار)', ids: 2, files: 5, addedAt: '2026-12-06T10:02:00', sample: 'USB\\VID_12D1&PID_3609' },
@@ -747,6 +800,7 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
   if (location.hash === '#about') show('about');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
   if (location.hash === '#watch') {

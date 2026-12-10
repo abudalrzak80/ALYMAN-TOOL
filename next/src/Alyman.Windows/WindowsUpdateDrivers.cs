@@ -23,9 +23,14 @@ public static class WindowsUpdateDrivers
         return Task.Run(() => Run(ids, log), CancellationToken.None).WaitAsync(ct);
     }
 
-    private static int Run(IReadOnlyList<string> ids, IJobLog log)
+    private static int Run(IReadOnlyList<string> ids, IJobLog log) => WithDriverSearch(() => Ask(ids, log), -1, log);
+
+    /// <summary>
+    /// Runs <paramref name="body"/> with "search Windows Update for drivers" on (the agent returns no drivers at all
+    /// without it); the old value comes back after. <paramref name="failed"/> is returned when the agent cannot be asked.
+    /// </summary>
+    internal static T WithDriverSearch<T>(Func<T> body, T failed, IJobLog log)
     {
-        // "search Windows Update for drivers" must be on, or the agent returns no drivers at all; the old value comes back after
         object? old = null;
         bool changed = false;
         try
@@ -35,12 +40,12 @@ public static class WindowsUpdateDrivers
                 old = k?.GetValue("SearchOrderConfig");
                 if (k is not null && old is not 1) { k.SetValue("SearchOrderConfig", 1, RegistryValueKind.DWord); changed = true; }
             }
-            return Ask(ids, log);
+            return body();
         }
         catch (Exception e) when (e is COMException or RuntimeBinderException or InvalidCastException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             log.Write(LogKind.Note, "  ما قدرت أسأل ويندوز أبديت: " + e.Message);
-            return -1;
+            return failed;
         }
         finally
         {

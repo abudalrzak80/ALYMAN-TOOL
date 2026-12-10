@@ -100,13 +100,13 @@ public static class DriverCleanStore
 
     private static Version? PnpVersion(string s) => Version.TryParse(s, out var v) ? v : null;
 
-    private static bool RestorePoint()
+    internal static bool RestorePoint(string description = "ALYMAN - قبل تنظيف التعاريف")
     {
         try
         {
             using var sr = new ManagementClass(@"\\.\root\default", "SystemRestore", null);
             using var inParams = sr.GetMethodParameters("CreateRestorePoint");
-            inParams["Description"] = "ALYMAN - قبل تنظيف التعاريف";
+            inParams["Description"] = description;
             inParams["RestorePointType"] = 10;   // DEVICE_DRIVER_INSTALL
             inParams["EventType"] = 100;         // BEGIN_SYSTEM_CHANGE
             using var r = sr.InvokeMethod("CreateRestorePoint", inParams, null);
@@ -122,7 +122,7 @@ public static class DriverCleanStore
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "تنظيف التعاريف: " + N(chosen.Count) + " عنصر");
         log.Write(LogKind.Progress, "نقطة استعادة للنظام…");
-        bool restore = await Task.Run(RestorePoint, ct).ConfigureAwait(false);
+        bool restore = await Task.Run(() => RestorePoint(), ct).ConfigureAwait(false);
         // Windows quietly skips a second point within 24 hours and still answers "done", so the wording stays modest
         log.Write(restore ? LogKind.Ok : LogKind.Warn, restore
             ? "طلبت نقطة استعادة من ويندوز (إذا في وحدة من أقل من 24 ساعة، بيكتفي فيها)"
