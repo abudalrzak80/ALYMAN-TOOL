@@ -28,6 +28,7 @@
 
   <main class="main">
     <div class="banner update" id="update" hidden><span id="update-text"></span><button id="update-restart" class="primary">أعد التشغيل الآن</button></div>
+    <div class="banner kit" id="kit-banner" hidden><span id="kit-text"></span><button id="kit-restore" class="primary">ركّب المحل</button></div>
     <div class="banner" id="preview" hidden>وضع معاينة: بيانات تجريبية، البرنامج غير موصول بالكمبيوتر</div>
       <div id="job" class="card job" hidden>
         <div class="card-head"><h2 id="job-title">مهمة</h2><div class="actions"><button id="job-stop" class="link">إيقاف</button><button id="job-close" class="link" hidden>إغلاق</button></div></div>
@@ -73,6 +74,11 @@
         <div class="head-side"><button id="vault-inbox" class="link" title="Drivers\Vault\_Inbox">مجلد الاستيراد</button><button id="vault-import" class="link">استورد</button><button id="vault-verify" class="link">افحص السلامة</button></div>
       </div>
       <div id="vault-list" class="list"></div>
+      <div class="head section-head">
+        <div><h2>نقل المحل لكمبيوتر جديد</h2><p class="muted">حقيبة وحدة على فلاشة أو هارد: البرنامج، الخزنة، مجلد Drivers والأدوات، نسخة من كل تعاريف هالكمبيوتر، وقائمة البرامج المنصّبة (أدوات المحل أولاً). على الكمبيوتر الجديد أو بعد الفورمات: شغّل البرنامج من الحقيبة واكبس «ركّب المحل»</p></div>
+        <button id="kit-refresh" class="link">حدّث الأقراص</button>
+      </div>
+      <div id="kit-list" class="list"></div>
       <div class="head section-head">
         <div><h2>النسخ الاحتياطي للتعاريف</h2><p class="muted">احفظ كل تعاريف الكمبيوتر قبل الفورمات، ثم أرجعها بضغطة بعده</p></div>
         <button id="bak-run" class="link">نسخة احتياطية الآن</button>

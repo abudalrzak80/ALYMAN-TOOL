@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') loadBackups(); if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); } if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -429,6 +429,48 @@
   }
   $('bak-run').addEventListener('click', () => startJob('drivers.backup', '', 'نسخ احتياطي للتعاريف', loadBackups));
 
+  // ---------- shop kit: move the shop to a new PC ----------
+  const GB = (b) => (b / 1073741824).toFixed(1) + ' GB';
+  async function loadKit() {
+    const btn = $('kit-refresh'); btn.disabled = true;
+    fill($('kit-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    try {
+      const r = await call('kit.targets');
+      const need = r.need + r.margin;
+      fill($('kit-list'), r.targets.length ? r.targets.map((t) => {
+        const fits = t.freeBytes >= need;
+        return h('div', { class: 'row' },
+          h('span', { class: 'dot ' + (fits ? 'ok' : 'warn') }),
+          h('div', { class: 'body' },
+            h('div', { class: 'title' }, ltr(t.root), t.label ? ' ' : '', t.label ? ltr(t.label) : ''),
+            h('div', { class: 'sub' }, (t.kind === 'usb' ? 'فلاشة' : 'قرص') + '  ·  فاضي ', ltr(GB(t.freeBytes)), '  ·  الحقيبة بدها حوالي ', ltr(GB(need)))),
+          fits ? h('button', { class: 'link', on: { click: () => {
+            if (!window.confirm('تجهيز حقيبة النقل على ' + t.root + '\n\nبيجمع تعاريف الجوالات يلي على الكمبيوتر بالخزنة، بينسخ البرنامج والخزنة والأدوات، وبيصدّر كل تعاريف الكمبيوتر. ممكن ياخد ربع ساعة.\n\nمتابعة؟')) return;
+            startJob('kit.create', t.root, 'حقيبة نقل المحل', loadKit);
+          } } }, 'جهّز الحقيبة هون') : chip('warn', 'المساحة ما بتكفي'));
+      }) : h('div', { class: 'empty' }, h('b', null, 'ما في فلاشة ولا هارد خارجي'), 'وصّل فلاشة (حجمها ', ltr(GB(need)), ' أو أكثر) واكبس «حدّث الأقراص». قرص الويندوز ما بينفع: الفورمات بيمسحه'));
+    } catch (e) {
+      fill($('kit-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('kit-refresh').addEventListener('click', loadKit);
+
+  async function checkKit() {
+    try {
+      const k = await call('kit.status');
+      if (!k || !k.needsRestore) { $('kit-banner').hidden = true; return; }
+      fill($('kit-text'), 'هالنسخة من حقيبة نقل من ', ltr(k.machine), ' بتاريخ ', ltr(String(k.created).slice(0, 10)),
+        ': بالخزنة ', ltr(String(k.vaultPackages)), ' حزمة', k.drivers ? '، وكل تعاريف الكمبيوتر القديم' : '',
+        '، و', ltr(String(k.tools)), ' أداة محل. ركّب المحل على هالكمبيوتر بضغطة');
+      $('kit-banner').hidden = false;
+    } catch (_) { /* the banner is a shortcut only */ }
+  }
+  $('kit-restore').addEventListener('click', () => {
+    if (!window.confirm('تركيب المحل على هالكمبيوتر\n\nبيرجّع تعاريف الكمبيوتر القديم، بيفحص الخزنة، بيجهّز تعاريف كل أوضاع الجوال، وبيقلّك أي أدوات محل لسا ما انصّبت. ممكن ياخد ربع ساعة.\n\nمتابعة؟')) return;
+    $('kit-banner').hidden = true;
+    startJob('kit.restore', '', 'تركيب المحل', checkKit);
+  });
+
   // ---------- driver conflict cleaner ----------
   const CLEAN = { Broken: ['bad', 'معطوب'], Old: ['warn', 'نسخة قديمة'], Ghost: ['plain', 'شبح'] };
   function cleanCount() {
@@ -771,6 +813,10 @@
           { key: 'spooler', title: 'تصفير طابور الطباعة', description: 'مسح أوامر الطباعة العالقة وإعادة تشغيل الخدمة', needsRestart: false, warning: '' }]);
         case 'phone.reboot': return ok({ ok: true, lines: [] });
         case 'report.phone': return ok({ path: 'D:\\ALYMAN\\Reports\\Report_2026-12-03_SM-A515F.html', folder: 'D:\\ALYMAN\\Reports' });
+        case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, targets: [
+          { root: 'E:\\', label: 'SANDISK', kind: 'usb', freeBytes: 57200000000 },
+          { root: 'F:\\', label: '', kind: 'usb', freeBytes: 1900000000 }] });
+        case 'kit.status': return ok({ machine: 'SHOP-OLD', windows: 'Windows 10 22H2 (build 19045)', created: '2026-12-09T20:15:00', appVersion: '11.10.0', vaultPackages: 7, drivers: true, tools: 14, needsRestore: true });
         case 'backup.list': return ok([{ name: 'ALYMAN-PC_2026-12-01_18-40', created: '2026-12-01T18:40:00', infCount: 47, bytes: 912000000 }]);
         case 'phone.shell': return ok({ code: 0, timedOut: false, lines: ['SM-A515F'] });
         case 'phone.shot': return ok({ path: 'D:\\ALYMAN\\Screenshots\\Screen_2026-12-02.png', folder: 'D:\\ALYMAN\\Screenshots',
@@ -797,6 +843,7 @@
     $('machine').textContent = i.machine || '';
   }).catch(() => { /* info is cosmetic */ });
   call('usb.scan').then(renderUsb).catch((e) => toast(e.message));
+  checkKit();
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');

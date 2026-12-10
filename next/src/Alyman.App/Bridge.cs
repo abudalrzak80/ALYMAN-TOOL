@@ -121,6 +121,8 @@ internal sealed class Bridge : IDisposable
                 "needs.forget" => AutoHealer.ForgetNeed(_stationRoot, Str(args, "id")) ? new { } : throw new BridgeException("مش موجود بالقائمة"),
                 "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),
                 "vault.inbox" => OpenInbox(),
+                "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.Targets(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
+                "kit.status" => await Task.Run(KitStatus, ct).ConfigureAwait(false),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
                 "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
@@ -246,6 +248,12 @@ internal sealed class Bridge : IDisposable
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
                 ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
+            "kit.create" => ShopKit.IsDriveRoot(arg)
+                ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, arg, log, ct)
+                : throw new BridgeException("قرص غير صالح"),
+            "kit.restore" => ShopKitStore.Read(_stationRoot) is not null
+                ? (log, ct) => ShopKitStore.RestoreAsync(_stationRoot, log, ct)
+                : throw new BridgeException("هالنسخة مش من حقيبة نقل"),
             "pcdrivers.scan" => (log, ct) => PcDriverUpdates.ScanAsync(log, ct),
             "pcdrivers.install" => ChosenUpdates(arg) is { Count: > 0 } updates
                 ? (log, ct) => PcDriverUpdates.InstallAsync(_stationRoot, updates, log, ct)
@@ -289,6 +297,17 @@ internal sealed class Bridge : IDisposable
         });
         return new { id };
     }
+
+    /// <summary>Null when this station is not a kit; else where it came from and whether this PC still needs it set up.</summary>
+    private object? KitStatus() => ShopKitStore.Read(_stationRoot) is { } k
+        ? new
+        {
+            k.Machine, k.Windows, k.Created, k.AppVersion, k.VaultPackages,
+            drivers = k.DriverBackup.Length > 0,
+            tools = k.Apps.Count(a => a.ShopTool),
+            needsRestore = ShopKitStore.NeedsRestore(_stationRoot, k),
+        }
+        : null;
 
     private async Task<IReadOnlyList<CleanItem>> CleanScanAsync(CancellationToken ct)
     {
