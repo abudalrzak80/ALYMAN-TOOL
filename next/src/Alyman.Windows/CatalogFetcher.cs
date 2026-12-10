@@ -17,7 +17,7 @@ public enum WebOutcome { Fixed, Gone, NotFound, Failed, Offline }
 /// </summary>
 public static class CatalogFetcher
 {
-    private static readonly HttpClient Http = MakeClient();
+    internal static readonly HttpClient Http = MakeClient();
     private static readonly ConcurrentDictionary<string, DateTime> Misses = new(StringComparer.OrdinalIgnoreCase);
     private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
     private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);

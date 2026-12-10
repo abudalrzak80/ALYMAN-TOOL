@@ -149,6 +149,27 @@ public static class VaultStore
         return new JobResult(added > 0 && skipped == 0, false, links);
     }
 
+    private const long MaxLearnBytes = 300L * 1024 * 1024;
+
+    /// <summary>
+    /// Keeps a driver folder that worked from elsewhere on the PC: skipped when the vault already has a package for the
+    /// same hardware IDs, or when the folder is too big to be a driver package (it is a whole program).
+    /// </summary>
+    public static void Learn(string stationRoot, string folder, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        if (!Directory.Exists(folder)) return;
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Take(3001).ToList();
+        if (files.Count > 3000 || files.Sum(f => new FileInfo(f).Length) > MaxLearnBytes) { log.Write(LogKind.Info, "  مجلد كبير (برنامج كامل): ما انحفظ بالخزنة"); return; }
+        var ids = Directory.EnumerateFiles(folder, "*.inf", SearchOption.AllDirectories)
+            .SelectMany(i => DriverCleaner.ParseInf(File.ReadAllText(i)).HardwareIds).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var manifest = Read(stationRoot);
+        if (ids.Count == 0 || Vault.Covering(manifest, Alyman.Core.Pc.AutoHeal.Keys(ids)).Any(p => ids.All(id => p.HardwareIds.Contains(id, StringComparer.OrdinalIgnoreCase)))) return;
+        string parent = Path.GetFileName(Path.GetDirectoryName(folder)) ?? string.Empty;
+        string wanted = (parent.Length > 0 ? parent + " - " : string.Empty) + Path.GetFileName(folder);
+        if (AddOne(stationRoot, folder, wanted, log, ct) is { } pkg) log.Write(LogKind.Ok, "  انحفظ بخزنة اليمان تلقائياً: " + pkg.Name);
+    }
+
     /// <summary>The unpacked size a .zip declares, read before anything is extracted.</summary>
     private static long ZipSize(string zip)
     {

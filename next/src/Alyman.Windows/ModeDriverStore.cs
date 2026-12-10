@@ -59,21 +59,34 @@ public static class ModeDriverStore
     {
         ArgumentNullException.ThrowIfNull(log);
         var keys = AutoHeal.Keys([hardwareId]);
-        var local = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
+        var local = await LocalDrivers.FindAsync(stationRoot, keys, log, ct).ConfigureAwait(false);
         LocalDrivers.WarnIfUnsigned(local, log);
-        bool fromVault = false;
+        bool fromVault = false, fromPc = false;
+        var worked = new List<LocalInf>();
         int n = 0;
         foreach (var inf in local)
         {
             var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf.Path, "/install"],
                 TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
-            if (InstallResult.PnpAddOk(r.ExitCode)) { n++; fromVault |= inf.Signature is not null; }
+            if (InstallResult.PnpAddOk(r.ExitCode)) { n++; fromVault |= inf.Signature is not null; fromPc |= inf.OnPc; worked.Add(inf); }
         }
-        if (n > 0) return (WebOutcome.Fixed, fromVault ? "من خزنة اليمان" : "من مجلد Drivers");
+        if (n > 0)
+        {
+            if (fromPc) await Task.Run(() => LocalDrivers.Learn(stationRoot, worked, log, ct), ct).ConfigureAwait(false);
+            return (WebOutcome.Fixed, fromVault ? "من خزنة اليمان" : fromPc ? "من أداة على الكمبيوتر" : "من مجلد Drivers");
+        }
         if (!web) return (WebOutcome.Offline, string.Empty);
         log.Write(LogKind.Progress, "مكتبة مايكروسوفت: " + hardwareId + "…");
         var got = await CatalogFetcher.StageAsync(hardwareId, Path.Combine(stationRoot, "Drivers"), log, ct).ConfigureAwait(false);
-        return (got, got == WebOutcome.Fixed ? "موقّع من مايكروسوفت" : string.Empty);
+        if (got == WebOutcome.Fixed) return (got, "موقّع من مايكروسوفت");
+        // ADB / Fastboot / Recovery: Google publishes its own driver; the second official source
+        if (hardwareId.Contains("VID_18D1", StringComparison.OrdinalIgnoreCase))
+        {
+            var google = await GoogleUsbStore.StageAsync(stationRoot, log, ct).ConfigureAwait(false);
+            if (google == WebOutcome.Fixed) return (google, "من موقع Google الرسمي");
+            if (got == WebOutcome.Offline && google != WebOutcome.Offline) got = google;
+        }
+        return (got, string.Empty);
     }
 
     /// <param name="pack">A pack key from <see cref="ModeDrivers.Packs"/>, or null for all of them.</param>

@@ -44,6 +44,7 @@ internal sealed class Bridge : IDisposable
         _stationRoot = stationRoot;
         _push = push;
         _restart = restart;
+        PcInfIndex.WarmUp(stationRoot);   // drivers that came with the tools on this PC: ready before the first phone is plugged in
     }
 
     public void Dispose()

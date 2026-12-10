@@ -5,8 +5,9 @@ using Alyman.Core.Pc;
 namespace Alyman.Windows;
 
 /// <summary>An INF on this PC that names the device, and where it came from.</summary>
-/// <param name="Signature">Null for a file from the plain Drivers folder (not vetted through the vault).</param>
-public sealed record LocalInf(string Path, string Label, VaultSignature? Signature);
+/// <param name="Signature">Null for a file from the plain Drivers folder or elsewhere on the PC (not vetted through the vault).</param>
+/// <param name="OnPc">Found in a tool's folder elsewhere on this PC; worth keeping in the vault once it works.</param>
+public sealed record LocalInf(string Path, string Label, VaultSignature? Signature, bool OnPc = false);
 
 /// <summary>Drivers the shop already has: intact vault packages first, then the rest of the Drivers folder.</summary>
 public static class LocalDrivers
@@ -39,6 +40,34 @@ public static class LocalDrivers
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return list;
+    }
+
+    /// <summary>
+    /// <see cref="Find"/>, then the drivers that came with the tools installed elsewhere on this PC
+    /// (<see cref="PcInfIndex"/>), for the devices whose maker publishes nothing online.
+    /// </summary>
+    public static async Task<List<LocalInf>> FindAsync(string stationRoot, IReadOnlyList<string> keys, IJobLog log, CancellationToken ct)
+    {
+        var list = await Task.Run(() => Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
+        if (list.Count > 0 || keys.Count == 0) return list;
+        var index = await PcInfIndex.GetAsync(stationRoot, ct).ConfigureAwait(false);
+        foreach (var f in PcInfIndex.Find(index, keys))
+            list.Add(new LocalInf(f, "على الكمبيوتر · " + f, null, OnPc: true));
+        return list;
+    }
+
+    /// <summary>
+    /// A driver found in a tool's folder just worked: its folder goes into the vault (pinned like any import), so the
+    /// next PC or a reinstall finds it there. Big folders (a whole program) are left alone.
+    /// </summary>
+    public static void Learn(string stationRoot, IEnumerable<LocalInf> worked, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        foreach (var dir in worked.Where(i => i.OnPc).Select(i => System.IO.Path.GetDirectoryName(i.Path)!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try { VaultStore.Learn(stationRoot, dir, log, ct); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogKind.Info, "  ما انحفظ بالخزنة: " + e.Message); }
+        }
     }
 
     /// <summary>A note when an unsigned package is about to be tried on a PC that will refuse it.</summary>

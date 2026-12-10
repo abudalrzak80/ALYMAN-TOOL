@@ -231,9 +231,9 @@ public static class AutoHealer
             var keys = AutoHeal.Keys(dev.Ids);
             if (!fixedIt && now is not null)
             {
-                log.Write(LogKind.Progress, "الخطوة 3: تعريف من خزنة اليمان ومجلد Drivers…");
-                var infs = await Task.Run(() => LocalDrivers.Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
-                if (infs.Count == 0) log.Write(LogKind.Info, "  ما في تعريف لهالجهاز بالخزنة ولا بمجلد Drivers");
+                log.Write(LogKind.Progress, "الخطوة 3: تعريف من خزنة اليمان ومجلد Drivers وأدوات التفليش على الكمبيوتر…");
+                var infs = await LocalDrivers.FindAsync(stationRoot, keys, log, ct).ConfigureAwait(false);
+                if (infs.Count == 0) log.Write(LogKind.Info, "  ما في تعريف لهالجهاز بالخزنة ولا بمجلد Drivers ولا بأدوات الكمبيوتر");
                 else
                 {
                     LocalDrivers.WarnIfUnsigned(infs, log);
@@ -246,7 +246,12 @@ public static class AutoHealer
                         else log.Write(LogKind.Warn, "  ويندوز رفض: " + leaf + " (رمز " + N(r.ExitCode) + ")" + (Unsigned(r) ? ": غير موقّع" : string.Empty));
                     }
                     now = await RescanAsync(id, ct).ConfigureAwait(false);
-                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 3 حلّتها"); fixedIt = true; }
+                    if (now is { Code: 0 })
+                    {
+                        log.Write(LogKind.Ok, "  الخطوة 3 حلّتها");
+                        fixedIt = true;
+                        await Task.Run(() => LocalDrivers.Learn(stationRoot, infs, log, ct), ct).ConfigureAwait(false);
+                    }
                 }
             }
 
