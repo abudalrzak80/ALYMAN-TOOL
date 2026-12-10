@@ -160,7 +160,7 @@ public static partial class PcDriverUpdates
         return new JobResult(bad == 0 && ok > 0, reboot, links);
     }
 
-    private static (int Ok, int Bad, bool Reboot) Install(IReadOnlyList<string> ids, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log)
+    private static (int Ok, int Bad, bool Reboot) Install(List<string> ids, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log)
     {
         if (ids.Count == 0) return (0, chosen.Count, false);
         var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session") ?? throw new IOException("Windows Update Agent غير موجود");
