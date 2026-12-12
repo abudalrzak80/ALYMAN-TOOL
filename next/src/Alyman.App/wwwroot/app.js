@@ -85,7 +85,8 @@
   // ---------- theme ----------
   function setTheme(t) {
     document.documentElement.dataset.theme = t;
-    $('theme').textContent = t === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+    $('theme-text').textContent = t === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+    $('theme').querySelector('use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
     try { localStorage.setItem('theme', t); } catch (_) { /* storage blocked: the choice just is not remembered */ }
   }
   let saved = 'light';

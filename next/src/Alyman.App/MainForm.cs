@@ -38,6 +38,30 @@ internal sealed class MainForm : Form
         FormClosing += (_, _) => { _usbTimer.Stop(); _closing.Cancel(); };
     }
 
+    /// <summary>
+    /// The title bar in the sidebar's navy so the window reads as one piece: Windows 11 takes the exact colour,
+    /// Windows 10 (20H1 and later) its dark title bar. Older Windows ignore both and keep their own.
+    /// </summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int dark = 1, navy = 0x00331F0F, white = 0x00FFFFFF;      // COLORREF is 0x00BBGGRR: #0F1F33
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.UseImmersiveDarkMode, ref dark, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.CaptionColor, ref navy, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.BorderColor, ref navy, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.TextColor, ref white, sizeof(int));
+    }
+
+    private static class NativeMethods
+    {
+        public const int UseImmersiveDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36;
+
+#pragma warning disable SYSLIB1054 // one plain call; LibraryImport would need unsafe code for the whole project
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+#pragma warning restore SYSLIB1054
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _usbTimer.Dispose(); _closing.Dispose(); _web.Dispose(); _bridge.Dispose(); _updates.Dispose(); }
@@ -79,6 +103,17 @@ internal sealed class MainForm : Form
         core.Navigate(Origin + "/index.html");
         _usbTimer.Start();
         _ = Task.Run(() => _updates.RunAsync(_closing.Token));
+        // the desktop icon: the shell objects want an STA thread, and this must never hold up the window
+        if (AppUpdate.ExePath is { } exe)
+        {
+            var t = new Thread(() =>
+            {
+                string done = DesktopShortcut.Ensure(exe);
+                if (done.Length > 0) AppLog.Info(done);
+            }) { IsBackground = true, Name = "desktop-shortcut" };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+        }
     }
 
     /// <summary>Starts the (already updated) exe again and closes this window.</summary>

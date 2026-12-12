@@ -7,21 +7,30 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6.5 7h11v4a5.5 5.5 0 0 1-11 0zM12 16.5V22"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18h3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.2-7 10-4-1.8-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.5h.01"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+</svg>
 <div class="shell">
   <aside class="side">
     <div class="brand">
-      <div class="logo" aria-hidden="true">ي</div>
-      <div><div class="brand-name">اليمان للاتصالات</div><div class="brand-sub"><bdi>ALYMAN TOOL</bdi> <bdi id="ver"></bdi></div></div>
+      <img class="logo" src="logo.svg" alt="" width="42" height="42">
+      <div><div class="brand-name">اليمان للاتصالات</div><div class="brand-sub"><bdi>ALYMAN TOOL <span id="ver"></span></bdi></div></div>
     </div>
     <nav class="nav" id="nav">
-      <button data-page="home" class="on"><span class="ic" aria-hidden="true">◉</span>الأجهزة الموصولة</button>
-      <button data-page="phone"><span class="ic" aria-hidden="true">▣</span>بطاقة الجوال</button>
-      <button data-page="drivers"><span class="ic" aria-hidden="true">✓</span>صحّة التعاريف</button>
-      <button data-page="pc"><span class="ic" aria-hidden="true">▤</span>الكمبيوتر</button>
-      <button data-page="about"><span class="ic" aria-hidden="true">ⓘ</span>حول البرنامج</button>
+      <button data-page="home" class="on"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-usb"/></svg></span>الأجهزة الموصولة</button>
+      <button data-page="phone"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></span>بطاقة الجوال</button>
+      <button data-page="drivers"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span>صحّة التعاريف</button>
+      <button data-page="pc"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span>الكمبيوتر</button>
+      <button data-page="about"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span>حول البرنامج</button>
     </nav>
     <div class="side-foot">
-      <button id="theme" class="ghost">الوضع الداكن</button>
+      <button id="theme" class="ghost"><svg class="i"><use href="#i-moon"/></svg><span id="theme-text">الوضع الداكن</span></button>
       <div class="muted small" id="machine"></div>
     </div>
   </aside>
@@ -38,7 +47,7 @@
 
     <section class="page" id="page-home">
       <header class="head">
-        <div><h1>الأجهزة الموصولة</h1><p class="muted">تتحدّث تلقائياً عند وصل الجوال أو فصله أو تغيير وضعه</p></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-usb"/></svg></span><div><h1>الأجهزة الموصولة</h1><p class="muted">تتحدّث تلقائياً عند وصل الجوال أو فصله أو تغيير وضعه</p></div></div>
         <div class="head-side">
           <label class="toggle" title="أول ما ينوصل جهاز ما عليه تعريف بيتصلّح لحاله (الخزنة، ربط تعريف ويندوز، أدوات التفليش على الكمبيوتر، مكتبة مايكروسوفت، موقع Google، موقعَي Huawei و Honor، ويندوز أبديت). ومرة باليوم بيجهّز تعاريف كل أوضاع الجوال بالخلفية"><input type="checkbox" id="auto-heal"> تعريف تلقائي</label>
           <span class="live"><i></i>مباشر</span>
@@ -50,7 +59,7 @@
 
     <section class="page" id="page-phone" hidden>
       <header class="head">
-        <div><h1>بطاقة الجوال</h1><p class="muted">قراءة معلومات الجوال عبر <bdi>ADB</bdi> أو <bdi>Fastboot</bdi></p></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></span><div><h1>بطاقة الجوال</h1><p class="muted">قراءة معلومات الجوال عبر <bdi>ADB</bdi> أو <bdi>Fastboot</bdi></p></div></div>
         <button id="phone-refresh" class="primary">تحديث القائمة</button>
       </header>
       <div id="phone-devices" class="list"></div>
@@ -59,7 +68,7 @@
 
     <section class="page" id="page-drivers" hidden>
       <header class="head">
-        <div><h1>صحّة التعاريف</h1><p class="muted">فحص تعاريف الجوالات المثبّتة على هذا الكمبيوتر. قراءة فقط، لا يغيّر شيئاً</p></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span><div><h1>صحّة التعاريف</h1><p class="muted">فحص تعاريف الجوالات المثبّتة على هذا الكمبيوتر. قراءة فقط، لا يغيّر شيئاً</p></div></div>
         <button id="drv-run" class="primary">ابدأ الفحص</button>
       </header>
       <div id="drv-sum" class="stats"></div>
@@ -94,7 +103,7 @@
 
     <section class="page" id="page-pc" hidden>
       <header class="head">
-        <div><h1>الكمبيوتر</h1><p class="muted">معلومات العتاد، صحّة الأقراص، والأجهزة التي عليها علامة صفراء</p></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span><div><h1>الكمبيوتر</h1><p class="muted">معلومات العتاد، صحّة الأقراص، والأجهزة التي عليها علامة صفراء</p></div></div>
         <button id="pc-run" class="primary">تحديث</button>
       </header>
       <div id="pc-info"></div>
@@ -126,7 +135,7 @@
 
     <section class="page" id="page-about" hidden>
       <header class="head">
-        <div><h1>حول البرنامج</h1><p class="muted">رقم النسخة، التحديث التلقائي، وسجل الأعطال</p></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><div><h1>حول البرنامج</h1><p class="muted">رقم النسخة، التحديث التلقائي، وسجل الأعطال</p></div></div>
       </header>
       <div id="about-info"></div>
       <div class="card">
