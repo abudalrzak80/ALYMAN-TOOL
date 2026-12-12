@@ -11,6 +11,18 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--new-update-key") { AppUpdate.WriteNewKey(spare: false); return; }
         if (args.Length == 1 && args[0] == "--new-backup-key") { AppUpdate.WriteNewKey(spare: true); return; }
 
+        // one copy only: opened again by mistake, it says so and brings the open window to the front.
+        // A copy started by the program itself (after an update) waits for the old one to finish closing.
+        bool restarted = Array.IndexOf(args, SingleInstance.RestartArg) >= 0;
+        using var single = SingleInstance.TryTake(SingleInstance.Name, restarted ? SingleInstance.RestartWait : TimeSpan.Zero);
+        if (single is null)
+        {
+            MessageBox.Show("برنامج ALYMAN مفتوح أصلاً.\n\nما انفتحت نسخة تانية، حتى ما يشتغلوا نسختين سوا بالخلفية.\nاكبس «موافق» وبتطلعلك النافذة المفتوحة.",
+                "ALYMAN", MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            MainForm.WakeOpenCopy();
+            return;
+        }
+
         // the log goes next to the exe (C:\ALYMAN\logs); when that folder is read-only, to the user's AppData
         AppLog.Start(
             Path.Combine(AppContext.BaseDirectory, "logs"),
@@ -33,7 +45,7 @@ internal static class Program
             if (start.State == StartupState.RolledBack)
             {
                 AppLog.Warn($"النسخة {start.Version} لم تفتح {Updater.MaxTrialStarts} مرات، رجعت النسخة السابقة");
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose();
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = SingleInstance.RestartArg })?.Dispose();
                 return;
             }
         }

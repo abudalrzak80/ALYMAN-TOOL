@@ -52,13 +52,49 @@ internal sealed class MainForm : Form
         _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.TextColor, ref white, sizeof(int));
     }
 
+    /// <summary>Asks the copy that is already open to come to the front (see <see cref="WndProc"/>).</summary>
+    internal static void WakeOpenCopy()
+    {
+        if (ShowMessage == 0) return;
+        _ = NativeMethods.AllowSetForegroundWindow(NativeMethods.AsfwAny);    // let the open copy take the foreground
+        _ = NativeMethods.PostMessage(NativeMethods.HwndBroadcast, ShowMessage, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private static readonly int ShowMessage = NativeMethods.RegisterWindowMessage("ALYMAN-TOOL-show-the-open-copy");
+
+    protected override void WndProc(ref Message m)
+    {
+        if (ShowMessage != 0 && m.Msg == ShowMessage)
+        {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Show();
+            Activate();
+            AppLog.Info("انطلب فتح البرنامج مرة تانية، رجعت النافذة المفتوحة لقدّام");
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
     private static class NativeMethods
     {
         public const int UseImmersiveDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36;
+        public static readonly IntPtr HwndBroadcast = new(0xFFFF);
+        public const int AsfwAny = -1;
 
 #pragma warning disable SYSLIB1054 // one plain call; LibraryImport would need unsafe code for the whole project
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public static extern int RegisterWindowMessage(string name);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        public static extern bool AllowSetForegroundWindow(int processId);
 #pragma warning restore SYSLIB1054
     }
 
@@ -121,7 +157,7 @@ internal sealed class MainForm : Form
     {
         if (AppUpdate.ExePath is not { } exe) return;
         AppLog.Info("إعادة تشغيل لتفعيل التحديث");
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose();
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = SingleInstance.RestartArg })?.Dispose();
         Close();
     }
 
