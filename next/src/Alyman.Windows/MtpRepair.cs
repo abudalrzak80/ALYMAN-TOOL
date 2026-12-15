@@ -225,7 +225,7 @@ public static class MtpRepair
 
         bool samsungDriver = ServiceExists("dg_ssudbus") || ServiceExists("ssudmdm");
         log.Write(LogKind.Info, "[6] تعريف سامسونج الرسمي");
-        log.Write(samsungDriver ? LogKind.Ok : LogKind.Warn, samsungDriver ? "مثبّت" : "غير مثبّت. ثبّته من صفحة «صحّة التعاريف»");
+        log.Write(samsungDriver ? LogKind.Ok : LogKind.Warn, samsungDriver ? "مثبّت" : "غير مثبّت. ثبّته من صفحة «تعاريف الجوال»");
 
         ct.ThrowIfCancellationRequested();
         log.Write(LogKind.Head, "المعالجة");
@@ -315,7 +315,7 @@ public static class MtpRepair
         if (inf is null)
         {
             log.Write(LogKind.Warn, "ما لقيت تعريف " + Mtp.Title(kind) + " على هالويندوز"
-                + (kind is BindKind.Adb or BindKind.Fastboot ? ". ثبّت تعريف ADB من صفحة «صحّة التعاريف» أولاً" : string.Empty));
+                + (kind is BindKind.Adb or BindKind.Fastboot ? ". ثبّت تعريف ADB من صفحة «تعاريف الجوال» أولاً" : string.Empty));
             return JobResult.Done(false);
         }
         log.Write(LogKind.Progress, "ربط " + Mtp.Title(kind) + "…");

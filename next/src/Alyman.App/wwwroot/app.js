@@ -82,6 +82,21 @@
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
+  // ---------- tabs inside a page (the last one opened is remembered) ----------
+  function showTab(bar, key) {
+    const page = bar.closest('.page');
+    if (!bar.querySelector(`[data-tab="${key}"]`)) return;
+    for (const b of bar.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+    for (const p of page.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
+    try { localStorage.setItem('tab-' + bar.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
+  }
+  for (const bar of document.querySelectorAll('.tabs')) {
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(bar, b.dataset.tab); });
+    let last = null;
+    try { last = localStorage.getItem('tab-' + bar.dataset.tabs); } catch (_) { /* first time */ }
+    if (last) showTab(bar, last);
+  }
+
   // ---------- theme ----------
   function setTheme(t) {
     document.documentElement.dataset.theme = t;
@@ -89,9 +104,10 @@
     $('theme').querySelector('use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
     try { localStorage.setItem('theme', t); } catch (_) { /* storage blocked: the choice just is not remembered */ }
   }
-  let saved = 'light';
-  try { saved = localStorage.getItem('theme') || 'light'; } catch (_) { /* ignore */ }
-  setTheme(saved === 'dark' ? 'dark' : 'light');
+  let saved = 'dark';
+  // dark with gold is the program's own look; the light one stays one click away
+  try { saved = localStorage.getItem('theme') || 'dark'; } catch (_) { saved = 'dark'; }
+  setTheme(saved === 'light' ? 'light' : 'dark');
   $('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
   // ---------- home: live USB ----------
@@ -605,7 +621,10 @@
         h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
           startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
-      $('pc-heal').hidden = problems.filter((p) => !p.minor).length < 2;
+      const real = problems.filter((p) => !p.minor).length;
+      $('pc-heal').hidden = real < 2;
+      $('tab-n-faults').textContent = real;
+      $('tab-n-faults').hidden = real === 0;
       loadNeeds();
       fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
@@ -786,7 +805,7 @@
         case 'pc.problems': return ok([
           { name: 'High Definition Audio Controller', instanceId: 'PCI\\VEN_1002&DEV_AAF0&SUBSYS_AAF01462&REV_00\\4&280B1369&0&0109', code: 10, meaning: 'الجهاز لا يقلع', fix: '', phone: null, maker: 'Advanced Micro Devices, Inc. [AMD/ATI]',
             minor: 'صوت HDMI / DisplayPort تبع كرت الشاشة، مش صوت السماعات. بيشتغل لما تثبّت تعريف كرت الشاشة الكامل من موقع الشركة (AMD Adrenalin أو NVIDIA). إذا ما بتطلّع صوت من الشاشة نفسها، تجاهله' },{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
-          fix: 'ثبّت تعريف الشركة من صفحة «صحّة التعاريف»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },
+          fix: 'ثبّت تعريف الشركة من صفحة «تعاريف الجوال»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },
           { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null, maker: null }]);
         case 'job.start':
           Mock.fakeJob(1);

@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
         MinimumSize = new Size(980, 640);
         Size = new Size(1240, 800);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(0xF4, 0xF6, 0xF9);
+        BackColor = Color.FromArgb(0x0B, 0x0D, 0x12);    // the page's dark background: no white flash before it loads
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_web);
         _updates = new UpdateService(s => PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json)));
@@ -45,17 +45,18 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>
-    /// The title bar in the sidebar's navy so the window reads as one piece: Windows 11 takes the exact colour,
-    /// Windows 10 (20H1 and later) its dark title bar. Older Windows ignore both and keep their own.
+    /// The title bar in the sidebar's near-black with gold text and a gold edge, so the window reads as one piece:
+    /// Windows 11 takes the exact colours, Windows 10 (20H1 and later) its dark title bar. Older Windows ignore both.
     /// </summary>
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int dark = 1, navy = 0x00331F0F, white = 0x00FFFFFF;      // COLORREF is 0x00BBGGRR: #0F1F33
+        // COLORREF is 0x00BBGGRR: caption #12161F, text #F0D78C, edge #A8841F
+        int dark = 1, caption = 0x001F1612, text = 0x008CD7F0, edge = 0x001F84A8;
         _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.UseImmersiveDarkMode, ref dark, sizeof(int));
-        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.CaptionColor, ref navy, sizeof(int));
-        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.BorderColor, ref navy, sizeof(int));
-        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.TextColor, ref white, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.CaptionColor, ref caption, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.BorderColor, ref edge, sizeof(int));
+        _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.TextColor, ref text, sizeof(int));
     }
 
     /// <summary>Asks the copy that is already open to come to the front (see <see cref="WndProc"/>).</summary>

@@ -10,7 +10,7 @@ namespace Alyman.Windows;
 public static class DesktopShortcut
 {
     /// <summary>Bumped when the exe gets a new icon: Windows is then told to redraw the icons it has cached.</summary>
-    private const string IconVersion = "1";
+    private const string IconVersion = "2";
 
     private static string StateDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALYMAN");
 

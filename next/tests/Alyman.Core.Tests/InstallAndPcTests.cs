@@ -75,7 +75,7 @@ public class PcTests
     {
         var p = DeviceProblem.From("MT65xx Preloader", @"USB\VID_0E8D&PID_2000\5&1", 28);
         Assert.Equal("لا يوجد تعريف", p.Meaning);
-        Assert.Contains("صحّة التعاريف", p.Fix, StringComparison.Ordinal);
+        Assert.Contains("تعاريف الجوال", p.Fix, StringComparison.Ordinal);
         Assert.NotNull(p.Phone);
         Assert.True(p.IsReal);
     }

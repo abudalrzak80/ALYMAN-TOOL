@@ -23,10 +23,13 @@
       <div><div class="brand-name">اليمان للاتصالات</div><div class="brand-sub"><bdi>ALYMAN TOOL <span id="ver"></span></bdi></div></div>
     </div>
     <nav class="nav" id="nav">
+      <div class="nav-group">الجوال</div>
       <button data-page="home" class="on"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-usb"/></svg></span>الأجهزة الموصولة</button>
       <button data-page="phone"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></span>بطاقة الجوال</button>
-      <button data-page="drivers"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span>صحّة التعاريف</button>
+      <div class="nav-group">التعاريف والكمبيوتر</div>
+      <button data-page="drivers"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span>تعاريف الجوال</button>
       <button data-page="pc"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span>الكمبيوتر</button>
+      <div class="nav-group">البرنامج</div>
       <button data-page="about"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span>حول البرنامج</button>
     </nav>
     <div class="side-foot">
@@ -68,58 +71,80 @@
 
     <section class="page" id="page-drivers" hidden>
       <header class="head">
-        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span><div><h1>صحّة التعاريف</h1><p class="muted">فحص تعاريف الجوالات المثبّتة على هذا الكمبيوتر. قراءة فقط، لا يغيّر شيئاً</p></div></div>
-        <button id="drv-run" class="primary">ابدأ الفحص</button>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span><div><h1>تعاريف الجوال</h1><p class="muted">كل شي بخص تعاريف الجوال بمكان واحد: الفحص، الأوضاع، الخزنة، النقل، النسخ الاحتياطي والتنظيف</p></div></div>
       </header>
+      <nav class="tabs" data-tabs="drivers" role="tablist">
+        <button role="tab" data-tab="scan" class="on">الفحص</button>
+        <button role="tab" data-tab="modes">أوضاع الجوال</button>
+        <button role="tab" data-tab="vault">الخزنة</button>
+        <button role="tab" data-tab="kit">نقل المحل</button>
+        <button role="tab" data-tab="backup">النسخ الاحتياطي</button>
+        <button role="tab" data-tab="clean">التنظيف</button>
+      </nav>
+      <div class="pane" data-pane="scan">
+      <div class="head section-head">
+        <div><h2>صحّة التعاريف</h2><p class="muted">فحص تعاريف الجوالات المثبّتة على هذا الكمبيوتر. قراءة فقط، لا يغيّر شيئاً</p></div>
+        <button id="drv-run" class="primary">ابدأ الفحص</button>
+      </div>
       <div id="drv-sum" class="stats"></div>
-      <div id="drv-list" class="list"></div>
+      <div id="drv-list" class="list"><div class="empty"><b>ما انفحص شي لسّا</b>اكبس «ابدأ الفحص» لتشوف حالة كل تعاريف الجوال على هالكمبيوتر</div></div>
+      </div>
+      <div class="pane" data-pane="modes" hidden>
       <div class="head section-head">
         <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فالجوال بيتعرّف من أول ثانية. من الخزنة ومجلد Drivers أولاً، وإلا من مكتبة مايكروسوفت (موقّع فقط)</p></div>
         <button id="mode-prep" class="link">جهّز الكل</button>
       </div>
       <div id="mode-list" class="list"></div>
+      </div>
+      <div class="pane" data-pane="vault" hidden>
       <div class="head section-head">
         <div><h2>خزنة اليمان</h2><p class="muted">تعاريف أدوات التفليش والأجهزة النادرة يلي مش موجودة عند مايكروسوفت. حط مجلد التعريف أو ملف zip بمجلد الاستيراد واكبس «استورد». كل ملف بينختم ببصمته، وأي حزمة بتتغيّر بعدين ما بتنثبّت</p></div>
         <div class="head-side"><button id="vault-inbox" class="link" title="Drivers\Vault\_Inbox">مجلد الاستيراد</button><button id="vault-import" class="link">استورد</button><button id="vault-verify" class="link">افحص السلامة</button></div>
       </div>
       <div id="vault-list" class="list"></div>
+      </div>
+      <div class="pane" data-pane="kit" hidden>
       <div class="head section-head">
         <div><h2>نقل المحل لكمبيوتر جديد</h2><p class="muted">حقيبة وحدة على فلاشة أو هارد: البرنامج، الخزنة، مجلد Drivers والأدوات، نسخة من كل تعاريف هالكمبيوتر، وقائمة البرامج المنصّبة (أدوات المحل أولاً). على الكمبيوتر الجديد أو بعد الفورمات: شغّل البرنامج من الحقيبة واكبس «ركّب المحل»</p></div>
         <button id="kit-refresh" class="link">حدّث الأقراص</button>
       </div>
       <div id="kit-list" class="list"></div>
+      </div>
+      <div class="pane" data-pane="backup" hidden>
       <div class="head section-head">
         <div><h2>النسخ الاحتياطي للتعاريف</h2><p class="muted">احفظ كل تعاريف الكمبيوتر قبل الفورمات، ثم أرجعها بضغطة بعده</p></div>
         <button id="bak-run" class="link">نسخة احتياطية الآن</button>
       </div>
       <div id="bak-list" class="list"></div>
+      </div>
+      <div class="pane" data-pane="clean" hidden>
       <div class="head section-head">
         <div><h2>تنظيف التعاريف المتضاربة</h2><p class="muted">نسخ قديمة مكرّرة من علب التفليش، حزم معطوبة، وأجهزة شبح. الفحص ما بيغيّر شي، وإنت بتختار شو ينشال</p></div>
         <button id="cln-scan" class="link">افحص</button>
       </div>
       <div id="cln-list" class="list"></div>
       <div class="actions cln-actions" id="cln-actions" hidden><button id="cln-apply" class="primary">نفّذ المحدد</button><span class="muted" id="cln-count"></span></div>
+      </div>
     </section>
 
     <section class="page" id="page-pc" hidden>
       <header class="head">
-        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span><div><h1>الكمبيوتر</h1><p class="muted">معلومات العتاد، صحّة الأقراص، والأجهزة التي عليها علامة صفراء</p></div></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span><div><h1>الكمبيوتر</h1><p class="muted">العتاد والأقراص، الأجهزة يلي عليها علامة صفرا، تعاريف الكمبيوتر وجاهزية ويندوز للتفليش</p></div></div>
         <button id="pc-run" class="primary">تحديث</button>
       </header>
+      <nav class="tabs" data-tabs="pc" role="tablist">
+        <button role="tab" data-tab="hw" class="on">العتاد والأقراص</button>
+        <button role="tab" data-tab="faults">الأعطال<span class="tab-n" id="tab-n-faults" hidden></span></button>
+        <button role="tab" data-tab="pcd">تعاريف الكمبيوتر</button>
+        <button role="tab" data-tab="ready">جاهزية التفليش</button>
+        <button role="tab" data-tab="tools">أدوات الإصلاح</button>
+      </nav>
+      <div class="pane" data-pane="hw">
       <div id="pc-info"></div>
-      <div class="head section-head">
-        <div><h2>تعاريف الكمبيوتر</h2><p class="muted">بيسأل ويندوز أبديت عن كل تعاريف هالكمبيوتر وبيقارن كل وحدة بالمثبّت. المستحسن بيتحدد لحاله، والفيرموير ما بيتثبّت إلا إذا اخترته إنت. قبل التثبيت: نقطة استعادة ونسخة احتياطية من التعريف القديم</p></div>
-        <button id="pcd-scan" class="link">افحص التعاريف</button>
-      </div>
-      <div id="pcd-links" class="vendor-links"></div>
-      <div id="pcd-list" class="list"></div>
-      <div class="actions cln-actions" id="pcd-actions" hidden><button id="pcd-apply" class="primary">ثبّت المحدد</button><span class="muted" id="pcd-count"></span></div>
-      <h2 class="section">جاهزية ويندوز للتفليش</h2>
-      <div id="pc-ready" class="list"></div>
-      <h2 class="section">أدوات الإصلاح</h2>
-      <div id="pc-tools" class="tools"></div>
       <h2 class="section">الأقراص</h2>
       <div id="pc-disks" class="list"></div>
+      </div>
+      <div class="pane" data-pane="faults" hidden>
       <div class="head section-head">
         <div><h2>أجهزة فيها مشكلة</h2><p class="muted">«إصلاح تلقائي» بيجرّب بالترتيب: إصلاح حسب العطل، ربط تعريف موثوق، خزنة اليمان ومجلد Drivers وأدوات التفليش المنصّبة على الكمبيوتر، مكتبة تعاريف مايكروسوفت (ثواني)، موقع Google الرسمي لـ ADB/Fastboot، موقعَي Huawei و Honor الرسميين، ثم ويندوز أبديت. وبيتأكد بعد كل خطوة</p></div>
         <button id="pc-heal" class="link" title="لكل جهاز: إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت" hidden>إصلاح تلقائي للكل</button>
@@ -131,6 +156,24 @@
       <div id="pc-needs" class="list"></div>
       <h2 class="section">من أين أجيب التعاريف</h2>
       <div id="pc-advice" class="card"></div>
+      </div>
+      <div class="pane" data-pane="pcd" hidden>
+      <div class="head section-head">
+        <div><h2>تعاريف الكمبيوتر</h2><p class="muted">بيسأل ويندوز أبديت عن كل تعاريف هالكمبيوتر وبيقارن كل وحدة بالمثبّت. المستحسن بيتحدد لحاله، والفيرموير ما بيتثبّت إلا إذا اخترته إنت. قبل التثبيت: نقطة استعادة ونسخة احتياطية من التعريف القديم</p></div>
+        <button id="pcd-scan" class="link">افحص التعاريف</button>
+      </div>
+      <div id="pcd-links" class="vendor-links"></div>
+      <div id="pcd-list" class="list"></div>
+      <div class="actions cln-actions" id="pcd-actions" hidden><button id="pcd-apply" class="primary">ثبّت المحدد</button><span class="muted" id="pcd-count"></span></div>
+      </div>
+      <div class="pane" data-pane="ready" hidden>
+      <h2 class="section">جاهزية ويندوز للتفليش</h2>
+      <div id="pc-ready" class="list"></div>
+      </div>
+      <div class="pane" data-pane="tools" hidden>
+      <h2 class="section">أدوات الإصلاح</h2>
+      <div id="pc-tools" class="tools"></div>
+      </div>
     </section>
 
     <section class="page" id="page-about" hidden>

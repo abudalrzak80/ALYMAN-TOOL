@@ -100,7 +100,7 @@ public static class PcRepair
                 log.Write(LogKind.Ok, "libusb مقفول");
             else log.Write(LogKind.Note, "libusb غير مثبّت عبر winget، لا حاجة للقفل");
         }
-        log.Write(LogKind.Ok, "تم. افحص صفحة «صحّة التعاريف» للتأكد");
+        log.Write(LogKind.Ok, "تم. افحص صفحة «تعاريف الجوال» للتأكد");
         return JobResult.Done(ok);
     }
 
