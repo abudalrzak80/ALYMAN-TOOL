@@ -27,16 +27,21 @@ public sealed class SingleInstanceTests
     [Fact]
     public void A_restarted_copy_waits_for_the_old_one_to_close()
     {
+        // stays synchronous on purpose: the lock must be released by the thread that took it
         string name = Unique();
         var first = SingleInstance.TryTake(name, TimeSpan.Zero)!;
-        var waiting = Task.Factory.StartNew(() =>
+        using var done = new ManualResetEventSlim();
+        bool got = false;
+        var waiting = new Thread(() =>
         {
             using var next = SingleInstance.TryTake(name, TimeSpan.FromSeconds(10));
-            return next is not null;
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        Thread.Sleep(200);
-        Assert.False(waiting.IsCompleted);
+            got = next is not null;
+            done.Set();
+        }) { IsBackground = true };
+        waiting.Start();
+        Assert.False(done.Wait(TimeSpan.FromMilliseconds(200)));    // still waiting for the old copy
         first.Dispose();                                             // the old copy finished closing
-        Assert.True(waiting.Wait(TimeSpan.FromSeconds(10)) && waiting.Result);
+        Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(got);
     }
 }
