@@ -19,8 +19,25 @@ public static class WindowsUpdateDrivers
     {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(log);
-        // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
-        return Task.Run(() => Run(ids, log), CancellationToken.None).WaitAsync(ct);
+        return InBackground(() => Run(ids, log), log, ct);
+    }
+
+    /// <summary>One Windows Update search or install at a time, in this whole program.</summary>
+    private static readonly object Gate = new();
+
+    /// <summary>
+    /// Runs Windows Update work on a worker thread. The agent cannot be interrupted once it searches, so a stop
+    /// ends the job at once but the work finishes in the background; the log says so, and the next Windows Update
+    /// job waits for it (see <see cref="WithDriverSearch"/>) instead of running beside it.
+    /// </summary>
+    internal static async Task<T> InBackground<T>(Func<T> work, IJobLog log, CancellationToken ct)
+    {
+        try { return await Task.Run(work, CancellationToken.None).WaitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            log.Write(LogKind.Note, "  ويندوز أبديت ما بيوقف بالنص: رح يكمّل الخطوة يلي بلّش فيها بالخلفية، وأي مهمة ويندوز أبديت جاية بتستنّاه يخلص");
+            throw;
+        }
     }
 
     private static int Run(IReadOnlyList<string> ids, IJobLog log) => WithDriverSearch(() => Ask(ids, log), -1, log);
@@ -30,6 +47,18 @@ public static class WindowsUpdateDrivers
     /// without it); the old value comes back after. <paramref name="failed"/> is returned when the agent cannot be asked.
     /// </summary>
     internal static T WithDriverSearch<T>(Func<T> body, T failed, IJobLog log)
+    {
+        // two runs side by side would also undo each other's SearchOrderConfig in the middle of a search
+        if (!Monitor.TryEnter(Gate))
+        {
+            log.Write(LogKind.Note, "  ويندوز أبديت لسّا مشغول بمهمة سابقة، عم استنّاه يخلص…");
+            Monitor.Enter(Gate);
+        }
+        try { return SearchOn(body, failed, log); }
+        finally { Monitor.Exit(Gate); }
+    }
+
+    private static T SearchOn<T>(Func<T> body, T failed, IJobLog log)
     {
         object? old = null;
         bool changed = false;

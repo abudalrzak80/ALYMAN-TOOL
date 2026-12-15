@@ -101,8 +101,8 @@ public static partial class PcDriverUpdates
         log.Write(LogKind.Info, N(devices.Count) + " جهاز بالكمبيوتر");
         log.Write(LogKind.Progress, "سؤال ويندوز أبديت عن كل تعاريف هالكمبيوتر (ممكن ياخد دقيقة أو دقيقتين)…");
         // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
-        var found = await Task.Run(() => WindowsUpdateDrivers.WithDriverSearch(() => Search(devices, log), null, log), CancellationToken.None)
-            .WaitAsync(ct).ConfigureAwait(false);
+        var found = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Search(devices, log), null, log), log, ct)
+            .ConfigureAwait(false);
         if (found is null) { log.Write(LogKind.Bad, "ما قدرت أسأل ويندوز أبديت: تأكد من الإنترنت ومن خدمة Windows Update"); return JobResult.Done(false); }
         Volatile.Write(ref _last, found);
 
@@ -149,8 +149,8 @@ public static partial class PcDriverUpdates
 
         var ids = chosen.Select(u => u.UpdateId).Where(i => Guid().IsMatch(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         log.Write(LogKind.Progress, "تنزيل وتثبيت من ويندوز أبديت (حسب الحجم والإنترنت)…");
-        var r = await Task.Run(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, chosen, log), ((int, int, bool)?)null, log), CancellationToken.None)
-            .WaitAsync(ct).ConfigureAwait(false);
+        var r = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, chosen, log), ((int, int, bool)?)null, log), log, ct)
+            .ConfigureAwait(false);
         if (r is not var (ok, bad, reboot)) { log.Write(LogKind.Bad, "ويندوز أبديت ما قبل الطلب"); return JobResult.Done(false); }
 
         log.Write(bad == 0 ? LogKind.Ok : LogKind.Warn, "انثبّت " + N(ok) + " · ما انثبّت " + N(bad));

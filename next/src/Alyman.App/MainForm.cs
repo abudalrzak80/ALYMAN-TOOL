@@ -18,10 +18,16 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = 1200 };
     private string _lastUsb = string.Empty;
     private bool _usbBusy;
+    /// <summary>0 while this start is a new version on trial that has not yet shown its page; 1 otherwise.</summary>
     private int _confirmed;
 
-    public MainForm()
+    /// <param name="onTrial">
+    /// True only when this start is a new version on trial (Updater.Startup said so). Only then does the page's
+    /// first message confirm it: an update staged during this run must keep its own trial marker.
+    /// </param>
+    public MainForm(bool onTrial)
     {
+        _confirmed = onTrial ? 0 : 1;
         Text = "ALYMAN TOOL — اليمان للاتصالات";
         RightToLeft = RightToLeft.Yes;
         RightToLeftLayout = true;

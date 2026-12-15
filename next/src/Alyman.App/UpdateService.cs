@@ -49,6 +49,11 @@ internal sealed class UpdateService : IDisposable
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // a check that waited here behind one that just staged the update must not stage it again:
+            // that would delete the trial marker of the new version (no rollback any more)
+            bool already;
+            lock (_state) already = _ready is not null;
+            if (already) return Status();
             string result;
             StagedUpdate? staged = null;
             try

@@ -109,4 +109,16 @@ public sealed class CleanerTests
     [InlineData(@"%13%\z.sys", null)]                 // a DIRID not resolved: never guess
     [InlineData(@"%12%\%Name%.sys", null)]
     public void Resolves_only_known_dirids(string bin, string? want) => Assert.Equal(want, DriverCleaner.ResolveBinary(bin, @"C:\Windows\"));
+
+    [Theory]
+    [InlineData("qcser.inf", "qcser.inf_*")]
+    [InlineData("ssudmdm.inf", "ssudmdm.inf_*")]
+    [InlineData(@"C:\Drivers\cdc-acm.inf", "cdc-acm.inf_*")]
+    public void A_package_is_found_in_the_driver_store_under_its_whole_inf_name(string inf, string pattern)
+    {
+        Assert.Equal(pattern, DriverCleaner.RepositoryPattern(inf));
+        // the folder Windows really makes for it matches; the old "name_*" guess did not
+        string folder = inf[(inf.LastIndexOf('\\') + 1)..] + "_amd64_0123456789abcdef";
+        Assert.True(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, folder));
+    }
 }

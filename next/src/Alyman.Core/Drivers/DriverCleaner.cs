@@ -31,6 +31,16 @@ public sealed record GhostDevice(string InstanceId, string ClassGuid);
 /// </summary>
 public static partial class DriverCleaner
 {
+    /// <summary>
+    /// The DriverStore\FileRepository folders of a package: Windows names them after the whole INF name
+    /// ("qcser.inf_amd64_1a2b…"), so "qcser_*" would never match and a healthy staged package would look broken.
+    /// </summary>
+    public static string RepositoryPattern(string originalInf)
+    {
+        ArgumentNullException.ThrowIfNull(originalInf);
+        return originalInf[(originalInf.LastIndexOfAny(['\\', '/']) + 1)..] + "_*";
+    }
+
     /// <summary>Device classes phone drivers live in, by class GUID (lower case).</summary>
     public static IReadOnlyDictionary<string, string> PhoneClasses { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {

@@ -82,32 +82,54 @@ public static class MtpRepair
         }
     }
 
-    /// <summary>Removes foreign or dangling filters. Returns one line per change.</summary>
-    public static IReadOnlyList<string> RepairFilters(bool apply)
+    /// <summary>One filter value that is (or was) removed: the registry key under HKLM and a line for the log.</summary>
+    public sealed record FilterFix(string Key, string Text);
+
+    /// <summary>
+    /// Finds (apply: false) or removes (apply: true) foreign or dangling filters. <c>Failed</c> lists the keys that
+    /// needed a change but could not be written (a phone's Enum key is often locked even for an administrator):
+    /// those are reported, never passed over in silence.
+    /// </summary>
+    public static (IReadOnlyList<FilterFix> Done, IReadOnlyList<string> Failed) RepairFilters(bool apply)
     {
-        var done = new List<string>();
+        var done = new List<FilterFix>();
+        var failed = new List<string>();
         foreach (var (path, wpd) in FilterKeys())
         {
+            string where = wpd ? "فئة MTP" : path.Contains(@"\Enum\", StringComparison.Ordinal) ? path[(path.LastIndexOf(@"\USB\", StringComparison.Ordinal) + 5)..] : "فئة USB";
             try
             {
-                using var k = Registry.LocalMachine.OpenSubKey(path, writable: apply);
-                if (k is null) continue;
-                foreach (var f in new[] { "UpperFilters", "LowerFilters" })
+                // plan on a read-only handle; only a key that needs a change is opened for writing
+                var changes = new List<(string Value, FilterPlan Plan)>();
+                using (var k = Registry.LocalMachine.OpenSubKey(path))
                 {
-                    var plan = Mtp.PlanFilters(Filters(k, f), wpd, ServiceExists);
-                    if (!plan.Changes) continue;
-                    if (apply)
+                    if (k is null) continue;
+                    foreach (var f in new[] { "UpperFilters", "LowerFilters" })
                     {
-                        if (plan.Keep.Count > 0) k.SetValue(f, plan.Keep.ToArray(), RegistryValueKind.MultiString);
-                        else k.DeleteValue(f, throwOnMissingValue: false);
+                        var plan = Mtp.PlanFilters(Filters(k, f), wpd, ServiceExists);
+                        if (plan.Changes) changes.Add((f, plan));
                     }
-                    string where = wpd ? "فئة MTP" : path.Contains(@"\Enum\", StringComparison.Ordinal) ? path[(path.LastIndexOf(@"\USB\", StringComparison.Ordinal) + 5)..] : "فئة USB";
-                    done.Add(f + " = " + string.Join(", ", plan.Drop) + "  @ " + where + (wpd ? "  (فلتر غريب)" : "  (خدمته غير موجودة)"));
                 }
+                if (changes.Count == 0) continue;
+                if (apply)
+                {
+                    using var w = Registry.LocalMachine.OpenSubKey(path, writable: true);
+                    if (w is null) { failed.Add(where); continue; }
+                    foreach (var (f, plan) in changes)
+                    {
+                        if (plan.Keep.Count > 0) w.SetValue(f, plan.Keep.ToArray(), RegistryValueKind.MultiString);
+                        else w.DeleteValue(f, throwOnMissingValue: false);
+                    }
+                }
+                foreach (var (f, plan) in changes)
+                    done.Add(new FilterFix(path, f + " = " + string.Join(", ", plan.Drop) + "  @ " + where + (wpd ? "  (فلتر غريب)" : "  (خدمته غير موجودة)")));
             }
-            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                if (apply) failed.Add(where);
+            }
         }
-        return done;
+        return (done, failed);
     }
 
     /// <summary>Times Windows logged "MTP install failed" (WPDClassInstaller 25088) in the last 24 hours, or -1.</summary>
@@ -185,9 +207,9 @@ public static class MtpRepair
 
         ct.ThrowIfCancellationRequested();
         log.Write(LogKind.Info, "[3] فلاتر الريجستري");
-        var filterIssues = await Task.Run(() => RepairFilters(apply: false), ct).ConfigureAwait(false);
+        var (filterIssues, _) = await Task.Run(() => RepairFilters(apply: false), ct).ConfigureAwait(false);
         if (filterIssues.Count == 0) log.Write(LogKind.Ok, "لا يوجد فلاتر غريبة");
-        foreach (var f in filterIssues) log.Write(LogKind.Bad, f);
+        foreach (var f in filterIssues) log.Write(LogKind.Bad, f.Text);
 
         log.Write(LogKind.Info, "[4] حزم تعاريف غير ويندوز مسجّلة لفئة MTP");
         var store = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
@@ -213,9 +235,14 @@ public static class MtpRepair
         try
         {
             Directory.CreateDirectory(backup);
-            foreach (var (guid, tag) in new[] { (Mtp.WpdClassGuid, "WPD"), (Mtp.UsbClassGuid, "USB") })
+            // every key that may change: the two classes, and each phone's own Enum key that has a filter to remove
+            var keys = new List<(string Key, string Tag)> { (ClassRoot + Mtp.WpdClassGuid, "WPD"), (ClassRoot + Mtp.UsbClassGuid, "USB") };
+            int n = 0;
+            foreach (var key in filterIssues.Select(f => f.Key).Distinct(StringComparer.OrdinalIgnoreCase))
+                if (!keys.Exists(k => k.Key.Equals(key, StringComparison.OrdinalIgnoreCase))) keys.Add((key, "Enum" + (++n).ToString(CultureInfo.InvariantCulture)));
+            foreach (var (key, tag) in keys)
             {
-                var r = await ProcessRunner.RunAsync(Sys("reg.exe"), ["export", @"HKLM\" + ClassRoot + guid, Path.Combine(backup, "MTP_" + stamp + "_" + tag + ".reg"), "/y"],
+                var r = await ProcessRunner.RunAsync(Sys("reg.exe"), ["export", @"HKLM\" + key, Path.Combine(backup, "MTP_" + stamp + "_" + tag + ".reg"), "/y"],
                     TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
                 backedUp &= r.Ok;
             }
@@ -228,9 +255,11 @@ public static class MtpRepair
         else
         {
             if (backedUp) log.Write(LogKind.Note, "نسخة احتياطية من الريجستري: " + backup);
-            var fixedFilters = await Task.Run(() => RepairFilters(apply: true), ct).ConfigureAwait(false);
-            foreach (var f in fixedFilters) log.Write(LogKind.Ok, "أُزيل: " + f);
-            if (fixedFilters.Count == 0) log.Write(LogKind.Ok, "الفلاتر سليمة");
+            var (fixedFilters, locked) = await Task.Run(() => RepairFilters(apply: true), ct).ConfigureAwait(false);
+            foreach (var f in fixedFilters) log.Write(LogKind.Ok, "أُزيل: " + f.Text);
+            foreach (var w in locked)
+                log.Write(LogKind.Bad, "ما قدرت عدّل الفلاتر @ " + w + " (المفتاح مقفول). احذف الجهاز من «إدارة الأجهزة» وأعد وصل الجوال، فويندوز بيعمل المفتاح من جديد");
+            if (fixedFilters.Count == 0 && locked.Count == 0) log.Write(LogKind.Ok, "الفلاتر سليمة");
         }
 
         foreach (var p in foreign.Where(Mtp.SafeToRemove))

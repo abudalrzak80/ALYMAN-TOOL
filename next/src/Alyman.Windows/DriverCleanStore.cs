@@ -40,7 +40,7 @@ public static class DriverCleanStore
         string repo = Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository");
         try
         {
-            foreach (var dir in Directory.EnumerateDirectories(repo, Path.GetFileNameWithoutExtension(original) + "_*"))
+            foreach (var dir in Directory.EnumerateDirectories(repo, DriverCleaner.RepositoryPattern(original)))
                 if (Directory.EnumerateFiles(dir, leaf, SearchOption.AllDirectories).Any()) return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }   // cannot look: do not accuse

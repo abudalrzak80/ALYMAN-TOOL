@@ -84,4 +84,8 @@ public static class SevenZip
     public static Uri Setup { get; } = new("https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe");
     public const string SetupSha256 = "9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC";
     public const long SetupSize = 1659704;
+
+    /// <summary>The two files taken out of <see cref="Setup"/>: a copy that no longer matches is never run.</summary>
+    public const string ExeSha256 = "DC0493429FE28136FCB177A0E77C9875CBB3B0BFF5F2F8EEBA4DF302E98CEF76";
+    public const string DllSha256 = "500DB9EB17F3C21B729BA41DD02ECFE1823DA05028C7E4BA129084CC74CC364E";
 }

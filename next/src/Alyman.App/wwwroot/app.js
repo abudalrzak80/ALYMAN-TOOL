@@ -135,7 +135,9 @@
       return;
     }
     const d = healQueue.shift();
-    startJob('pc.heal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null);
+    // refused (another job won the race): the device goes back to the front of the queue, not lost
+    startJob('pc.heal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null)
+      .then((started) => { if (!started) healQueue.unshift(d); });
   }
   async function autoPrepare() {
     if (!autoHeal || preview) return;
@@ -511,15 +513,22 @@
   // send its first lines (or even finish) before that reply arrives, so those events must not be dropped.
   let jobId = 0;
   let jobAfter = null;
+  // one job at a time: a second one is refused here, before the running job's panel is touched
+  // (resetting it would drop the running job's lines and hide its Stop button). True when it started.
   async function startJob(task, arg, title, after) {
+    if (jobBusy() || jobId === null) {
+      toast('في مهمة شغّالة هلّق. استنّى لتخلص، أو اكبس «إيقاف»');
+      $('job').scrollIntoView({ block: 'nearest' });
+      return false;
+    }
     $('job').hidden = false;
     $('job-title').textContent = title;
     fill($('job-log')); fill($('job-links'));
     $('job-stop').hidden = false; $('job-close').hidden = true;
     jobId = null; jobAfter = after || null;
     $('job').scrollIntoView({ block: 'nearest' });
-    try { const r = await call('job.start', { task, arg }); if (jobId === null) jobId = r.id; }
-    catch (e) { jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; }
+    try { const r = await call('job.start', { task, arg }); if (jobId === null) jobId = r.id; return true; }
+    catch (e) { jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; return false; }
   }
   const startInstall = (key, title) => startJob('driver.install', key, 'تثبيت: ' + title, runDrivers);
   const mine = (id) => { if (jobId === null) jobId = id; return id === jobId; };

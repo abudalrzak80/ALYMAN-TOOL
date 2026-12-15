@@ -54,6 +54,16 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_check_never_stages_the_same_version_again()
+    {
+        using var u = Make();
+        Assert.NotNull(await u.CheckAndStageAsync(CancellationToken.None));
+        Assert.Null(await u.CheckAndStageAsync(CancellationToken.None));
+        Assert.Equal(["11.1.0", "0"], await File.ReadAllLinesAsync(Exe + ".pending"));   // the trial marker stays
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe + ".old"));            // the way back stays
+    }
+
+    [Fact]
     public void An_updater_without_keys_is_refused() =>
         Assert.Throws<ArgumentException>(() => new Updater(Feed, [], Exe, new Version(11, 0, 0)));
 

@@ -6,6 +6,13 @@ namespace Alyman.Core.Tests;
 public sealed class VendorSuiteTests
 {
     [Fact]
+    public void Every_7zip_file_is_pinned_by_a_full_sha256()
+    {
+        foreach (var h in new[] { SevenZip.ReaderSha256, SevenZip.SetupSha256, SevenZip.ExeSha256, SevenZip.DllSha256 })
+            Assert.Equal(32, Convert.FromHexString(h).Length);
+    }
+
+    [Fact]
     public void Huawei_and_Honor_devices_find_their_maker()
     {
         Assert.Same(VendorSuites.Huawei, VendorSuites.For([@"USB\VID_12D1&PID_107E&MI_01"]));

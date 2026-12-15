@@ -68,6 +68,9 @@ public sealed class Updater : IDisposable
 
     public UpdateOutcome LastOutcome { get; private set; }
 
+    /// <summary>The version this updater already put in place; it is never staged twice (that would end its trial).</summary>
+    private string? _stagedVersion;
+
     public void Dispose() => _http.Dispose();
 
     /// <summary>Removes what the last update left behind. Never throws.</summary>
@@ -148,6 +151,7 @@ public sealed class Updater : IDisposable
         var m = UpdateManifest.Parse(json);
         if (m is null) return Outcome(UpdateOutcome.FeedUnavailable);
         if (!m.IsNewerThan(_current)) return Outcome(UpdateOutcome.UpToDate);
+        if (_stagedVersion == m.Version) return Outcome(UpdateOutcome.UpToDate);
         if (!m.SignedByAny(_keys)) return Outcome(UpdateOutcome.BadSignature);
         if (IsBlocked(m.Version)) return Outcome(UpdateOutcome.Blocked);
 
@@ -190,6 +194,7 @@ public sealed class Updater : IDisposable
             try { File.WriteAllLines(_exePath + ".pending", [m.Version, "0"]); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             LastOutcome = UpdateOutcome.Staged;
+            _stagedVersion = m.Version;
             return new StagedUpdate(m.Version, m.Notes);
         }
         finally

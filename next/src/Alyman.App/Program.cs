@@ -38,9 +38,11 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { AppLog.Error("خطأ في مهمة خلفية", e.Exception); e.SetObserved(); };
 
         AppLog.Info($"تشغيل v{AppUpdate.Current.ToString(3)} على {Environment.MachineName} ({Environment.OSVersion.VersionString})");
+        bool onTrial = false;
         if (AppUpdate.ExePath is { } exe)
         {
             var start = Updater.Startup(exe);
+            onTrial = start.State == StartupState.Trial;
             if (start.State == StartupState.Trial) AppLog.Info("تجربة النسخة الجديدة " + start.Version);
             if (start.State == StartupState.RolledBack)
             {
@@ -49,7 +51,7 @@ internal static class Program
                 return;
             }
         }
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(onTrial));
         AppLog.Info("إغلاق");
     }
 }

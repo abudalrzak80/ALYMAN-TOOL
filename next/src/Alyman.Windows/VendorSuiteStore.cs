@@ -72,18 +72,62 @@ public static class VendorSuiteStore
     private static bool Pinned(byte[]? hash, string expected) =>
         hash is not null && CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(expected));
 
+    /// <summary>
+    /// 7z.exe, held open while it is used: nobody can change, rename or delete a held file, so what was checked is
+    /// exactly what runs (elevated). Files in Program Files need no hold, only administrators can write there.
+    /// </summary>
+    private sealed class SevenZipExe(string exe, params FileStream[] held) : IDisposable
+    {
+        public string Exe { get; } = exe;
+
+        public void Dispose()
+        {
+            foreach (var f in held) f.Dispose();
+        }
+    }
+
+    /// <summary>Opens a file so it cannot change while held, and checks its SHA-256 through that same handle.</summary>
+    private static FileStream? HoldPinned(string file, string sha256)
+    {
+        try
+        {
+            var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (Pinned(SHA256.HashData(f), sha256)) return f;
+            f.Dispose();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private static SevenZipExe? HoldStationCopy(string exe, string dll)
+    {
+        var e = HoldPinned(exe, SevenZip.ExeSha256);
+        var d = HoldPinned(dll, SevenZip.DllSha256);
+        if (e is not null && d is not null) return new SevenZipExe(exe, e, d);
+        e?.Dispose();
+        d?.Dispose();
+        return null;
+    }
+
     /// <summary>7z.exe: an installed 7-Zip, the station's copy, or the official release (pinned by SHA-256) fetched once.</summary>
-    private static async Task<string?> SevenZipAsync(string stationRoot, IJobLog log, CancellationToken ct)
+    private static async Task<SevenZipExe?> SevenZipAsync(string stationRoot, IJobLog log, CancellationToken ct)
     {
         foreach (var pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
         {
             if (pf.Length == 0) continue;
             string p = Path.Combine(pf, "7-Zip", "7z.exe");
-            if (File.Exists(p) && File.Exists(Path.Combine(pf, "7-Zip", "7z.dll"))) return p;
+            if (File.Exists(p) && File.Exists(Path.Combine(pf, "7-Zip", "7z.dll"))) return new SevenZipExe(p);
         }
         string dir = Path.Combine(stationRoot, "Tools", "7-Zip");
-        string exe = Path.Combine(dir, "7z.exe");
-        if (File.Exists(exe) && File.Exists(Path.Combine(dir, "7z.dll"))) return exe;
+        string exe = Path.Combine(dir, "7z.exe"), dll = Path.Combine(dir, "7z.dll");
+        if (File.Exists(exe) || File.Exists(dll))
+        {
+            if (HoldStationCopy(exe, dll) is { } ready) return ready;
+            // changed since it was fetched (or another version put there by hand): never run it, fetch the official one again
+            log.Write(LogKind.Note, "    نسخة 7-Zip بمجلد الأدوات ما بتطابق الأصلية، رح جيب الأصلية من جديد");
+            foreach (var f in new[] { exe, dll })
+                try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        }
 
         log.Write(LogKind.Progress, "    أداة فك الملفات 7-Zip " + SevenZip.Version + " من موقعها الرسمي (مرة وحدة)…");
         string tmp = Path.Combine(Path.GetTempPath(), "alyman-7z-" + Guid.NewGuid().ToString("N")[..8]);
@@ -95,9 +139,15 @@ public static class VendorSuiteStore
             if (!Pinned(await DownloadAsync(SevenZip.Reader, reader, SevenZip.ReaderSize, Https, ct).ConfigureAwait(false), SevenZip.ReaderSha256)
                 || !Pinned(await DownloadAsync(SevenZip.Setup, setup, SevenZip.SetupSize, Https, ct).ConfigureAwait(false), SevenZip.SetupSha256))
             { log.Write(LogKind.Warn, "    ملف 7-Zip ما بيطابق بصمته الرسمية: انرفض"); return null; }
-            Directory.CreateDirectory(dir);
-            await ProcessRunner.RunAsync(reader, ["x", setup, "-o" + dir, "-y", "7z.exe", "7z.dll"], TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
-            return File.Exists(exe) && File.Exists(Path.Combine(dir, "7z.dll")) ? exe : null;
+            // %TEMP% is writable by every program of this user: hold both files and check them again right before the run
+            using (var heldReader = HoldPinned(reader, SevenZip.ReaderSha256))
+            using (var heldSetup = HoldPinned(setup, SevenZip.SetupSha256))
+            {
+                if (heldReader is null || heldSetup is null) { log.Write(LogKind.Warn, "    ملف 7-Zip تغيّر بعد التنزيل: انرفض"); return null; }
+                Directory.CreateDirectory(dir);
+                await ProcessRunner.RunAsync(reader, ["x", setup, "-o" + dir, "-y", "7z.exe", "7z.dll"], TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+            }
+            return HoldStationCopy(exe, dll);
         }
         finally { try { Directory.Delete(tmp, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
@@ -132,9 +182,10 @@ public static class VendorSuiteStore
             }
             if (!SignedBy(installer, suite)) { log.Write(LogKind.Warn, "    برنامج التنصيب مش موقّع من " + suite.Signer + ": انرفض"); return WebOutcome.Failed; }
 
-            if (await SevenZipAsync(stationRoot, log, cts.Token).ConfigureAwait(false) is not { } sevenZip) return WebOutcome.Failed;
+            using var sevenZip = await SevenZipAsync(stationRoot, log, cts.Token).ConfigureAwait(false);
+            if (sevenZip is null) return WebOutcome.Failed;
             string outDir = Path.Combine(work, "x");
-            await ProcessRunner.RunAsync(sevenZip, ["x", installer, "-o" + outDir, "-y", suite.DriverDir + @"\*"], TimeSpan.FromMinutes(5), cts.Token).ConfigureAwait(false);
+            await ProcessRunner.RunAsync(sevenZip.Exe, ["x", installer, "-o" + outDir, "-y", suite.DriverDir + @"\*"], TimeSpan.FromMinutes(5), cts.Token).ConfigureAwait(false);
             string drivers = Path.Combine(outDir, suite.DriverDir);
             if (!Directory.Exists(drivers)) { log.Write(LogKind.Info, "    ما لقيت مجلد التعاريف جوّا برنامج الشركة"); return WebOutcome.NotFound; }
 
