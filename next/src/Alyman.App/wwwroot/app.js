@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); } if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -130,6 +130,7 @@
   const AUTO_CODES = new Set([1, 10, 18, 28, 31, 32, 37, 39, 48, 52]);   // driver problems; never 22 (disabled by hand) or 43 (hardware)
   const healTried = new Map();
   const healQueue = [];
+  const guardQueue = [];   // phones whose kept driver Windows swapped: put back before anything else
   let autoHeal = true;
   try { autoHeal = localStorage.getItem('autoHeal') !== 'off'; } catch (_) { /* default on */ }
   const autoBox = document.getElementById('auto-heal');
@@ -146,6 +147,12 @@
   let prepPending = false;
   function pumpHeal() {
     if (!autoHeal || jobBusy()) return;
+    if (guardQueue.length) {
+      const g = guardQueue.shift();
+      startJob('guard.restore', g.key, 'الحارس: إرجاع تعريف ' + g.label, () => { if (loaded.drivers) loadGuard(); })
+        .then((started) => { if (!started) guardQueue.unshift(g); });
+      return;
+    }
     if (!healQueue.length) {
       if (prepPending) { prepPending = false; startJob('modes.prepare', '', 'تجهيز تلقائي لتعاريف أوضاع الجوال', null); }
       return;
@@ -192,9 +199,21 @@
     seenUsb = ids;
   }
 
-  function renderUsb(list) {
+  // each phone's link (speed, hub, drops), sent by the app after every USB change
+  let links = {};
+  let lastUsb = [];
+  const LINK = { ok: 'ok', info: 'info', warn: 'warn', bad: 'bad', plain: 'plain' };
+  onEvent('link', (d) => {
+    links = {};
+    for (const l of (d && d.links) || []) links[l.instanceId] = l;
+    $('usb-fail').hidden = !(d && d.failed);
+    renderUsb(lastUsb, true);
+  });
+
+  function renderUsb(list, again) {
     list = Array.isArray(list) ? list : [];
-    watchModes(list);
+    lastUsb = list;
+    if (!again) watchModes(list);
     const phones = list.filter((d) => d.phone);
     const broken = phones.filter((d) => !d.driverOk).length;
     const flash = phones.filter((d) => d.phone.service).length;
@@ -210,17 +229,67 @@
     fill($('usb-list'), phones.map((d) => {
       const p = d.phone;
       const kind = !d.driverOk ? 'bad' : p.service ? 'info' : 'ok';
+      const l = links[d.instanceId];
       return h('div', { class: 'row' + (fresh.has(d.instanceId) ? ' new' : '') },
         h('span', { class: 'dot ' + kind }),
         h('div', { class: 'body' },
           h('div', { class: 'title' }, d.model ? [ltr(d.model), ' · '] : '', ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
-          (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null),
+          (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null,
+          l && l.advice ? h('div', { class: 'hint' }, l.advice) : null),
+        l && l.chip ? chip(LINK[l.level] || 'plain', l.chip) : null,
         p.family && p.family !== 'None' ? chip('plain', FAMILY[p.family] || p.family) : null,
         driverChip(d.errorCode));
     }));
   }
   onEvent('usb', renderUsb);
+
+  // ---------- driver guard ----------
+  const GUARD = { protected: ['ok', 'محمي'], replaced: ['bad', 'انبدّل'], other: ['warn', 'تعريف تاني'], absent: ['plain', 'مش موصول هلّق'] };
+  function guardRow(r) {
+    const [k, t] = GUARD[r.state] || GUARD.absent;
+    const swapped = r.state === 'replaced' || r.state === 'other';
+    return h('div', { class: 'row' }, h('span', { class: 'dot ' + k }),
+      h('div', { class: 'body' },
+        h('div', { class: 'title' }, ltr(r.label)),
+        h('div', { class: 'sub' }, 'المحفوظ: ', ltr([r.kept, r.keptProvider, r.keptVersion].filter(Boolean).join(' · '))),
+        swapped ? h('div', { class: 'hint' }, 'هلّق عليه: ', r.now ? ltr([r.now, r.nowProvider].filter(Boolean).join(' · ')) : 'ولا تعريف شغّال') : null),
+      chip(k, t),
+      r.instanceId && swapped ? h('button', { class: 'link', on: { click: () => startJob('guard.restore', r.key, 'إرجاع تعريف: ' + r.label, loadGuard) } }, 'رجّع المحفوظ') : null,
+      r.instanceId && r.state === 'other' ? h('button', { class: 'link', on: { click: () =>
+        call('guard.accept', { key: r.key }).then(() => { toast('صار التعريف الجديد هو المحفوظ'); loadGuard(); }).catch((e) => toast(e.message)) } }, 'اعتمد الجديد') : null,
+      h('button', { class: 'link', on: { click: () => call('guard.forget', { key: r.key }).then(loadGuard).catch((e) => toast(e.message)) } }, 'انسَ'));
+  }
+  async function loadGuard() {
+    fill($('guard-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    try {
+      const rows = await call('guard.list');
+      fill($('guard-list'), rows.length ? rows.map(guardRow)
+        : h('div', { class: 'empty' }, h('b', null, 'ما في تعاريف محفوظة لسّا'), 'وصّل أي جوال تعريفه شغّال، والحارس بيحفظه لحاله'));
+    } catch (e) { fill($('guard-list'), h('div', { class: 'empty' }, e.message)); }
+  }
+  $('guard-refresh').addEventListener('click', loadGuard);
+  // a swapped driver goes back by itself when auto-driver is on (once per 10 minutes per phone); otherwise it is told
+  const guardTold = new Map();
+  onEvent('guard', (rows) => {
+    let fresh = false;
+    for (const r of rows || []) {
+      const last = guardTold.get(r.instanceId + '|' + r.now);
+      if (last && Date.now() - last < 10 * 60 * 1000) continue;
+      guardTold.set(r.instanceId + '|' + r.now, Date.now());
+      fresh = true;
+      if (r.state === 'replaced' && autoHeal) {
+        // the guard knows the exact driver: it goes before the general repair of the same device
+        const i = healQueue.findIndex((q) => q.instanceId === r.instanceId);
+        if (i >= 0) healQueue.splice(i, 1);
+        if (!guardQueue.some((g) => g.key === r.key)) guardQueue.push(r);
+        toast('ويندوز بدّل تعريف ' + r.label + '، والحارس رح يرجّعه');
+      } else {
+        toast((r.state === 'other' ? 'انركّب تعريف تاني لـ ' : 'ويندوز بدّل تعريف ') + r.label + '. لترجّع المحفوظ: تعاريف الجوال ← الحارس');
+      }
+    }
+    if (fresh) { if (loaded.drivers) loadGuard(); pumpHeal(); }
+  });
 
   // ---------- phone card ----------
   let selected = '';
@@ -761,6 +830,14 @@
         phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
       { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
     ],
+    guard: [
+      { key: 'USB\\VID_05C6&PID_9008', label: 'Qualcomm EDL 9008', state: 'replaced', instanceId: 'USB\\VID_05C6&PID_9008\\6&2',
+        kept: 'Qualcomm HS-USB QDLoader 9008', keptProvider: 'Qualcomm Incorporated', keptVersion: '2.1.4.0', now: 'QUSB_BULK', nowProvider: 'Microsoft' },
+      { key: 'USB\\VID_04E8&PID_6860&MI_01', label: 'SM-A546E · Samsung MTP / ADB / Modem', state: 'protected', instanceId: 'USB\\VID_04E8&PID_6860&MI_01\\7&1',
+        kept: 'SAMSUNG Mobile USB Modem', keptProvider: 'SAMSUNG Electronics Co., Ltd.', keptVersion: '2.17.16.0', now: 'SAMSUNG Mobile USB Modem', nowProvider: 'SAMSUNG Electronics Co., Ltd.' },
+      { key: 'USB\\VID_0E8D&PID_2000', label: 'MediaTek Preloader', state: 'absent', instanceId: '',
+        kept: 'MediaTek PreLoader USB VCOM (Android)', keptProvider: 'MediaTek Inc.', keptVersion: '3.0.1504.0', now: '', nowProvider: '' },
+    ],
     upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
@@ -858,6 +935,8 @@
         case 'phone.shot': return ok({ path: 'D:\\ALYMAN\\Screenshots\\Screen_2026-12-02.png', folder: 'D:\\ALYMAN\\Screenshots',
           image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
         case 'usb.scan': return ok(Mock.usb);
+        case 'guard.list': return ok(Mock.guard);
+        case 'guard.forget': case 'guard.accept': return ok({});
         default: return { id, ok: false, error: 'أمر غير معروف' };
       }
     },
@@ -894,6 +973,13 @@
     setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_05C6&PID_9008\\8&9', name: 'QHSUSB_BULK', errorCode: 28, comPort: '', driverOk: false, model: '',
       phone: { brand: 'Qualcomm', mode: 'EDL 9008', label: 'Qualcomm EDL 9008', family: 'Qualcomm', service: true, hintAr: 'وضع التفليش الطارئ' } }]) }), 1200);
   }
+  if (preview) {
+    setTimeout(() => receive({ ev: 'link', data: { failed: location.hash === '#cable' ? 1 : 0, links: [
+      { instanceId: Mock.usb[0].instanceId, level: 'warn', chip: 'USB 1.1 · بطيئة', advice: 'الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان، أو المنفذ ضعيف: بدّل الكابل بكابل بيانات أصلي. جرّب منفذ خلفي مباشر بالكمبيوتر.' },
+      { instanceId: Mock.usb[1].instanceId, level: 'info', chip: 'USB 2.0 · عبر Hub', advice: 'إذا صار تقطيع أو ما تعرّف، وصّله بمنفذ خلفي مباشر بالكمبيوتر.' },
+      { instanceId: Mock.usb[2].instanceId, level: 'ok', chip: 'USB 2.0', advice: '' }] } }), 700);
+  }
+  if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }
   if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }
 }());

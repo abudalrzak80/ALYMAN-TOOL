@@ -56,6 +56,7 @@
           <span class="live"><i></i>مباشر</span>
         </div>
       </header>
+      <div class="banner bad" id="usb-fail" hidden>في جهاز USB موصول ويندوز ما قدر يقرأه أبداً (Device Descriptor Request Failed). هاد غالباً من <b>الكابل أو المنفذ</b>: بدّل الكابل بكابل بيانات أصلي، أو جرّب منفذ خلفي مباشر.</div>
       <div class="stats" id="stats"></div>
       <div id="usb-list" class="list"></div>
     </section>
@@ -75,6 +76,7 @@
       </header>
       <nav class="tabs" data-tabs="drivers" role="tablist">
         <button role="tab" data-tab="scan" class="on">الفحص</button>
+        <button role="tab" data-tab="guard">الحارس</button>
         <button role="tab" data-tab="modes">أوضاع الجوال</button>
         <button role="tab" data-tab="vault">الخزنة</button>
         <button role="tab" data-tab="kit">نقل المحل</button>
@@ -88,6 +90,13 @@
       </div>
       <div id="drv-sum" class="stats"></div>
       <div id="drv-list" class="list"><div class="empty"><b>ما انفحص شي لسّا</b>اكبس «ابدأ الفحص» لتشوف حالة كل تعاريف الجوال على هالكمبيوتر</div></div>
+      </div>
+      <div class="pane" data-pane="guard" hidden>
+      <div class="head section-head">
+        <div><h2>حارس التعاريف</h2><p class="muted">كل تعريف جوال بيشتغل منيح بينحفظ هون لحاله. إذا ويندوز بدّله بتعريفه العام، أو صار الجوال بلا تعريف شغّال، الحارس بيرجّع المحفوظ (لحاله إذا «تعريف تلقائي» مشغّل). وإذا ركّبت تعريف أداة تانية وشغّال، بيقلّك بس، وما بيرجّع شي من حاله</p></div>
+        <button id="guard-refresh" class="link">حدّث</button>
+      </div>
+      <div id="guard-list" class="list"></div>
       </div>
       <div class="pane" data-pane="modes" hidden>
       <div class="head section-head">

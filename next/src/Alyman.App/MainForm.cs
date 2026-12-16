@@ -223,7 +223,13 @@ internal sealed class MainForm : Form
         _web.CoreWebView2.PostWebMessageAsJson(json);
     }
 
-    /// <summary>Pushes the USB list to the page whenever it changes (a phone plugged, unplugged or switched mode).</summary>
+    /// <summary>Drops of each phone's link, seen across scans (see LinkWatch).</summary>
+    private readonly Alyman.Core.Devices.LinkWatch _links = new();
+
+    /// <summary>
+    /// Pushes the USB list to the page whenever it changes (a phone plugged, unplugged or switched mode). On a change
+    /// it also sends each phone's link verdict (speed, hub, drops) and the phones whose kept driver Windows swapped.
+    /// </summary>
     private async Task PollUsbAsync()
     {
         if (_usbBusy) return;
@@ -231,12 +237,37 @@ internal sealed class MainForm : Form
         try
         {
             var list = await Task.Run(UsbScanner.Scan, _closing.Token).ConfigureAwait(true);
+            var now = DateTime.UtcNow;
+            var phones = list.Where(d => d.Phone is not null).ToList();
+            _links.Observe(now, phones.Select(d => d.InstanceId));
             string json = System.Text.Json.JsonSerializer.Serialize(new { ev = "usb", data = list }, Bridge.Json);
-            if (json != _lastUsb) { _lastUsb = json; Post(json); }
+            if (json == _lastUsb) return;
+            _lastUsb = json;
+            Post(json);
+
+            var (links, swapped) = await Task.Run(() =>
+            {
+                UsbLinkReader.Keep(phones.Select(p => p.InstanceId));
+                // a phone maker's keyboard, mouse, monitor hub or camera is no phone: when any part of a device is a
+                // peripheral (or the device is a hub), none of its parts gets a cable verdict
+                var notPhones = UsbLinkReader.NotPhones(phones.Select(p => p.InstanceId));
+                var l = phones.Where(p => Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId) is { } k && !notPhones.Contains(k)).Select(p =>
+                {
+                    string? key = Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId);
+                    var v = Alyman.Core.Devices.UsbLinkAdvice.Judge(UsbLinkReader.Read(p.InstanceId),
+                        Alyman.Core.Devices.UsbLinkAdvice.ExpectsHighSpeed(p.Phone), key is null ? 0 : _links.Drops(key, now));
+                    return new { p.InstanceId, v.Level, v.Chip, v.Advice };
+                }).ToList();
+                return (l, GuardStore.Observe(AppContext.BaseDirectory, list));
+            }, _closing.Token).ConfigureAwait(true);
+            int failed = list.Count(d => Alyman.Core.Devices.UsbLinkAdvice.IsFailedLink(d.InstanceId));
+            Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "link", data = new { links, failed } }, Bridge.Json));
+            Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "guard", data = swapped.Select(Bridge.GuardJson).ToList() }, Bridge.Json));
         }
         catch (OperationCanceledException) { }
         catch (System.Management.ManagementException) { }
         catch (System.Runtime.InteropServices.COMException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("مراقبة USB: " + e.Message); }
         finally { _usbBusy = false; }
     }
 }

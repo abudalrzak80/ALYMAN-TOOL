@@ -125,6 +125,10 @@ internal sealed class Bridge : IDisposable
                 "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.Targets(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
                 "kit.status" => await Task.Run(KitStatus, ct).ConfigureAwait(false),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
+                "guard.list" => await Task.Run(() => GuardStore.Rows(_stationRoot).Select(GuardJson).ToList(), ct).ConfigureAwait(false),
+                "guard.forget" => GuardKey(args) is { } fk && GuardStore.Forget(_stationRoot, fk) ? new { } : throw new BridgeException("مش محفوظ بالحارس"),
+                "guard.accept" => GuardKey(args) is { } ak && await Task.Run(() => GuardStore.Accept(_stationRoot, ak), ct).ConfigureAwait(false)
+                    ? new { } : throw new BridgeException("الجوال مش موصول، أو تعريفه الحالي مش تعريف شركة"),
                 "phone.shot" => await ScreenshotAsync(args, ct).ConfigureAwait(false),
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
@@ -220,6 +224,20 @@ internal sealed class Bridge : IDisposable
 
     // ---------- long jobs: one at a time, lines streamed to the page ----------
 
+    /// <summary>A guard row as the page reads it.</summary>
+    internal static object GuardJson(GuardRow r) => new
+    {
+        key = r.Entry.Key, label = r.Entry.Label, state = r.State, instanceId = r.InstanceId,
+        kept = r.Entry.Description, keptProvider = r.Entry.Provider, keptVersion = r.Entry.Version, learnedAt = r.Entry.LearnedAt,
+        now = r.NowDescription, nowProvider = r.NowProvider,
+    };
+
+    private static string? GuardKey(JsonElement args)
+    {
+        string k = Str(args, "key");
+        return DriverGuard.Key(k + "\\x") == k ? k : null;
+    }
+
     private object StartJob(JsonElement args)
     {
         string task = Str(args, "task");
@@ -264,6 +282,9 @@ internal sealed class Bridge : IDisposable
                 : Mtp.IsValidInstanceId(arg)
                     ? (log, ct) => AutoHealer.HealAsync(_stationRoot, arg, log, ct)
                     : throw new BridgeException("جهاز غير صالح"),
+            "guard.restore" => DriverGuard.Key(arg + "\\x") == arg
+                ? (log, ct) => GuardStore.RestoreAsync(_stationRoot, arg, log, ct)
+                : throw new BridgeException("جهاز غير صالح"),
             "driver.bind" => BindArgs(arg) is var (kind, device)
                 ? (log, ct) => MtpRepair.BindAsync(device, kind, log, ct)
                 : throw new BridgeException("طلب ربط غير صالح"),
@@ -292,6 +313,13 @@ internal sealed class Bridge : IDisposable
             }
 #pragma warning restore CA1031
             foreach (var l in result.Links) _openable[l.Kind + "|" + l.Target] = 0;
+            // the driver guard follows what the job did before anyone is told it ended, so it never undoes it
+            if (task != "guard.restore")
+            {
+                try { GuardStore.Follow(_stationRoot, deliberate: task is "driver.bind" or "repair" or "drivers.clean"); }
+                catch (Exception e) when (e is System.Management.ManagementException or System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
+                { AppLog.Warn("حارس التعاريف بعد المهمة: " + e.Message); }
+            }
             lock (_jobGate) { if (ReferenceEquals(_job, cts)) _job = null; }
             cts.Dispose();
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
