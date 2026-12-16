@@ -203,6 +203,14 @@
   let links = {};
   let lastUsb = [];
   const LINK = { ok: 'ok', info: 'info', warn: 'warn', bad: 'bad', plain: 'plain' };
+  // who each phone is (model), read by the app without unlocking it
+  let idents = {};
+  const SOURCE = { usb: 'من اسم الجوال على USB', download: 'من وضع Download', fastboot: 'من البوتلودر' };
+  onEvent('ident', (rows) => {
+    idents = {};
+    for (const r of rows || []) idents[r.instanceId] = r;
+    renderUsb(lastUsb, true);
+  });
   onEvent('link', (d) => {
     links = {};
     for (const l of (d && d.links) || []) links[l.instanceId] = l;
@@ -230,11 +238,15 @@
       const p = d.phone;
       const kind = !d.driverOk ? 'bad' : p.service ? 'info' : 'ok';
       const l = links[d.instanceId];
+      const who = idents[d.instanceId];
+      const model = (who && who.model) || d.model;
       return h('div', { class: 'row' + (fresh.has(d.instanceId) ? ' new' : '') },
         h('span', { class: 'dot ' + kind }),
         h('div', { class: 'body' },
-          h('div', { class: 'title' }, d.model ? [ltr(d.model), ' · '] : '', ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
+          h('div', { class: 'title' }, model ? [ltr(model), ' · '] : '', ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
+          who && who.model && (who.extra || who.source !== 'usb') ? h('div', { class: 'sub' }, 'الموديل ', ltr(who.model), ' ', SOURCE[who.source] || '', who.extra ? ['  ·  ', who.extra] : '') : null,
+          who && !model && who.note ? h('div', { class: 'hint' }, who.note) : null,
           (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null,
           l && l.advice ? h('div', { class: 'hint' }, l.advice) : null),
         l && l.chip ? chip(LINK[l.level] || 'plain', l.chip) : null,
@@ -978,6 +990,22 @@
       { instanceId: Mock.usb[0].instanceId, level: 'warn', chip: 'USB 1.1 · بطيئة', advice: 'الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان، أو المنفذ ضعيف: بدّل الكابل بكابل بيانات أصلي. جرّب منفذ خلفي مباشر بالكمبيوتر.' },
       { instanceId: Mock.usb[1].instanceId, level: 'info', chip: 'USB 2.0 · عبر Hub', advice: 'إذا صار تقطيع أو ما تعرّف، وصّله بمنفذ خلفي مباشر بالكمبيوتر.' },
       { instanceId: Mock.usb[2].instanceId, level: 'ok', chip: 'USB 2.0', advice: '' }] } }), 700);
+  }
+  if (preview) {
+    setTimeout(() => receive({ ev: 'ident', data: [
+      { instanceId: Mock.usb[0].instanceId, model: 'SM-A546E', extra: '', source: 'usb', note: '' },
+      { instanceId: Mock.usb[1].instanceId, model: '', extra: '', source: '', note: 'هالوضع بيعطي رقم الشريحة بس، مش اسم الجوال. شوف الموديل على ملصق الجوال أو بعلبته' },
+      { instanceId: Mock.usb[2].instanceId, model: '', extra: '', source: '', note: 'وضع EDL بيعطي رقم الشريحة بس، مش اسم الجوال' }] }), 800);
+  }
+  if (location.hash === '#ident') {
+    setTimeout(() => receive({ ev: 'usb', data: [
+      { instanceId: 'USB\\VID_04E8&PID_6860\\R5CX30ABCDE', name: 'SAMSUNG Mobile USB Composite Device', errorCode: 0, comPort: '', driverOk: true, model: '',
+        phone: { brand: 'Samsung', mode: 'MTP / ADB / Modem', label: 'Samsung MTP / ADB / Modem', family: 'Samsung', service: false, hintAr: '' } },
+      { instanceId: 'USB\\VID_04E8&PID_685D\\R5CX30XYZ', name: 'SAMSUNG Mobile USB Modem (COM9)', errorCode: 0, comPort: 'COM9', driverOk: true, model: '',
+        phone: { brand: 'Samsung', mode: 'Download (Odin)', label: 'Samsung Download (Odin)', family: 'Samsung', service: true, hintAr: 'جاهز لـ Odin' } }] }), 1000);
+    setTimeout(() => receive({ ev: 'ident', data: [
+      { instanceId: 'USB\\VID_04E8&PID_6860\\R5CX30ABCDE', model: '', extra: '', source: '', note: 'سامسونج ما بتبعت اسم الموديل وهي مقفولة. لتعرفه بدون فتح القفل: طفّي الجوال، ووصّل الكابل وإنت ضاغط صوت فوق + صوت تحت (وضع Download)، والبرنامج بيقرأه لحاله' },
+      { instanceId: 'USB\\VID_04E8&PID_685D\\R5CX30XYZ', model: 'SM-S948B', extra: 'النظام S948BXXU1AZA1 · المنطقة EUX', source: 'download', note: '' }] }), 1300);
   }
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }

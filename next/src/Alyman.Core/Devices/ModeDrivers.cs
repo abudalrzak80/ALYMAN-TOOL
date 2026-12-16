@@ -66,7 +66,7 @@ public static class ModeDrivers
 /// </summary>
 public static partial class PhoneNames
 {
-    [GeneratedRegex(@"^(?:MTP USB Device|MTP Device|MTP|Android|Android Composite ADB Interface|Android ADB Interface|Android Bootloader Interface|ADB Interface|USB Composite Device|USB Serial Device.*|USB Mass Storage Device|Portable Device|Unknown Device.*|USB Input Device|USB Device|Gadget Serial|.*\bVCOM\b.*|.*PreLoader.*|.*Qualcomm HS-USB.*|.*SPRD.*|.*SAMSUNG Mobile USB.*)$",
+    [GeneratedRegex(@"^(?:MTP USB Device|MTP Device|MTP|Android|Android Composite ADB Interface|Android ADB Interface|Android Bootloader Interface|ADB Interface|USB Composite Device|USB Serial Device.*|USB Mass Storage Device|Portable Device|Unknown Device.*|USB Input Device|USB Device|Gadget Serial|SAMSUNG[ _]Android|.*\bVCOM\b.*|.*PreLoader.*|.*Qualcomm HS-USB.*|.*SPRD.*|.*SAMSUNG Mobile USB.*)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Generic();
 

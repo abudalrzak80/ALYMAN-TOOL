@@ -260,6 +260,13 @@ internal sealed class MainForm : Form
                 }).ToList();
                 return (l, GuardStore.Observe(AppContext.BaseDirectory, list));
             }, _closing.Token).ConfigureAwait(true);
+            // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot
+            var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, _closing.Token).ConfigureAwait(true);
+            Post(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                ev = "ident",
+                data = idents.Select(kv => new { instanceId = kv.Key, kv.Value.Model, kv.Value.Extra, kv.Value.Source, kv.Value.Note }).ToList(),
+            }, Bridge.Json));
             int failed = list.Count(d => Alyman.Core.Devices.UsbLinkAdvice.IsFailedLink(d.InstanceId));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "link", data = new { links, failed } }, Bridge.Json));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "guard", data = swapped.Select(Bridge.GuardJson).ToList() }, Bridge.Json));
