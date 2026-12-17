@@ -8,7 +8,8 @@ namespace Alyman.Core.Phone;
 /// Model is the maker's model code (SM-S938B, RMX3941…) or a code name; empty when the phone does not tell.
 /// </summary>
 /// <param name="Extra">Firmware and region when the phone gives them (Samsung Download mode).</param>
-/// <param name="Source">Where it came from: "usb" (the USB name), "download" (Samsung Download mode), "fastboot".</param>
+/// <param name="Source">Where it came from: "usb" (the USB name), "mtp" (the phone's MTP name), "windows" (what Windows
+/// keeps for the device), "modem" (a read-only modem query), "download" (Samsung Download mode), "fastboot".</param>
 /// <param name="Note">Why there is no model, and what to do, when Model is empty.</param>
 public sealed record PhoneIdentity(string Model, string Extra, string Source, string Note)
 {
@@ -60,6 +61,67 @@ public static partial class PhoneIdentify
         return new PhoneIdentity(model, extra, "download", string.Empty);
     }
 
+    [GeneratedRegex(@"\b([A-Z]{2,5})\(([^()]*)\)", RegexOptions.CultureInvariant)]
+    private static partial Regex DevconField();
+
+    /// <summary>
+    /// Parses Samsung's answer to the read-only modem query AT+DEVCONINFO:
+    /// "+DEVCONINFO: MN(SM-S928B);BASE(SLP);VER(S928BXXU1AXA1/…);…;PRD(EUX);…". Fields are KEY(value).
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ParseDevconinfo(IEnumerable<string>? lines)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in lines ?? [])
+        {
+            int at = line.IndexOf("DEVCONINFO", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) continue;
+            foreach (Match m in DevconField().Matches(line[at..]))
+                map.TryAdd(m.Groups[1].Value, m.Groups[2].Value.Trim());
+        }
+        return map;
+    }
+
+    /// <summary>The identity from AT+DEVCONINFO; null when it has no model. The IMEI and serial it also carries are not kept.</summary>
+    public static PhoneIdentity? FromDevconinfo(IEnumerable<string>? lines)
+    {
+        var v = ParseDevconinfo(lines);
+        string model = Clean(v.GetValueOrDefault("MN"));
+        if (model.Length == 0) return null;
+        string fw = Clean(v.GetValueOrDefault("VER"));
+        string region = Clean(v.GetValueOrDefault("PRD"));
+        string extra = string.Join(" · ", new[] { fw.Length > 0 ? "النظام " + fw : "", region.Length > 0 ? "المنطقة " + region : "" }.Where(x => x.Length > 0));
+        return new PhoneIdentity(model, extra, "modem", string.Empty);
+    }
+
+    /// <summary>
+    /// The identity from the standard modem query AT+CGMM (model): the first line that is not the echo, OK or ERROR.
+    /// Many phones of other makers answer it on their modem port too.
+    /// </summary>
+    public static PhoneIdentity? FromCgmm(IEnumerable<string>? lines)
+    {
+        foreach (var raw in lines ?? [])
+        {
+            string l = raw.Trim();
+            if (l.Length == 0 || l.StartsWith("AT", StringComparison.OrdinalIgnoreCase) || l is "OK" || l.Contains("ERROR", StringComparison.OrdinalIgnoreCase)) continue;
+            if (l.StartsWith("+CGMM:", StringComparison.OrdinalIgnoreCase)) l = l[6..].Trim();
+            string m = Clean(l.Trim('"'));
+            if (m.Length > 0) return new PhoneIdentity(m, string.Empty, "modem", string.Empty);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The identity Windows itself keeps for the device (filled from MTP when the phone was in file-transfer mode, as
+    /// shown in "Devices and Printers"): model number first (SM-S928B), else model name, else the phone's MTP name.
+    /// </summary>
+    public static PhoneIdentity? FromWindows(string? modelNumber, string? modelName, string? mtpName)
+    {
+        string number = Clean(modelNumber), name = Clean(modelName), mtp = Clean(mtpName);
+        if (number.Length > 0) return new PhoneIdentity(number, name.Length > 0 && name != number ? name : mtp != number ? mtp : string.Empty, "windows", string.Empty);
+        if (name.Length > 0) return new PhoneIdentity(name, mtp != name ? mtp : string.Empty, "windows", string.Empty);
+        return mtp.Length > 0 ? new PhoneIdentity(mtp, string.Empty, "mtp", string.Empty) : null;
+    }
+
     /// <summary>The identity from fastboot's "product" (a code name such as "garnet"); null when empty.</summary>
     public static PhoneIdentity? FromFastboot(string? product)
     {
@@ -86,7 +148,7 @@ public static partial class PhoneIdentify
             ("Samsung", var m) when m.StartsWith("Download", StringComparison.Ordinal) =>
                 "ما قدرت اقرأ الموديل من وضع Download: سكّر Odin أو أي برنامج فاتح المنفذ، وافصل الجوال ورجّع وصله",
             ("Samsung", _) =>
-                "سامسونج ما بتبعت اسم الموديل وهي مقفولة. لتعرفه بدون فتح القفل: طفّي الجوال، ووصّل الكابل وإنت ضاغط صوت فوق + صوت تحت (وضع Download)، والبرنامج بيقرأه لحاله",
+                "سامسونج ما بتبعت موديلها لحالها وهي مقفولة. اكبس «اقرأ الموديل»: البرنامج بيسأل منفذ المودم تبع الجوال سؤال قراءة بس",
             ("MediaTek", "BROM" or "Preloader" or "DA") =>
                 "هالوضع بيعطي رقم الشريحة بس، مش اسم الجوال. شوف الموديل على ملصق الجوال أو بعلبته",
             ("Qualcomm", "EDL 9008" or "Dump 900E") =>
@@ -98,7 +160,7 @@ public static partial class PhoneIdentify
             _ when mode.Service =>
                 "هالوضع ما بيعطي اسم الجوال",
             _ =>
-                "الجوال ما بعت اسمه وهو مقفول. افتح القفل، أو أدخله وضع التفليش تبع شركته، أو شوف الموديل على الملصق",
+                "الجوال ما بعت اسمه وهو مقفول. اكبس «اقرأ الموديل»، وإذا ما طلع، شوف الموديل على الملصق أو بعلبته",
         };
     }
 

@@ -125,6 +125,9 @@ internal sealed class Bridge : IDisposable
                 "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.Targets(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
                 "kit.status" => await Task.Run(KitStatus, ct).ConfigureAwait(false),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
+                "phone.identify" => Mtp.IsValidInstanceId(Str(args, "instanceId"))
+                    ? IdentJson(Str(args, "instanceId"), await PhoneIdentityReader.AskAsync(_stationRoot, Str(args, "instanceId"), ct).ConfigureAwait(false))
+                    : throw new BridgeException("جهاز غير صالح"),
                 "guard.list" => await Task.Run(() => GuardStore.Rows(_stationRoot).Select(GuardJson).ToList(), ct).ConfigureAwait(false),
                 "guard.forget" => GuardKey(args) is { } fk && GuardStore.Forget(_stationRoot, fk) ? new { } : throw new BridgeException("مش محفوظ بالحارس"),
                 "guard.accept" => GuardKey(args) is { } ak && await Task.Run(() => GuardStore.Accept(_stationRoot, ak), ct).ConfigureAwait(false)
@@ -223,6 +226,10 @@ internal sealed class Bridge : IDisposable
     }
 
     // ---------- long jobs: one at a time, lines streamed to the page ----------
+
+    /// <summary>A phone's identity as the page reads it.</summary>
+    internal static object IdentJson(string instanceId, Alyman.Core.Phone.PhoneIdentity i) =>
+        new { instanceId, model = i.Model, extra = i.Extra, source = i.Source, note = i.Note };
 
     /// <summary>A guard row as the page reads it.</summary>
     internal static object GuardJson(GuardRow r) => new

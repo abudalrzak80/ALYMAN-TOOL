@@ -35,10 +35,25 @@ public static partial class UsbScanner
                 var com = ComPort().Match(name);
                 var phone = PhoneModes.Identify(id);
                 string model = phone is null ? string.Empty : PhoneNames.Model(DeviceProps.BusReportedName(id), name);
-                list.Add(new UsbDevice(id, name, err, com.Success ? com.Groups[1].Value : string.Empty, phone, model));
+                // a modem (Samsung's "SAMSUNG Mobile USB Modem", also in Download mode) has no "(COMx)" in its name:
+                // its port is only in the registry
+                string port = com.Success ? com.Groups[1].Value : phone is null ? string.Empty : PortName(id);
+                list.Add(new UsbDevice(id, name, err, port, phone, model));
             }
         }
         return list;
+    }
+
+    /// <summary>The COM port Windows gave a device (Enum\…\Device Parameters\PortName); empty when it has none.</summary>
+    private static string PortName(string instanceId)
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instanceId + @"\Device Parameters");
+            return k?.GetValue("PortName") is string p && p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && p.Length <= 7 && int.TryParse(p.AsSpan(3), out _)
+                ? p.ToUpperInvariant() : string.Empty;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException) { return string.Empty; }
     }
 
     /// <summary>Only phones and phone flash modes; the hub, mouse and keyboard are left out.</summary>

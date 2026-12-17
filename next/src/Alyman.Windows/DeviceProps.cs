@@ -40,6 +40,48 @@ public static class DeviceProps
             ClassGuid(dev));
     }
 
+    private static readonly Guid ContainerProps = new("656a3bb3-ecc0-43fd-8477-4ae0404a96cd");
+
+    /// <summary>
+    /// What Windows keeps for the device's container, as "Devices and Printers" shows it: model number (SM-S928B),
+    /// model name, maker. Windows fills these from MTP when the phone was in file-transfer mode. Empty strings when unknown.
+    /// </summary>
+    public static (string Number, string Name, string Maker) ContainerModel(string instanceId)
+    {
+        if (!Locate(instanceId, out uint dev)) return (string.Empty, string.Empty, string.Empty);
+        string devModel = String(dev, Key(new Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"), 39)) ?? string.Empty;   // DEVPKEY_Device_Model
+        var raw = Raw(dev, Key(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2), Native.DevPropTypeGuid);   // DEVPKEY_Device_ContainerId
+        if (raw is not { Length: 16 }) return (string.Empty, devModel, string.Empty);
+        var container = new Guid(raw);
+        if (container == new Guid("00000000-0000-0000-ffff-ffffffffffff")) return (string.Empty, devModel, string.Empty);   // the PC's own
+        var keys = new[]
+        {
+            new Native.PropCompKey { Key = Key(ContainerProps, 8195) },   // DEVPKEY_DeviceContainer_ModelNumber
+            new Native.PropCompKey { Key = Key(ContainerProps, 8194) },   // DEVPKEY_DeviceContainer_ModelName
+            new Native.PropCompKey { Key = Key(ContainerProps, 8192) },   // DEVPKEY_DeviceContainer_Manufacturer
+        };
+        var got = new string[3];
+        IntPtr props = IntPtr.Zero;
+        uint count = 0;
+        try
+        {
+            if (Native.DevGetObjectProperties(Native.DevObjectTypeDeviceContainer, container.ToString("B"), 0, (uint)keys.Length, keys, out count, out props) != 0 || props == IntPtr.Zero)
+                return (string.Empty, devModel, string.Empty);
+            int size = Marshal.SizeOf<Native.DevProperty>();
+            for (int i = 0; i < count; i++)
+            {
+                var p = Marshal.PtrToStructure<Native.DevProperty>(props + i * size);
+                if (p.Type != Native.DevPropTypeString || p.Buffer == IntPtr.Zero || p.BufferSize is 0 or > 1024) continue;
+                string v = (Marshal.PtrToStringUni(p.Buffer, (int)p.BufferSize / 2) ?? string.Empty).TrimEnd('\0').Trim();
+                for (int k = 0; k < keys.Length; k++)
+                    if (p.CompKey.Key.fmtid == keys[k].Key.fmtid && p.CompKey.Key.pid == keys[k].Key.pid) got[k] = v;
+            }
+        }
+        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { }   // older Windows: only the devnode's own model
+        finally { if (props != IntPtr.Zero) Native.DevFreeObjectProperties(count, props); }
+        return (got[0] ?? string.Empty, (got[1] ?? string.Empty).Length > 0 ? got[1]! : devModel, got[2] ?? string.Empty);
+    }
+
     /// <summary>DEVPKEY_Device_ClassGuid as "{…}" in lower case; empty when unknown.</summary>
     public static string ClassGuid(string instanceId) => Locate(instanceId, out uint dev) ? ClassGuid(dev) : string.Empty;
 
@@ -108,6 +150,33 @@ public static class DeviceProps
         public const uint DevPropTypeUInt32 = 0x07;
         public const uint DevPropTypeStringList = 0x2012;
         public const uint DevPropTypeGuid = 0x0D;
+        public const int DevObjectTypeDeviceContainer = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct PropCompKey
+        {
+            public PropKey Key;
+            public int Store;          // DEVPROP_STORE_SYSTEM
+            public IntPtr LocaleName;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct DevProperty
+        {
+            public PropCompKey CompKey;
+            public uint Type;
+            public uint BufferSize;
+            public IntPtr Buffer;
+        }
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int DevGetObjectProperties(int objectType, string objectId, uint queryFlags, uint requestedCount,
+            [In] PropCompKey[] requested, out uint count, out IntPtr properties);
+
+        [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern void DevFreeObjectProperties(uint count, IntPtr properties);
 
         [DllImport("cfgmgr32.dll", ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

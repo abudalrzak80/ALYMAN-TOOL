@@ -205,7 +205,19 @@
   const LINK = { ok: 'ok', info: 'info', warn: 'warn', bad: 'bad', plain: 'plain' };
   // who each phone is (model), read by the app without unlocking it
   let idents = {};
-  const SOURCE = { usb: 'من اسم الجوال على USB', download: 'من وضع Download', fastboot: 'من البوتلودر' };
+  const SOURCE = { usb: 'من اسم الجوال على USB', mtp: 'من اسم الجوال (MTP)', windows: 'من معلومات ويندوز عن الجهاز',
+    modem: 'من الجوال نفسه (سؤال قراءة على منفذ المودم)', download: 'من وضع Download', fastboot: 'من البوتلودر' };
+  const asking = new Set();
+  async function askModel(instanceId) {
+    if (asking.has(instanceId)) return;
+    asking.add(instanceId); renderUsb(lastUsb, true);
+    try {
+      const r = await call('phone.identify', { instanceId });
+      idents[instanceId] = r;
+      toast(r.model ? 'الموديل: ' + r.model : r.note);
+    } catch (e) { toast(e.message); }
+    asking.delete(instanceId); renderUsb(lastUsb, true);
+  }
   onEvent('ident', (rows) => {
     idents = {};
     for (const r of rows || []) idents[r.instanceId] = r;
@@ -247,6 +259,8 @@
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
           who && who.model && (who.extra || who.source !== 'usb') ? h('div', { class: 'sub' }, 'الموديل ', ltr(who.model), ' ', SOURCE[who.source] || '', who.extra ? ['  ·  ', who.extra] : '') : null,
           who && !model && who.note ? h('div', { class: 'hint' }, who.note) : null,
+          who && !model && who.note ? h('div', { class: 'actions' }, h('button', { class: 'link', disabled: asking.has(d.instanceId) ? '' : null,
+            on: { click: () => askModel(d.instanceId) } }, asking.has(d.instanceId) ? [h('span', { class: 'spin' }), ' عم اسأل الجوال…'] : 'اقرأ الموديل')) : null,
           (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null,
           l && l.advice ? h('div', { class: 'hint' }, l.advice) : null),
         l && l.chip ? chip(LINK[l.level] || 'plain', l.chip) : null,
@@ -948,6 +962,8 @@
           image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
         case 'usb.scan': return ok(Mock.usb);
         case 'guard.list': return ok(Mock.guard);
+        case 'phone.identify': return new Promise((res) => setTimeout(() => res(ok({ instanceId: args.instanceId, model: 'SM-S948B',
+          extra: 'النظام S948BXXU1AZA1 · المنطقة TUR', source: 'modem', note: '' })), 900));
         case 'guard.forget': case 'guard.accept': return ok({});
         default: return { id, ok: false, error: 'أمر غير معروف' };
       }
@@ -1004,7 +1020,7 @@
       { instanceId: 'USB\\VID_04E8&PID_685D\\R5CX30XYZ', name: 'SAMSUNG Mobile USB Modem (COM9)', errorCode: 0, comPort: 'COM9', driverOk: true, model: '',
         phone: { brand: 'Samsung', mode: 'Download (Odin)', label: 'Samsung Download (Odin)', family: 'Samsung', service: true, hintAr: 'جاهز لـ Odin' } }] }), 1000);
     setTimeout(() => receive({ ev: 'ident', data: [
-      { instanceId: 'USB\\VID_04E8&PID_6860\\R5CX30ABCDE', model: '', extra: '', source: '', note: 'سامسونج ما بتبعت اسم الموديل وهي مقفولة. لتعرفه بدون فتح القفل: طفّي الجوال، ووصّل الكابل وإنت ضاغط صوت فوق + صوت تحت (وضع Download)، والبرنامج بيقرأه لحاله' },
+      { instanceId: 'USB\\VID_04E8&PID_6860\\R5CX30ABCDE', model: '', extra: '', source: '', note: 'سامسونج ما بتبعت موديلها لحالها وهي مقفولة. اكبس «اقرأ الموديل»: البرنامج بيسأل منفذ المودم تبع الجوال سؤال قراءة بس' },
       { instanceId: 'USB\\VID_04E8&PID_685D\\R5CX30XYZ', model: 'SM-S948B', extra: 'النظام S948BXXU1AZA1 · المنطقة EUX', source: 'download', note: '' }] }), 1300);
   }
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
