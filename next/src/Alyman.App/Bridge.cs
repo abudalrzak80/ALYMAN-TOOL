@@ -164,7 +164,7 @@ internal sealed class Bridge : IDisposable
         var adb = await AdbAsync(ct).ConfigureAwait(false);
         var devices = await adb.DevicesAsync(ct).ConfigureAwait(false);
         var fastboot = await adb.FastbootDevicesAsync(ct).ConfigureAwait(false);
-        return new { adbFound = adb.AdbPath is not null, adb = devices, fastboot };
+        return new { adbFound = adb.AdbPath is not null, adb = devices, fastboot, toolsReady = PlatformToolsStore.Ready(_stationRoot) };
     }
 
     // ---------- phone actions ----------
@@ -269,6 +269,12 @@ internal sealed class Bridge : IDisposable
             "modes.prepare" => arg.Length == 0 || Alyman.Core.Devices.ModeDrivers.Find(arg) is not null
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
+            "tools.install" => async (log, ct) =>
+            {
+                log.Write(LogKind.Head, "أدوات ADB و Fastboot من Google");
+                bool ok = await PlatformToolsStore.EnsureAsync(_stationRoot, log, force: true, ct).ConfigureAwait(false);
+                return JobResult.Done(ok);
+            },
             "vault.import" => (log, ct) => VaultStore.ImportAsync(_stationRoot, log, ct),
             "vault.verify" => (log, ct) => VaultStore.VerifyAsync(_stationRoot, log, ct),
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))

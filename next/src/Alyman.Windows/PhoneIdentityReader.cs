@@ -189,7 +189,8 @@ public static class PhoneIdentityReader
     /// <summary>fastboot getvar product: the phone's code name, read from the bootloader. Empty when fastboot is missing.</summary>
     private static async Task<string> FastbootProductAsync(string stationRoot, string serial, CancellationToken ct)
     {
-        _tools ??= await AdbClient.LocateAsync(stationRoot, ct).ConfigureAwait(false);
+        // looked for again while fastboot is missing: the program may have fetched it in the meantime
+        if (_tools?.FastbootPath is null) _tools = await AdbClient.LocateAsync(stationRoot, ct).ConfigureAwait(false);
         if (_tools.FastbootPath is null) return string.Empty;
         var r = await ProcessRunner.RunAsync(_tools.FastbootPath, ["-s", serial, "getvar", "product"], TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         return AdbParse.FastbootVars(r.Lines).GetValueOrDefault("product") ?? string.Empty;

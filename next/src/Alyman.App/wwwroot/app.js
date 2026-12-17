@@ -269,6 +269,8 @@
     }));
   }
   onEvent('usb', renderUsb);
+  // adb and fastboot just arrived from Google: the phone page can use them at once
+  onEvent('tools', () => { if (loaded.phone) loadPhones(); });
 
   // ---------- driver guard ----------
   const GUARD = { protected: ['ok', 'محمي'], replaced: ['bad', 'انبدّل'], other: ['warn', 'تعريف تاني'], absent: ['plain', 'مش موصول هلّق'] };
@@ -325,8 +327,11 @@
     try {
       const r = await call('phone.list');
       if (!r.adbFound) {
-        fill($('phone-devices'), h('div', { class: 'empty' }, h('b', null, 'لم يُعثر على أداة ADB'),
-          'ضع مجلد ', ltr('platform-tools'), ' داخل مجلد ', ltr('Tools'), ' بجانب البرنامج'));
+        // the program fetches adb and fastboot from Google by itself; the button only does it now instead of in the background
+        fill($('phone-devices'), h('div', { class: 'empty' }, h('b', null, 'أدوات ADB و Fastboot لسّا مش موجودة'),
+          'البرنامج بينزّلها لحاله من موقع Google الرسمي أول ما يكون في إنترنت، وبيفحص بصمتها وتوقيعها. ما في شي تنصّبه إنت.',
+          h('div', { class: 'actions cln-actions' }, h('button', { class: 'primary', on: { click: () =>
+            startJob('tools.install', '', 'تنزيل أدوات ADB و Fastboot من Google', loadPhones) } }, 'نزّلها الآن'))));
         return;
       }
       const rows = [];

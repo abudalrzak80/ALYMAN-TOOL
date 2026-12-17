@@ -31,6 +31,9 @@ public static class CatalogSignature
         catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>Windows trusts this file's Authenticode signature (for an installer the program downloaded).</summary>
+    public static bool TrustedFile(string path) => OperatingSystem.IsWindows() && File.Exists(path) && Trusted(path);
+
     /// <summary>Windows trusts the file's signature (a .cat, or an .exe with its Authenticode signature), offline.</summary>
     internal static bool Trusted(string path)
     {

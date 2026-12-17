@@ -112,3 +112,14 @@ public static class AppLog
 
     public static void Error(string message, Exception? e = null) => _log?.Error(message, e);
 }
+
+/// <summary>A job log that writes to the app's log file: for work the program does by itself, in the background.</summary>
+public sealed class AppLogJob(string prefix) : Alyman.Core.IJobLog
+{
+    public void Write(Alyman.Core.LogKind kind, string text)
+    {
+        string line = prefix + text.Trim();
+        if (kind is Alyman.Core.LogKind.Bad or Alyman.Core.LogKind.Warn) AppLog.Warn(line);
+        else if (kind is not Alyman.Core.LogKind.Progress) AppLog.Info(line);
+    }
+}

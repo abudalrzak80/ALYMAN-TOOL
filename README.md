@@ -13,7 +13,7 @@
 
 | المجلد | شو فيه |
 |---|---|
-| `Tools\platform-tools\` | حط هون `adb.exe` و `fastboot.exe` (اختياري: البرنامج بيدوّر على أحدث نسخة بالجهاز) |
+| `Tools\platform-tools\` | `adb.exe` و `fastboot.exe`: **البرنامج بينزّلهم لحاله** من موقع Google الرسمي (بفحص البصمة والتوقيع)، وبيحدّثهم كل أسبوع |
 | `Drivers\MediaTek\` و `Drivers\Qualcomm\` و `Drivers\Unisoc-SPD\` | ملفات تعريف `.inf` لتثبيتها من صفحة «صحّة التعاريف» |
 | `Drivers\Vault\_Inbox\` | حط هون مجلد تعريف أو ملف `zip` واكبس «استورد» ← بينتقل لـ **خزنة اليمان** مختوم ببصمة كل ملف |
 | `DriverBackup\` | النسخ الاحتياطية للتعاريف |

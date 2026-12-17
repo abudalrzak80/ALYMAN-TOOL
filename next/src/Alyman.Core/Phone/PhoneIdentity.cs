@@ -156,7 +156,7 @@ public static partial class PhoneIdentify
             ("Apple", _) =>
                 "آيفون ما بيبعت موديله قبل ما تكبس «Trust» على الجوال",
             ("Android", "Fastboot") =>
-                "ما قدرت اقرأ الاسم من البوتلودر: تأكّد إنو fastboot موجود بمجلد Tools\\platform-tools",
+                "ما قدرت اقرأ الاسم من البوتلودر. إذا أدوات ADB لسّا عم تنزل من Google، استنّى شوي وافصل الجوال ورجّع وصله",
             _ when mode.Service =>
                 "هالوضع ما بيعطي اسم الجوال",
             _ =>

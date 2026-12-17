@@ -122,8 +122,8 @@ internal sealed class MainForm : Form
         catch (WebView2RuntimeNotFoundException)
         {
             AppLog.Error("WebView2 غير مثبّت");
-            MessageBox.Show(this, "مكوّن Microsoft Edge WebView2 غير مثبّت على هذا الكمبيوتر.\nثبّته من موقع مايكروسوفت ثم افتح البرنامج من جديد.",
-                "ALYMAN", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            // nothing to install by hand: the program fetches Microsoft's own installer, checks its signature and runs it
+            if (await WebView2Setup.OfferAsync(this).ConfigureAwait(true) && AppUpdate.ExePath is not null) { Restart(); return; }
             Close();
             return;
         }
@@ -146,6 +146,17 @@ internal sealed class MainForm : Form
         core.Navigate(Origin + "/index.html");
         _usbTimer.Start();
         _ = Task.Run(() => _updates.RunAsync(_closing.Token));
+        // adb and fastboot: fetched from Google by the program itself when missing, and kept up to date once a week
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), _closing.Token).ConfigureAwait(false);
+                if (await PlatformToolsStore.EnsureAsync(AppContext.BaseDirectory, new AppLogJob("أدوات ADB: "), force: false, _closing.Token).ConfigureAwait(false))
+                    PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "tools", data = new { ready = true } }, Bridge.Json));
+            }
+            catch (OperationCanceledException) { }
+        });
         // the desktop icon: the shell objects want an STA thread, and this must never hold up the window
         if (AppUpdate.ExePath is { } exe)
         {
