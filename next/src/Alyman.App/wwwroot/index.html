@@ -148,6 +148,7 @@
         <button role="tab" data-tab="pcd">تعاريف الكمبيوتر</button>
         <button role="tab" data-tab="ready">جاهزية التفليش</button>
         <button role="tab" data-tab="tools">أدوات الإصلاح</button>
+        <button role="tab" data-tab="security">الحماية<span class="tab-n" id="tab-n-security" hidden></span></button>
       </nav>
       <div class="pane" data-pane="hw">
       <div id="pc-info"></div>
@@ -183,6 +184,19 @@
       <div class="pane" data-pane="tools" hidden>
       <h2 class="section">أدوات الإصلاح</h2>
       <div id="pc-tools" class="tools"></div>
+      </div>
+      <div class="pane" data-pane="security" hidden>
+      <div class="head section-head">
+        <div><h2>مراجعة Defender</h2><p class="muted">بيقرأ إنذارات Defender ويشرح كل وحدة: أداة محل (أغلب أدوات التفليش اسمها عند Defender «HackTool»)، ولا فيروس حقيقي. وبيفحص استثناءات Defender وبرامج التحكّم عن بعد. قراءة بس: ما بيغيّر ولا بيرجّع شي</p></div>
+        <button id="sec-run" class="primary">افحص</button>
+      </div>
+      <div id="sec-status"></div>
+      <h2 class="section">الإنذارات</h2>
+      <div id="sec-list" class="list"><div class="empty">اكبس «افحص»</div></div>
+      <h2 class="section">برامج التحكّم عن بعد</h2>
+      <div id="sec-remote" class="list"></div>
+      <h2 class="section">استثناءات Defender</h2>
+      <div id="sec-excl" class="list"></div>
       </div>
     </section>
 

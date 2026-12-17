@@ -131,6 +131,7 @@ internal sealed class Bridge : IDisposable
                 "phone.details" => Mtp.IsValidInstanceId(Str(args, "instanceId"))
                     ? await DetailsJsonAsync(Str(args, "instanceId"), ct).ConfigureAwait(false)
                     : throw new BridgeException("جهاز غير صالح"),
+                "security.review" => await Task.Run(SecurityJson, ct).ConfigureAwait(false),
                 "guard.list" => await Task.Run(() => GuardStore.Rows(_stationRoot).Select(GuardJson).ToList(), ct).ConfigureAwait(false),
                 "guard.forget" => GuardKey(args) is { } fk && GuardStore.Forget(_stationRoot, fk) ? new { } : throw new BridgeException("مش محفوظ بالحارس"),
                 "guard.accept" => GuardKey(args) is { } ak && await Task.Run(() => GuardStore.Accept(_stationRoot, ak), ct).ConfigureAwait(false)
@@ -234,6 +235,18 @@ internal sealed class Bridge : IDisposable
     {
         var (rows, notes) = await PhoneIdentityReader.DetailsAsync(instanceId, ct).ConfigureAwait(false);
         return new { instanceId, rows = rows.Select(r => new { r.Group, r.Label, r.Value }).ToList(), notes };
+    }
+
+    /// <summary>Defender's alerts explained, its state, its exclusions and the remote-control programs. Read-only.</summary>
+    private static object SecurityJson()
+    {
+        var status = DefenderReader.Status();
+        var detections = DefenderReader.Detections().Select(d =>
+        {
+            var v = SecurityReview.Judge(d);
+            return new { d.Name, severity = SecurityReview.SeverityWords(d.Severity), d.Status, d.At, d.Files, kind = v.Kind.ToString(), v.Title, v.Advice };
+        }).ToList();
+        return new { status, days = DefenderReader.Days, detections, exclusions = DefenderReader.Exclusions(), remote = DefenderReader.RemotePrograms() };
     }
 
     /// <summary>A phone's identity as the page reads it.</summary>

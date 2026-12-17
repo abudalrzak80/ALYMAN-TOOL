@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); loadSecurity(); } if (page === 'about') loadAbout(); }
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -696,6 +696,62 @@
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
   $('job-close').addEventListener('click', () => { $('job').hidden = true; });
 
+  // ---------- Defender review (read-only) ----------
+  const THREAT = { Danger: ['bad', 'فيروس حقيقي'], Remote: ['bad', 'تحكّم عن بعد'], Suspect: ['warn', 'مشكوك فيه'],
+    ShopTool: ['info', 'أداة محل'], Unwanted: ['plain', 'غير مرغوب'] };
+  const detectedAt = (x) => (x ? new Date(x).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  async function loadSecurity() {
+    const btn = $('sec-run'); btn.disabled = true;
+    fill($('sec-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ من Defender…'));
+    try {
+      const r = await call('security.review');
+      const st = r.status;
+      const yesNo = (v) => (v ? 'شغّالة' : 'مطفية');
+      fill($('sec-status'), st.available ? h('div', { class: 'card flat' }, h('div', { class: 'grid' },
+        h('div', { class: 'kv' }, h('span', null, 'Defender'), h('b', { class: st.antivirusOn ? null : 'bad-text' }, yesNo(st.antivirusOn))),
+        h('div', { class: 'kv' }, h('span', null, 'الحماية الفورية'), h('b', { class: st.realTimeOn ? null : 'bad-text' }, yesNo(st.realTimeOn))),
+        h('div', { class: 'kv' }, h('span', null, 'الحماية من التلاعب'), h('b', null, yesNo(st.tamperProtected))),
+        h('div', { class: 'kv' }, h('span', null, 'آخر تحديث لقاعدة الفيروسات'), h('b', null, ltr(detectedAt(st.signaturesUpdated)))))) :
+        h('div', { class: 'empty' }, h('b', null, 'ما قدرت اقرأ Defender'), 'ممكن يكون في برنامج حماية تاني مكانه، أو Defender مطفي'));
+
+      const rank = { Danger: 0, Remote: 1, Suspect: 2, ShopTool: 3, Unwanted: 4 };
+      const list = r.detections.slice().sort((a, b) => (rank[a.kind] - rank[b.kind]) || ((b.at || '') > (a.at || '') ? 1 : -1));
+      fill($('sec-list'), list.length ? list.map((d) => {
+        const [k, t] = THREAT[d.kind] || THREAT.Suspect;
+        return h('div', { class: 'row' }, h('span', { class: 'dot ' + (k === 'plain' ? 'info' : k) }),
+          h('div', { class: 'body' },
+            h('div', { class: 'title' }, d.title),
+            h('div', { class: 'sub' }, ltr(d.name), '  ·  ', d.status, d.at ? ['  ·  ', ltr(detectedAt(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
+            d.files.length ? h('div', { class: 'sub mono' }, d.files.map((f) => h('div', null, f))) : null,
+            h('div', { class: 'hint' }, d.advice)),
+          chip(k, t));
+      }) : h('div', { class: 'empty' }, h('b', null, 'ما في إنذارات بآخر ' + r.days + ' يوم'), 'Defender ما لقى شي'));
+
+      fill($('sec-remote'), r.remote.length ? r.remote.map((x) => h('div', { class: 'row' }, h('span', { class: 'dot ' + (x.running ? 'warn' : 'info') }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(x.product)), h('div', { class: 'sub' }, ltr(x.service)),
+          h('div', { class: 'hint' }, 'برنامج بيخلّي حدا يتحكّم بالكمبيوتر من بعيد. إذا إنت ركّبته وبتعرفه، عادي. إذا لأ: افصل الإنترنت، شيله من «الإعدادات ← التطبيقات»، وغيّر كلمات السر من جهاز تاني.')),
+        x.running ? chip('warn', 'شغّال هلّق') : chip('plain', 'مش شغّال'),
+        x.startsWithWindows ? chip('warn', 'بيقلع مع ويندوز') : null))
+        : h('div', { class: 'empty' }, h('b', null, 'ما في برامج تحكّم عن بعد معروفة'), 'ما لقيت AnyDesk ولا TeamViewer ولا Chrome Remote Desktop ولا غيرهم كخدمة على هالكمبيوتر'));
+
+      fill($('sec-excl'), r.exclusions.length ? r.exclusions.map((x) => h('div', { class: 'row' }, h('span', { class: 'dot ' + (x.risky ? 'bad' : 'ok') }),
+        h('div', { class: 'body' }, h('div', { class: 'title mono' }, x.value),
+          h('div', { class: 'sub' }, { path: 'مجلد أو ملف', process: 'برنامج', extension: 'نوع ملفات' }[x.kind] || x.kind),
+          h('div', { class: 'hint' }, x.why)),
+        x.risky ? chip('bad', 'واسع وخطر') : chip('ok', 'محدود')))
+        : h('div', { class: 'empty' }, h('b', null, 'ما في استثناءات'), 'Defender بيفحص كل شي'));
+
+      const bad = r.detections.filter((d) => d.kind === 'Danger' || d.kind === 'Remote').length
+        + r.exclusions.filter((x) => x.risky).length + (st.available && !st.realTimeOn ? 1 : 0);
+      $('tab-n-security').textContent = bad;
+      $('tab-n-security').hidden = bad === 0;
+    } catch (e) {
+      fill($('sec-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    }
+    btn.disabled = false;
+  }
+  $('sec-run').addEventListener('click', loadSecurity);
+
   // ---------- PC ----------
   const MEDIA = { HDD: 'قرص ميكانيكي HDD', SSD: 'قرص SSD', SCM: 'SCM', '': '' };
   const READY = { Ok: ['ok', 'سليم'], Info: ['info', 'معلومة'], Warn: ['warn', 'انتبه'] };
@@ -996,6 +1052,16 @@
           image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
         case 'usb.scan': return ok(Mock.usb);
         case 'guard.list': return ok(Mock.guard);
+        case 'security.review': return ok({ days: 90,
+          status: { available: true, antivirusOn: true, realTimeOn: true, tamperProtected: true, signaturesUpdated: '2026-12-16T09:12:00' },
+          detections: [
+            { name: 'HackTool:Win32/Crack', severity: 'عالي', status: 'بالحجر الصحي', at: '2026-12-15T18:40:00', files: ['C:\\ALYMAN\\Tools\\UnlockTool\\Loader.exe'],
+              kind: 'ShopTool', title: 'أداة اختراق أو كراك (HackTool)', advice: 'هيك بيسمّي Defender أغلب أدوات التفليش وفك القفل والكراكات. إذا إنت حاططها ومن مصدر موثوق، عادي. إذا كانت كراك، انتبه: الكراكات أكتر شي بيجي معه فيروسات.' },
+            { name: 'Trojan:Win32/Wacatac.B!ml', severity: 'خطير', status: 'انحذف', at: '2026-12-15T18:41:00', files: ['C:\\Users\\shop\\Downloads\\flash_tool_v9.exe'],
+              kind: 'Suspect', title: 'مشكوك فيه: كشف آلي (Trojan !ml)', advice: 'Defender ما لقى بصمة فيروس معروف، بس الملف تصرّفه مريب (هاد كتير بيصير مع أدوات التفليش المضغوطة). إذا الملف أداة محل نزّلتها من موقعها الرسمي، غالباً إنذار كاذب. إذا ما بتعرف مصدره، احذفه.' }],
+          remote: [{ product: 'Chrome Remote Desktop', service: 'Chrome Remote Desktop Service', running: true, startsWithWindows: true }],
+          exclusions: [{ value: 'C:\\', kind: 'path', risky: true, why: 'استثناء واسع كتير: بيخفي عن Defender أشياء أكتر بكتير من أداة وحدة، والبرامج الضارة بتضيف هيك استثناءات لتتخبّى. إذا مو إنت ضفته، شيله من «أمان ويندوز».' },
+            { value: 'C:\\ALYMAN\\Tools', kind: 'path', risky: false, why: 'استثناء محدود. إذا إنت ضفته لأداة محل، عادي.' }] });
         case 'phone.details': return new Promise((res) => setTimeout(() => res(ok({ instanceId: args.instanceId, rows: [
           { group: 'phone', label: 'الشركة', value: 'samsung' }, { group: 'phone', label: 'الموديل', value: 'SM-S948B' },
           { group: 'phone', label: 'اسم الجوال', value: 'Galaxy S26 Ultra' }, { group: 'phone', label: 'الرقم التسلسلي', value: 'R5CX30ABCDE' },
