@@ -128,6 +128,9 @@ internal sealed class Bridge : IDisposable
                 "phone.identify" => Mtp.IsValidInstanceId(Str(args, "instanceId"))
                     ? IdentJson(Str(args, "instanceId"), await PhoneIdentityReader.AskAsync(_stationRoot, Str(args, "instanceId"), ct).ConfigureAwait(false))
                     : throw new BridgeException("جهاز غير صالح"),
+                "phone.details" => Mtp.IsValidInstanceId(Str(args, "instanceId"))
+                    ? await DetailsJsonAsync(Str(args, "instanceId"), ct).ConfigureAwait(false)
+                    : throw new BridgeException("جهاز غير صالح"),
                 "guard.list" => await Task.Run(() => GuardStore.Rows(_stationRoot).Select(GuardJson).ToList(), ct).ConfigureAwait(false),
                 "guard.forget" => GuardKey(args) is { } fk && GuardStore.Forget(_stationRoot, fk) ? new { } : throw new BridgeException("مش محفوظ بالحارس"),
                 "guard.accept" => GuardKey(args) is { } ak && await Task.Run(() => GuardStore.Accept(_stationRoot, ak), ct).ConfigureAwait(false)
@@ -226,6 +229,12 @@ internal sealed class Bridge : IDisposable
     }
 
     // ---------- long jobs: one at a time, lines streamed to the page ----------
+
+    private static async Task<object> DetailsJsonAsync(string instanceId, CancellationToken ct)
+    {
+        var (rows, notes) = await PhoneIdentityReader.DetailsAsync(instanceId, ct).ConfigureAwait(false);
+        return new { instanceId, rows = rows.Select(r => new { r.Group, r.Label, r.Value }).ToList(), notes };
+    }
 
     /// <summary>A phone's identity as the page reads it.</summary>
     internal static object IdentJson(string instanceId, Alyman.Core.Phone.PhoneIdentity i) =>

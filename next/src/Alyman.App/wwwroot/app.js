@@ -208,6 +208,32 @@
   const SOURCE = { usb: 'من اسم الجوال على USB', mtp: 'من اسم الجوال (MTP)', windows: 'من معلومات ويندوز عن الجهاز',
     modem: 'من الجوال نفسه (سؤال قراءة على منفذ المودم)', download: 'من وضع Download', fastboot: 'من البوتلودر' };
   const asking = new Set();
+  // «كل المعلومات»: everything the phone tells, read-only, grouped like a spec sheet
+  const GROUPS = [['phone', 'الجوال'], ['system', 'النظام'], ['security', 'الحماية'], ['storage', 'التخزين']];
+  let detailsFor = '';
+  async function showDetails(d, title) {
+    detailsFor = d.instanceId;
+    fill($('phone-details'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' عم اقرأ كل معلومات الجوال (قراءة بس)…'));
+    $('phone-details').scrollIntoView({ block: 'nearest' });
+    try {
+      const r = await call('phone.details', { instanceId: d.instanceId });
+      if (detailsFor !== d.instanceId) return;
+      const parts = GROUPS.map(([g, name]) => {
+        const items = r.rows.filter((x) => x.group === g);
+        return items.length ? [h('h2', { class: 'section' }, name),
+          h('div', { class: 'grid' }, items.map((x) => h('div', { class: 'kv' }, h('span', null, x.label),
+          // a value with Arabic in it reads right to left; a code (SM-S948B, S948BXXU1AZA1) left to right
+          h('b', null, /[\u0600-\u06FF]/.test(x.value) ? x.value : ltr(x.value)))))] : null;
+      });
+      fill($('phone-details'), h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', null, 'كل معلومات الجوال: ', ltr(title)),
+          h('div', { class: 'actions' },
+            h('button', { class: 'link', on: { click: () => showDetails(d, title) } }, 'اقرأ من جديد'),
+            h('button', { class: 'link', on: { click: () => { detailsFor = ''; fill($('phone-details')); } } }, 'إغلاق'))),
+        parts.filter(Boolean).flat(),
+        r.notes.length ? h('ul', { class: 'advice muted small' }, r.notes.map((n) => h('li', null, n))) : null));
+    } catch (e) { fill($('phone-details'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message)); }
+  }
   async function askModel(instanceId) {
     if (asking.has(instanceId)) return;
     asking.add(instanceId); renderUsb(lastUsb, true);
@@ -259,8 +285,11 @@
           h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
           who && who.model && (who.extra || who.source !== 'usb') ? h('div', { class: 'sub' }, 'الموديل ', ltr(who.model), ' ', SOURCE[who.source] || '', who.extra ? ['  ·  ', who.extra] : '') : null,
           who && !model && who.note ? h('div', { class: 'hint' }, who.note) : null,
-          who && !model && who.note ? h('div', { class: 'actions' }, h('button', { class: 'link', disabled: asking.has(d.instanceId) ? '' : null,
-            on: { click: () => askModel(d.instanceId) } }, asking.has(d.instanceId) ? [h('span', { class: 'spin' }), ' عم اسأل الجوال…'] : 'اقرأ الموديل')) : null,
+          // never in a flash mode other than Samsung Download: EDL / BROM ports must not be asked anything
+          who && (!p.service || (p.brand === 'Samsung' && /^Download/.test(p.mode))) && (who.note || /\\[^\\&]+$/.test(d.instanceId)) ? h('div', { class: 'actions' },
+            !model && who.note ? h('button', { class: 'link', disabled: asking.has(d.instanceId) ? '' : null,
+              on: { click: () => askModel(d.instanceId) } }, asking.has(d.instanceId) ? [h('span', { class: 'spin' }), ' عم اسأل الجوال…'] : 'اقرأ الموديل') : null,
+            h('button', { class: 'link', on: { click: () => showDetails(d, model || p.brand) } }, 'كل المعلومات')) : null,
           (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null,
           l && l.advice ? h('div', { class: 'hint' }, l.advice) : null),
         l && l.chip ? chip(LINK[l.level] || 'plain', l.chip) : null,
@@ -967,6 +996,16 @@
           image: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560"><rect width="270" height="560" rx="18" fill="#0f8b80"/><text x="135" y="290" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Screen</text></svg>') });
         case 'usb.scan': return ok(Mock.usb);
         case 'guard.list': return ok(Mock.guard);
+        case 'phone.details': return new Promise((res) => setTimeout(() => res(ok({ instanceId: args.instanceId, rows: [
+          { group: 'phone', label: 'الشركة', value: 'samsung' }, { group: 'phone', label: 'الموديل', value: 'SM-S948B' },
+          { group: 'phone', label: 'اسم الجوال', value: 'Galaxy S26 Ultra' }, { group: 'phone', label: 'الرقم التسلسلي', value: 'R5CX30ABCDE' },
+          { group: 'phone', label: 'IMEI', value: '350000000000000' }, { group: 'phone', label: 'البطارية', value: '76%' },
+          { group: 'system', label: 'أندرويد', value: '17' }, { group: 'system', label: 'نسخة النظام', value: 'S948BXXU1AZA1' },
+          { group: 'system', label: 'تاريخ بناء النظام', value: 'كانون الثاني 2026' }, { group: 'system', label: 'ترقيات أندرويد الكبيرة', value: 'ولا وحدة (نفس نسخة الشراء)' },
+          { group: 'system', label: 'المنطقة (CSC)', value: 'TUR' },
+          { group: 'security', label: 'Binary (البت): أقل نسخة بتقدر تفلّشها', value: '1' }, { group: 'security', label: 'المستخدم الحالي', value: 'المالك' },
+          { group: 'storage', label: 'التخزين: Internal storage', value: 'الكل \u2066512 GB\u2069 · الفاضي \u2066401 GB\u2069' }],
+          notes: ['رقعة الأمان (Security Patch) بالتاريخ الدقيق ما بيبعتها الجوال بـ MTP. بتطلع من «بطاقة الجوال» إذا «تصحيح USB» مفعّل'] })), 900));
         case 'phone.identify': return new Promise((res) => setTimeout(() => res(ok({ instanceId: args.instanceId, model: 'SM-S948B',
           extra: 'النظام S948BXXU1AZA1 · المنطقة TUR', source: 'modem', note: '' })), 900));
         case 'guard.forget': case 'guard.accept': return ok({});

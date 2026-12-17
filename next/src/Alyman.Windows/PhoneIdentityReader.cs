@@ -86,7 +86,7 @@ public static class PhoneIdentityReader
         if (me is null) return PhoneIdentity.None("الجوال انفصل. وصّله وجرّب مرة تانية");
         string group = GroupOf(me);
         var rows = phones.Where(d => GroupOf(d) == group).ToList();
-        var ports = rows.Select(r => r.ComPort).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var ports = ModemPorts(me, rows);
         PhoneIdentity? id = null;
         if (me.Phone is { Brand: "Samsung" } && me.Phone.Mode.StartsWith("Download", StringComparison.Ordinal))
         {
@@ -112,6 +112,57 @@ public static class PhoneIdentityReader
         if (id.Model.Length > 0) foreach (var r in rows) Cache[r.InstanceId] = id;
         AppLog.Info("قراءة الموديل: " + (id.Model.Length > 0 ? id.Model + " (" + id.Source + ")" : "ما طلع شي"));
         return id;
+    }
+
+    /// <summary>
+    /// «كل المعلومات»: everything the phone tells without being unlocked further, read-only: its MTP part (maker, model,
+    /// Android version, serial, name, battery, storage) and, for Samsung, the modem's AT+DEVCONINFO or Download mode's
+    /// DVIF (firmware, binary, build month, region, IMEI). Nothing on the phone changes.
+    /// </summary>
+    public static async Task<(IReadOnlyList<DetailRow> Rows, IReadOnlyList<string> Notes)> DetailsAsync(string instanceId, CancellationToken ct)
+    {
+        var phones = (await Task.Run(UsbScanner.Scan, ct).ConfigureAwait(false)).Where(d => d.Phone is not null).ToList();
+        var me = phones.FirstOrDefault(d => d.InstanceId.Equals(instanceId, StringComparison.OrdinalIgnoreCase));
+        if (me is null) return ([], ["الجوال انفصل. وصّله وجرّب مرة تانية"]);
+        string group = GroupOf(me);
+        var rows = phones.Where(d => GroupOf(d) == group).ToList();
+
+        MtpInfo? mtp = null;
+        foreach (var r in rows)
+        {
+            if (MtpInfoReader.WpdPath(r.InstanceId) is not { } path) continue;
+            // a phone that half-answers (just unlocked, busy after a mode switch) must not hold the card forever
+            try { mtp = await Task.Run(() => MtpInfoReader.Read(path), ct).WaitAsync(TimeSpan.FromSeconds(20), ct).ConfigureAwait(false); }
+            catch (TimeoutException) { AppLog.Warn("MTP: الجوال ما ردّ خلال 20 ثانية"); mtp = null; }
+            if (mtp is not null) break;
+        }
+
+        IReadOnlyDictionary<string, string> devcon = new Dictionary<string, string>();
+        var ports = ModemPorts(me, rows);
+        bool download = me.Phone is { Brand: "Samsung" } && me.Phone.Mode.StartsWith("Download", StringComparison.Ordinal);
+        foreach (var p in ports)
+        {
+            if (download)
+            {
+                var v = PhoneIdentify.ParseDvif(await Task.Run(() => Dvif(p, handshake: true), ct).ConfigureAwait(false));
+                if (v.TryGetValue("MODEL", out var m) && m.Length > 0)
+                {
+                    devcon = new Dictionary<string, string> { ["MN"] = m, ["VER"] = v.GetValueOrDefault("VER") ?? v.GetValueOrDefault("FWVER") ?? string.Empty, ["PRD"] = v.GetValueOrDefault("SALES") ?? string.Empty };
+                    break;
+                }
+            }
+            else
+            {
+                var v = PhoneIdentify.ParseDevconinfo(await Task.Run(() => At(p, "AT+DEVCONINFO"), ct).ConfigureAwait(false));
+                if (v.ContainsKey("MN")) { devcon = v; break; }
+            }
+        }
+
+        var list = PhoneDetails.Build(mtp, devcon);
+        var notes = PhoneDetails.Missing(list, mtp is not null, devcon.Count > 0);
+        AppLog.Info("كل معلومات الجوال: " + string.Join(" · ", list.Where(r => r.Label is "الموديل" or "أندرويد" or "نسخة النظام").Select(r => r.Value))
+                    + " (MTP " + (mtp is null ? "لا" : "نعم") + "، مودم " + (devcon.Count > 0 ? "نعم" : "لا") + ")");
+        return (list, notes);
     }
 
     /// <summary>
@@ -142,6 +193,22 @@ public static class PhoneIdentityReader
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { }
         return lines;
+    }
+
+    /// <summary>Windows' Modem class: the only kind of port that is ever asked anything.</summary>
+    private const string ModemClass = "{4d36e96d-e325-11ce-bfc1-08002be10318}";
+
+    /// <summary>
+    /// The ports that may be asked a read-only question: modem-class ports only, and never in a flash mode except
+    /// Samsung Download. A Qualcomm EDL (Sahara) or MediaTek preloader port expects its own protocol, and any other
+    /// byte can break the flashing session.
+    /// </summary>
+    private static List<string> ModemPorts(UsbDevice me, List<UsbDevice> rows)
+    {
+        bool samsungDownload = me.Phone is { Brand: "Samsung" } && me.Phone.Mode.StartsWith("Download", StringComparison.Ordinal);
+        if (me.Phone is { Service: true } && !samsungDownload) return [];
+        return rows.Where(r => r.ComPort.Length > 0 && DeviceProps.ClassGuid(r.InstanceId).Equals(ModemClass, StringComparison.OrdinalIgnoreCase))
+                   .Select(r => r.ComPort).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static bool IsComName(string p) => p.StartsWith("COM", StringComparison.OrdinalIgnoreCase) && p.Length <= 7 && int.TryParse(p.AsSpan(3), out _);
