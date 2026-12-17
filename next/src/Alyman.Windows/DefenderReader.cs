@@ -54,11 +54,12 @@ public static class DefenderReader
         try
         {
             // the threat catalogue: name and severity by ThreatID
-            var names = new Dictionary<long, (string Name, int Severity)>();
-            using (var threats = Query(Ns, "SELECT ThreatID, ThreatName, SeverityID FROM MSFT_MpThreat"))
+            var names = new Dictionary<long, (string Name, int Severity, bool Active)>();
+            using (var threats = Query(Ns, "SELECT ThreatID, ThreatName, SeverityID, IsActive FROM MSFT_MpThreat"))
                 foreach (ManagementBaseObject t in threats)
                     using (t)
-                        if (t["ThreatID"] is { } id) names[Convert.ToInt64(id, System.Globalization.CultureInfo.InvariantCulture)] = ((string?)t["ThreatName"] ?? string.Empty, Int(t["SeverityID"]));
+                        if (t["ThreatID"] is { } id)
+                            names[Convert.ToInt64(id, System.Globalization.CultureInfo.InvariantCulture)] = ((string?)t["ThreatName"] ?? string.Empty, Int(t["SeverityID"]), t["IsActive"] is true);
 
             using var detections = Query(Ns, "SELECT ThreatID, ThreatStatusID, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection");
             var since = DateTime.Now.AddDays(-Days);
@@ -69,9 +70,11 @@ public static class DefenderReader
                     long id = d["ThreatID"] is { } x ? Convert.ToInt64(x, System.Globalization.CultureInfo.InvariantCulture) : 0;
                     var at = When(d["InitialDetectionTime"]);
                     if (at is { } t && t < since) continue;
-                    var (name, sev) = names.TryGetValue(id, out var n) ? n : ("ThreatID " + id, 0);
+                    var (name, sev, active) = names.TryGetValue(id, out var n) ? n : ("ThreatID " + id, 0, false);
                     var files = (d["Resources"] as string[] ?? []).Select(SecurityReview.ResourcePath).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
-                    list.Add(new Detection(name, sev, SecurityReview.StatusWords(Int(d["ThreatStatusID"])), at, files));
+                    // checked on disk now, whatever the history says: "quarantine failed" may mean the file is still there
+                    var present = files.Where(StillOnDisk).ToList();
+                    list.Add(new Detection(name, sev, SecurityReview.StatusWords(Int(d["ThreatStatusID"])), at, files, active, present));
                 }
             }
         }
@@ -81,6 +84,17 @@ public static class DefenderReader
         }
         return list.OrderByDescending(x => x.At ?? DateTime.MinValue).ToList();
     }
+
+    private static bool StillOnDisk(string path)
+    {
+        // only plain file paths ("C:\…"); registry keys and processes are not files
+        if (path.Length < 4 || path[1] != ':' || path[2] != '\\') return false;
+        try { return File.Exists(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
+    /// <summary>Real malware still on this PC (see SecurityReview.ActiveInfections). Empty when Defender cannot be read.</summary>
+    public static IReadOnlyList<Detection> ActiveInfections() => SecurityReview.ActiveInfections(Detections());
 
     /// <summary>Defender's exclusions (paths, processes, extensions), each checked for being too wide.</summary>
     public static IReadOnlyList<ExclusionCheck> Exclusions()

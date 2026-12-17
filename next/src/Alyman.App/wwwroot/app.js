@@ -722,10 +722,16 @@
           h('div', { class: 'body' },
             h('div', { class: 'title' }, d.title),
             h('div', { class: 'sub' }, ltr(d.name), '  ·  ', d.status, d.at ? ['  ·  ', ltr(detectedAt(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
-            d.files.length ? h('div', { class: 'sub mono' }, d.files.map((f) => h('div', null, f))) : null,
+            d.files.length ? h('div', { class: 'sub mono' }, d.files.map((f) => h('div', { class: d.present.includes(f) ? 'bad-text' : null }, f))) : null,
+            d.present.length ? h('div', { class: 'sub bad-text' }, 'لسّا موجود على الكمبيوتر هلّق: ', d.present.length === 1 ? 'الملف' : d.present.length + ' ملفات', ' بالأحمر فوق') : null,
             h('div', { class: 'hint' }, d.advice)),
+          d.active ? chip('bad', 'إصابة نشطة') : null,
           chip(k, t));
       }) : h('div', { class: 'empty' }, h('b', null, 'ما في إنذارات بآخر ' + r.days + ' يوم'), 'Defender ما لقى شي'));
+      // a real virus still on this PC: say it on top, with the one place to clean it
+      $('sec-infected').hidden = !r.infected;
+      $('sec-infected-text').textContent = r.infected ? 'في ' + (r.infected === 1 ? 'فيروس حقيقي' : r.infected + ' فيروسات حقيقية') +
+        ' لسّا على هالكمبيوتر. اعمل فحص «Microsoft Defender Offline» من «خيارات الفحص»، بعدين فحص كامل. وحقيبة نقل المحل موقوفة لحتى يتنضّف، حتى ما ينتقل الفيروس.' : '';
 
       fill($('sec-remote'), r.remote.length ? r.remote.map((x) => h('div', { class: 'row' }, h('span', { class: 'dot ' + (x.running ? 'warn' : 'info') }),
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(x.product)), h('div', { class: 'sub' }, ltr(x.service)),
@@ -741,7 +747,7 @@
         x.risky ? chip('bad', 'واسع وخطر') : chip('ok', 'محدود')))
         : h('div', { class: 'empty' }, h('b', null, 'ما في استثناءات'), 'Defender بيفحص كل شي'));
 
-      const bad = r.detections.filter((d) => d.kind === 'Danger' || d.kind === 'Remote').length
+      const bad = r.infected + r.detections.filter((d) => d.kind === 'Remote').length
         + r.exclusions.filter((x) => x.risky).length + (st.available && !st.realTimeOn ? 1 : 0);
       $('tab-n-security').textContent = bad;
       $('tab-n-security').hidden = bad === 0;
@@ -751,6 +757,7 @@
     btn.disabled = false;
   }
   $('sec-run').addEventListener('click', loadSecurity);
+  $('sec-open').addEventListener('click', () => call('security.open').catch((e) => toast(e.message)));
 
   // ---------- PC ----------
   const MEDIA = { HDD: 'قرص ميكانيكي HDD', SSD: 'قرص SSD', SCM: 'SCM', '': '' };
@@ -1054,10 +1061,14 @@
         case 'guard.list': return ok(Mock.guard);
         case 'security.review': return ok({ days: 90,
           status: { available: true, antivirusOn: true, realTimeOn: true, tamperProtected: true, signaturesUpdated: '2026-12-16T09:12:00' },
+          infected: 1,
           detections: [
-            { name: 'HackTool:Win32/Crack', severity: 'عالي', status: 'بالحجر الصحي', at: '2026-12-15T18:40:00', files: ['C:\\ALYMAN\\Tools\\UnlockTool\\Loader.exe'],
+            { name: 'Virus:Win32/Floxif.H', severity: 'خطير', status: 'فشل وضعه بالحجر', at: '2026-12-15T19:11:00', active: true,
+              files: ['C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\AdbWinApi.dll'], present: ['C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\AdbWinApi.dll'],
+              kind: 'Danger', title: 'فيروس بيعدي ملفات البرامج (Floxif)', advice: 'هاد الفيروس بيلزق حاله بملفات البرامج (exe و dll) يلي بتشتغل، فممكن يكون عدّى أدوات تانية. اعمل فحص «Microsoft Defender Offline» (بيفحص قبل ما يقلع ويندوز)، بعدين فحص كامل. احذف مجلد الأداة يلي إجا منها ونزّلها من موقعها الرسمي. ولا تنسخ أدوات لفلاشة أو لحقيبة النقل قبل ما يتنضّف الكمبيوتر.' },
+            { name: 'HackTool:Win32/Crack', severity: 'عالي', status: 'بالحجر الصحي', at: '2026-12-15T18:40:00', files: ['C:\\ALYMAN\\Tools\\UnlockTool\\Loader.exe'], present: [], active: false,
               kind: 'ShopTool', title: 'أداة اختراق أو كراك (HackTool)', advice: 'هيك بيسمّي Defender أغلب أدوات التفليش وفك القفل والكراكات. إذا إنت حاططها ومن مصدر موثوق، عادي. إذا كانت كراك، انتبه: الكراكات أكتر شي بيجي معه فيروسات.' },
-            { name: 'Trojan:Win32/Wacatac.B!ml', severity: 'خطير', status: 'انحذف', at: '2026-12-15T18:41:00', files: ['C:\\Users\\shop\\Downloads\\flash_tool_v9.exe'],
+            { name: 'Trojan:Win32/Wacatac.B!ml', severity: 'خطير', status: 'انحذف', at: '2026-12-15T18:41:00', files: ['C:\\Users\\shop\\Downloads\\flash_tool_v9.exe'], present: [], active: false,
               kind: 'Suspect', title: 'مشكوك فيه: كشف آلي (Trojan !ml)', advice: 'Defender ما لقى بصمة فيروس معروف، بس الملف تصرّفه مريب (هاد كتير بيصير مع أدوات التفليش المضغوطة). إذا الملف أداة محل نزّلتها من موقعها الرسمي، غالباً إنذار كاذب. إذا ما بتعرف مصدره، احذفه.' }],
           remote: [{ product: 'Chrome Remote Desktop', service: 'Chrome Remote Desktop Service', running: true, startsWithWindows: true }],
           exclusions: [{ value: 'C:\\', kind: 'path', risky: true, why: 'استثناء واسع كتير: بيخفي عن Defender أشياء أكتر بكتير من أداة وحدة، والبرامج الضارة بتضيف هيك استثناءات لتتخبّى. إذا مو إنت ضفته، شيله من «أمان ويندوز».' },

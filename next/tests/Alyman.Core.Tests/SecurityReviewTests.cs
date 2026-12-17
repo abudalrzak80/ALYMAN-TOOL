@@ -77,4 +77,29 @@ public sealed class SecurityReviewTests
         Assert.Equal("خطير", SecurityReview.SeverityWords(5));
         Assert.Equal("مش معروف", SecurityReview.StatusWords(999));
     }
+
+    [Fact]
+    public void A_file_infector_says_to_run_the_offline_scan()
+    {
+        var v = SecurityReview.Judge(new Detection("Virus:Win32/Floxif.H", 5, "", null, []));
+        Assert.Equal(ThreatKind.Danger, v.Kind);
+        Assert.Contains("Floxif", v.Title, StringComparison.Ordinal);
+        Assert.Contains("Defender Offline", v.Advice, StringComparison.Ordinal);
+        Assert.Contains("حقيبة النقل", v.Advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_real_malware_that_is_still_there_blocks()
+    {
+        const string Dll = @"C:\Users\ALYMAN\AppData\Local\PMT\tools\adb\AdbWinApi.dll";
+        var stillThere = new Detection("Virus:Win32/Floxif.H", 5, "", null, [Dll], Active: false, Present: [Dll]);
+        var cleaned = new Detection("Virus:Win32/Floxif.H", 5, "", null, [@"C:\PMT\tools\adb\AdbWinApi.dll"], Active: false, Present: []);
+        var activeNoFile = new Detection("Backdoor:Win32/Bladabindi.A", 5, "", null, [], Active: true);
+        var shopTool = new Detection("HackTool:Win32/Crack", 4, "", null, [Dll], Active: true, Present: [Dll]);
+        var guess = new Detection("Trojan:Win32/Wacatac.B!ml", 4, "", null, [Dll], Active: true, Present: [Dll]);
+
+        var blocking = SecurityReview.ActiveInfections([stillThere, cleaned, activeNoFile, shopTool, guess]);
+        Assert.Equal([stillThere, activeNoFile], blocking);
+        Assert.Empty(SecurityReview.ActiveInfections([cleaned]));             // removed: the kit may go
+    }
 }

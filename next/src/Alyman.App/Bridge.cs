@@ -132,6 +132,7 @@ internal sealed class Bridge : IDisposable
                     ? await DetailsJsonAsync(Str(args, "instanceId"), ct).ConfigureAwait(false)
                     : throw new BridgeException("جهاز غير صالح"),
                 "security.review" => await Task.Run(SecurityJson, ct).ConfigureAwait(false),
+                "security.open" => OpenWindowsSecurity(),
                 "guard.list" => await Task.Run(() => GuardStore.Rows(_stationRoot).Select(GuardJson).ToList(), ct).ConfigureAwait(false),
                 "guard.forget" => GuardKey(args) is { } fk && GuardStore.Forget(_stationRoot, fk) ? new { } : throw new BridgeException("مش محفوظ بالحارس"),
                 "guard.accept" => GuardKey(args) is { } ak && await Task.Run(() => GuardStore.Accept(_stationRoot, ak), ct).ConfigureAwait(false)
@@ -244,9 +245,11 @@ internal sealed class Bridge : IDisposable
         var detections = DefenderReader.Detections().Select(d =>
         {
             var v = SecurityReview.Judge(d);
-            return new { d.Name, severity = SecurityReview.SeverityWords(d.Severity), d.Status, d.At, d.Files, kind = v.Kind.ToString(), v.Title, v.Advice };
+            bool active = v.Kind == ThreatKind.Danger && (d.Active || d.StillThere.Count > 0);
+            return new { d.Name, severity = SecurityReview.SeverityWords(d.Severity), d.Status, d.At, d.Files, present = d.StillThere, active, kind = v.Kind.ToString(), v.Title, v.Advice };
         }).ToList();
-        return new { status, days = DefenderReader.Days, detections, exclusions = DefenderReader.Exclusions(), remote = DefenderReader.RemotePrograms() };
+        return new { status, days = DefenderReader.Days, detections, infected = detections.Count(x => x.active),
+            exclusions = DefenderReader.Exclusions(), remote = DefenderReader.RemotePrograms() };
     }
 
     /// <summary>A phone's identity as the page reads it.</summary>
@@ -429,6 +432,13 @@ internal sealed class Bridge : IDisposable
         if (!_openable.ContainsKey(kind + "|" + target)) throw new BridgeException("غير مسموح");
         if (kind == "folder" || (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal))) OpenUnelevated(target);
         else throw new BridgeException("غير مسموح");
+        return new { };
+    }
+
+    /// <summary>Windows Security on its virus page, where the technician starts the Defender Offline scan himself.</summary>
+    private static object OpenWindowsSecurity()
+    {
+        OpenUnelevated("windowsdefender://threat");
         return new { };
     }
 

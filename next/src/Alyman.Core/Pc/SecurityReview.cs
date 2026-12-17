@@ -18,7 +18,13 @@ public enum ThreatKind
 }
 
 /// <summary>One Defender detection, as read from Windows.</summary>
-public sealed record Detection(string Name, int Severity, string Status, DateTime? At, IReadOnlyList<string> Files);
+/// <param name="Active">Defender itself still counts the threat as active (MSFT_MpThreat.IsActive).</param>
+/// <param name="Present">Those of <paramref name="Files"/> that are still on disk now.</param>
+public sealed record Detection(string Name, int Severity, string Status, DateTime? At, IReadOnlyList<string> Files,
+    bool Active = false, IReadOnlyList<string>? Present = null)
+{
+    public IReadOnlyList<string> StillThere => Present ?? [];
+}
 
 /// <summary>A detection explained: what it is, how sure, and what to do.</summary>
 public sealed record ThreatVerdict(ThreatKind Kind, string Title, string Advice);
@@ -90,6 +96,10 @@ public static partial class SecurityReview
         if (RemoteTypes.Contains(type))
             return new(ThreatKind.Remote, "برنامج تحكّم عن بعد أو مراقبة",
                 "إذا إنت ركّبته وبتعرفه، ما في مشكلة. إذا ما حدا منكم ركّبه، فهو خطر: افصل الإنترنت، شيله، وغيّر كلمات السر من جهاز تاني.");
+        // a file infector (Virus:…, e.g. Floxif, Sality, Ramnit) writes itself into other programs: one clean-up is not enough
+        if (type.Equals("Virus", StringComparison.OrdinalIgnoreCase))
+            return new(ThreatKind.Danger, "فيروس بيعدي ملفات البرامج (" + FamilyOf(rest) + ")",
+                "هاد الفيروس بيلزق حاله بملفات البرامج (exe و dll) يلي بتشتغل، فممكن يكون عدّى أدوات تانية. اعمل فحص «Microsoft Defender Offline» (بيفحص قبل ما يقلع ويندوز)، بعدين فحص كامل. احذف مجلد الأداة يلي إجا منها ونزّلها من موقعها الرسمي. ولا تنسخ أدوات لفلاشة أو لحقيبة النقل قبل ما يتنضّف الكمبيوتر.");
         if (DangerTypes.Contains(type) && (!learned || autoStart || d.Severity >= 5))
             return new(ThreatKind.Danger, "برنامج ضار حقيقي (" + type + ")",
                 "هاد مش أداة محل. خلّي Defender يشيله، وافحص الكمبيوتر فحص كامل. إذا كان معه تحكّم عن بعد، غيّر كلمات السر من جهاز تاني."
@@ -106,6 +116,25 @@ public static partial class SecurityReview
             return new(ThreatKind.Unwanted, "برنامج غير مرغوب (" + type + ")",
                 "مش فيروس، بس برامج إعلانات أو مرفقات بتنزل مع برامج تانية. شيله من «التطبيقات» إذا ما بتحتاجه.");
         return new(ThreatKind.Suspect, "نوع مش معروف", "شوف اسم الملف ومكانه، وإذا ما بتعرفه احذفه.");
+    }
+
+    /// <summary>"Floxif" from "Win32/Floxif.H".</summary>
+    private static string FamilyOf(string rest)
+    {
+        string f = rest.Contains('/', StringComparison.Ordinal) ? rest[(rest.IndexOf('/', StringComparison.Ordinal) + 1)..] : rest;
+        int dot = f.IndexOf('.', StringComparison.Ordinal);
+        return (dot > 0 ? f[..dot] : f).Trim();
+    }
+
+    /// <summary>
+    /// Real malware that is still there: Defender counts it active, or one of its files is still on disk. While any is,
+    /// nothing is copied off this PC (the shop kit), so it cannot travel to the next one. Machine-learning guesses
+    /// ("Suspect"), shop tools and unwanted programs never block.
+    /// </summary>
+    public static IReadOnlyList<Detection> ActiveInfections(IEnumerable<Detection> detections)
+    {
+        ArgumentNullException.ThrowIfNull(detections);
+        return detections.Where(d => Judge(d).Kind == ThreatKind.Danger && (d.Active || d.StillThere.Count > 0)).ToList();
     }
 
     /// <summary>Defender's ThreatStatusID in words.</summary>

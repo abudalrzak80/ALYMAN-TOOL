@@ -175,6 +175,20 @@ public static class ShopKitStore
         if (target is null) { log.Write(LogKind.Bad, "القرص مش موجود أو مش جاهز: وصّل الفلاشة وحدّث القائمة"); return JobResult.Done(false); }
         log.Write(LogKind.Head, "حقيبة نقل المحل ← " + target.Root);
 
+        // a virus on this PC would travel in the kit's tools to the next one: no kit until it is clean
+        var infected = await Task.Run(DefenderReader.ActiveInfections, ct).ConfigureAwait(false);
+        if (infected.Count > 0)
+        {
+            log.Write(LogKind.Bad, "ما رح اعمل الحقيبة: في فيروس حقيقي لسّا على هالكمبيوتر، وممكن ينتقل مع الأدوات للكمبيوتر الجديد");
+            foreach (var d in infected)
+            {
+                log.Write(LogKind.Bad, "  " + d.Name + (d.Active ? "  (Defender بيعتبره نشط)" : string.Empty));
+                foreach (var f in d.StillThere) log.Write(LogKind.Warn, "    لسّا موجود: " + f);
+            }
+            log.Write(LogKind.Note, "نضّف الكمبيوتر أول: «أمان ويندوز ← خيارات الفحص ← Microsoft Defender Offline»، بعدين فحص كامل. وبعدها جرّب الحقيبة من جديد");
+            return JobResult.Done(false);
+        }
+
         // 1. drivers that came with the flash tools on this PC go into the vault first, so they travel with it
         log.Write(LogKind.Head, "١. تعاريف الجوالات يلي على هالكمبيوتر ← خزنة اليمان");
         int before = VaultStore.Read(stationRoot).Packages.Count;
