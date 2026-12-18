@@ -60,6 +60,7 @@ bdi { unicode-bidi: isolate; direction: ltr; }
 .small { font-size: 12px; }
 .mono { font-family: Consolas, "Cascadia Mono", monospace; direction: ltr; unicode-bidi: isolate; }
 .bad-text { color: var(--bad); }
+.ok-text { color: var(--ok); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }

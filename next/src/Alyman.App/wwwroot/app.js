@@ -715,16 +715,24 @@
         h('div', { class: 'empty' }, h('b', null, 'ما قدرت اقرأ Defender'), 'ممكن يكون في برنامج حماية تاني مكانه، أو Defender مطفي'));
 
       const rank = { Danger: 0, Remote: 1, Suspect: 2, ShopTool: 3, Unwanted: 4 };
-      const list = r.detections.slice().sort((a, b) => (rank[a.kind] - rank[b.kind]) || ((b.at || '') > (a.at || '') ? 1 : -1));
+      const order = (d) => (d.kind === 'Danger' && !d.active ? 5 : rank[d.kind]);   // dealt-with viruses go last
+      const list = r.detections.slice().sort((a, b) => (order(a) - order(b)) || ((b.at || '') > (a.at || '') ? 1 : -1));
       fill($('sec-list'), list.length ? list.map((d) => {
-        const [k, t] = THREAT[d.kind] || THREAT.Suspect;
+        let [k, t] = THREAT[d.kind] || THREAT.Suspect;
+        // a real virus Defender already dealt with is history, not an alarm
+        const done = d.kind === 'Danger' && !d.active;
+        if (done) [k, t] = ['ok', 'Defender خلّص منه'];
+        const count = [d.times > 1 ? 'انكشف ' + d.times + ' مرة' : '', d.fileCount > 1 ? 'على ' + d.fileCount + ' ملف' : ''].filter(Boolean).join(' · ');
         return h('div', { class: 'row' }, h('span', { class: 'dot ' + (k === 'plain' ? 'info' : k) }),
           h('div', { class: 'body' },
             h('div', { class: 'title' }, d.title),
-            h('div', { class: 'sub' }, ltr(d.name), '  ·  ', d.status, d.at ? ['  ·  ', ltr(detectedAt(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
+            h('div', { class: 'sub' }, ltr(d.name), '  ·  آخر حالة: ', d.status, d.at ? ['  ·  ', ltr(detectedAt(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
+            count ? h('div', { class: 'sub' }, count) : null,
             d.files.length ? h('div', { class: 'sub mono' }, d.files.map((f) => h('div', { class: d.present.includes(f) ? 'bad-text' : null }, f))) : null,
-            d.present.length ? h('div', { class: 'sub bad-text' }, 'لسّا موجود على الكمبيوتر هلّق: ', d.present.length === 1 ? 'الملف' : d.present.length + ' ملفات', ' بالأحمر فوق') : null,
-            h('div', { class: 'hint' }, d.advice)),
+            d.fileCount > d.files.length ? h('div', { class: 'sub' }, 'وغيرهم ' + (d.fileCount - d.files.length) + ' ملف') : null,
+            d.present.length ? h('div', { class: 'sub bad-text' }, 'Defender فشل ينضّفه ولسّا موجود: ', d.present.length === 1 ? 'الملف' : d.present.length + ' ملفات', ' بالأحمر فوق') : null,
+            done ? h('div', { class: 'sub ok-text' }, 'سجل قديم: Defender نضّف أو شال كل ملف لقاه فيه. الملف «المنضّف» بيضل بمكانه بس صار سليم.') : null,
+            done ? null : h('div', { class: 'hint' }, d.advice)),
           d.active ? chip('bad', 'إصابة نشطة') : null,
           chip(k, t));
       }) : h('div', { class: 'empty' }, h('b', null, 'ما في إنذارات بآخر ' + r.days + ' يوم'), 'Defender ما لقى شي'));
@@ -1061,14 +1069,14 @@
         case 'guard.list': return ok(Mock.guard);
         case 'security.review': return ok({ days: 90,
           status: { available: true, antivirusOn: true, realTimeOn: true, tamperProtected: true, signaturesUpdated: '2026-12-16T09:12:00' },
-          infected: 1,
+          infected: 0,
           detections: [
-            { name: 'Virus:Win32/Floxif.H', severity: 'خطير', status: 'فشل وضعه بالحجر', at: '2026-12-15T19:11:00', active: true,
-              files: ['C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\AdbWinApi.dll'], present: ['C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\AdbWinApi.dll'],
+            { name: 'Virus:Win32/Floxif.H', severity: 'خطير', status: 'انتظّف (انصلح الملف)', at: '2026-12-17T10:05:00', active: false, times: 52, fileCount: 20,
+              files: ['C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\AdbWinApi.dll', 'C:\\Users\\ALYMAN\\AppData\\Local\\PMT\\tools\\adb\\adb.exe'], present: [],
               kind: 'Danger', title: 'فيروس بيعدي ملفات البرامج (Floxif)', advice: 'هاد الفيروس بيلزق حاله بملفات البرامج (exe و dll) يلي بتشتغل، فممكن يكون عدّى أدوات تانية. اعمل فحص «Microsoft Defender Offline» (بيفحص قبل ما يقلع ويندوز)، بعدين فحص كامل. احذف مجلد الأداة يلي إجا منها ونزّلها من موقعها الرسمي. ولا تنسخ أدوات لفلاشة أو لحقيبة النقل قبل ما يتنضّف الكمبيوتر.' },
-            { name: 'HackTool:Win32/Crack', severity: 'عالي', status: 'بالحجر الصحي', at: '2026-12-15T18:40:00', files: ['C:\\ALYMAN\\Tools\\UnlockTool\\Loader.exe'], present: [], active: false,
+            { name: 'HackTool:Win32/Crack', severity: 'عالي', status: 'بالحجر الصحي', at: '2026-12-15T18:40:00', times: 1, fileCount: 1, files: ['C:\\ALYMAN\\Tools\\UnlockTool\\Loader.exe'], present: [], active: false,
               kind: 'ShopTool', title: 'أداة اختراق أو كراك (HackTool)', advice: 'هيك بيسمّي Defender أغلب أدوات التفليش وفك القفل والكراكات. إذا إنت حاططها ومن مصدر موثوق، عادي. إذا كانت كراك، انتبه: الكراكات أكتر شي بيجي معه فيروسات.' },
-            { name: 'Trojan:Win32/Wacatac.B!ml', severity: 'خطير', status: 'انحذف', at: '2026-12-15T18:41:00', files: ['C:\\Users\\shop\\Downloads\\flash_tool_v9.exe'], present: [], active: false,
+            { name: 'Trojan:Win32/Wacatac.B!ml', severity: 'خطير', status: 'انحذف', at: '2026-12-15T18:41:00', times: 1, fileCount: 1, files: ['C:\\Users\\shop\\Downloads\\flash_tool_v9.exe'], present: [], active: false,
               kind: 'Suspect', title: 'مشكوك فيه: كشف آلي (Trojan !ml)', advice: 'Defender ما لقى بصمة فيروس معروف، بس الملف تصرّفه مريب (هاد كتير بيصير مع أدوات التفليش المضغوطة). إذا الملف أداة محل نزّلتها من موقعها الرسمي، غالباً إنذار كاذب. إذا ما بتعرف مصدره، احذفه.' }],
           remote: [{ product: 'Chrome Remote Desktop', service: 'Chrome Remote Desktop Service', running: true, startsWithWindows: true }],
           exclusions: [{ value: 'C:\\', kind: 'path', risky: true, why: 'استثناء واسع كتير: بيخفي عن Defender أشياء أكتر بكتير من أداة وحدة، والبرامج الضارة بتضيف هيك استثناءات لتتخبّى. إذا مو إنت ضفته، شيله من «أمان ويندوز».' },

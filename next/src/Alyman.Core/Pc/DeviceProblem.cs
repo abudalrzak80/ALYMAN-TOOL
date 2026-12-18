@@ -44,6 +44,12 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
     public const string ExtraInterface =
         "واجهة إضافية لجهاز شغّال (أزرار إضافية، إضاءة، أو برنامج الشركة). الجهاز نفسه شغّال وما بتأثر على الشغل. بتنحل بتعريف أو برنامج الشركة إذا بدك هالميزة";
 
+    public const string PhoneNetwork =
+        "واجهة إنترنت الجوال (مشاركة الإنترنت أو RmNet)، مش لازمة لا للتفليش ولا للتعريف. رمز 48 معناه إنو ويندوز منع تعريفها القديم (غالباً بسبب «تكامل الذاكرة»). باقي واجهات الجوال شغّالة، تجاهلها";
+
+    [GeneratedRegex(@"\b(?:Ethernet|RmNet|Network Adapter|NDIS|QMI)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NetworkName();
+
     [GeneratedRegex(@"^(?:PCI\\VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_8086&DEV_28)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GpuVendor();
 
@@ -71,7 +77,10 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
             return hdmiAudio ? GpuAudio : null;
         }
 
-        if (PhoneModes.Identify(instanceId) is not null) return null;
+        // a phone's network part (tethering, Qualcomm RmNet / QMI): never needed to flash or to see the phone
+        if (PhoneModes.Identify(instanceId) is not null)
+            return NetworkName().IsMatch(name ?? string.Empty) || compatibleIds.Any(c => c.StartsWith(@"USB\Class_E0", StringComparison.OrdinalIgnoreCase))
+                ? PhoneNetwork : null;
         if (UsbFunction().Match(instanceId) is not { Success: true } m) return null;
         bool spare = instanceId.StartsWith("HID", StringComparison.OrdinalIgnoreCase) || instanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
         if (!spare) return null;

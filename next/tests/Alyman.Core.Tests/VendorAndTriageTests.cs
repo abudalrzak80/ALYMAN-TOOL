@@ -90,6 +90,19 @@ public sealed class TriageTests
     }
 
     [Fact]
+    public void A_phone_network_interface_is_minor_but_its_flash_ports_are_not()
+    {
+        // Driver-Needed.json: code 48 on the Qualcomm phone's tethering interface
+        Assert.Equal(DeviceProblem.PhoneNetwork, DeviceProblem.Triage(@"USB\VID_05C6&PID_90DB&MI_02\7&2D2F8C1&0&0002",
+            "Qualcomm Wireless HS-USB Ethernet Adapter 90DB #2", [@"USB\Class_FF&SubClass_FF&Prot_50"], []));
+        Assert.Equal(DeviceProblem.PhoneNetwork, DeviceProblem.Triage(@"USB\VID_04E8&PID_6863&MI_00\6&1",
+            "SAMSUNG Mobile USB Remote NDIS Network Device", [], []));
+        Assert.Equal(DeviceProblem.PhoneNetwork, DeviceProblem.Triage(@"USB\VID_04E8&PID_6863&MI_00\6&1", "جهاز", [@"USB\Class_E0&SubClass_01&Prot_03"], []));
+        Assert.Null(DeviceProblem.Triage(@"USB\VID_05C6&PID_9008\5&1", "QUSB_BULK_CID:0402", [], []));
+        Assert.Null(DeviceProblem.Triage(@"USB\VID_04E8&PID_685D&MI_00\6&1", "SAMSUNG Mobile USB Modem", [@"USB\Class_02&SubClass_02"], []));
+    }
+
+    [Fact]
     public void The_graphics_card_itself_and_the_onboard_sound_are_real()
     {
         Assert.Null(DeviceProblem.Triage(@"PCI\VEN_1002&DEV_67DF&SUBSYS_34171462\4&1", "AMD Radeon RX 580", [@"PCI\CC_030000"], []));

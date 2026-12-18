@@ -242,11 +242,18 @@ internal sealed class Bridge : IDisposable
     private static object SecurityJson()
     {
         var status = DefenderReader.Status();
-        var detections = DefenderReader.Detections().Select(d =>
+        // one row per threat (a file infector is detected once per file), standing where its newest detection says
+        var detections = SecurityReview.Summaries(DefenderReader.Detections(), status.FullScanEnded).Select(t =>
         {
+            var d = t.Latest;
             var v = SecurityReview.Judge(d);
-            bool active = v.Kind == ThreatKind.Danger && (d.Active || d.StillThere.Count > 0);
-            return new { d.Name, severity = SecurityReview.SeverityWords(d.Severity), d.Status, d.At, d.Files, present = d.StillThere, active, kind = v.Kind.ToString(), v.Title, v.Advice };
+            bool active = t.Active && v.Kind == ThreatKind.Danger;
+            return new
+            {
+                d.Name, severity = SecurityReview.SeverityWords(d.Severity), d.Status, d.At, times = t.Detections,
+                fileCount = t.Files.Count, files = t.Files.Take(8).ToList(), present = t.Unresolved.Take(8).ToList(), active,
+                kind = v.Kind.ToString(), v.Title, v.Advice,
+            };
         }).ToList();
         return new { status, days = DefenderReader.Days, detections, infected = detections.Count(x => x.active),
             exclusions = DefenderReader.Exclusions(), remote = DefenderReader.RemotePrograms() };

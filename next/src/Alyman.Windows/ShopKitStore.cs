@@ -180,10 +180,10 @@ public static class ShopKitStore
         if (infected.Count > 0)
         {
             log.Write(LogKind.Bad, "ما رح اعمل الحقيبة: في فيروس حقيقي لسّا على هالكمبيوتر، وممكن ينتقل مع الأدوات للكمبيوتر الجديد");
-            foreach (var d in infected)
+            foreach (var t in infected)
             {
-                log.Write(LogKind.Bad, "  " + d.Name + (d.Active ? "  (Defender بيعتبره نشط)" : string.Empty));
-                foreach (var f in d.StillThere) log.Write(LogKind.Warn, "    لسّا موجود: " + f);
+                log.Write(LogKind.Bad, "  " + t.Latest.Name + "  (" + t.Latest.Status + ")" + (t.Latest.Active ? "  · Defender بيعتبره نشط" : string.Empty));
+                foreach (var f in t.Unresolved.Take(10)) log.Write(LogKind.Warn, "    لسّا موجود وما انتظّف: " + f);
             }
             log.Write(LogKind.Note, "نضّف الكمبيوتر أول: «أمان ويندوز ← خيارات الفحص ← Microsoft Defender Offline»، بعدين فحص كامل. وبعدها جرّب الحقيبة من جديد");
             return JobResult.Done(false);

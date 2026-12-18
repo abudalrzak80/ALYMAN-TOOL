@@ -19,12 +19,23 @@ public enum ThreatKind
 
 /// <summary>One Defender detection, as read from Windows.</summary>
 /// <param name="Active">Defender itself still counts the threat as active (MSFT_MpThreat.IsActive).</param>
-/// <param name="Present">Those of <paramref name="Files"/> that are still on disk now.</param>
+/// <param name="Present">Those of <paramref name="Files"/> that are still on disk now. A file Defender CLEANED is
+/// repaired in place and stays on disk, so this alone never means "still infected".</param>
+/// <param name="StatusId">Defender's ThreatStatusID of this detection (see <see cref="SecurityReview.StatusWords"/>).</param>
+/// <param name="ThreatId">Defender's ThreatID: every detection of the same threat shares it.</param>
 public sealed record Detection(string Name, int Severity, string Status, DateTime? At, IReadOnlyList<string> Files,
-    bool Active = false, IReadOnlyList<string>? Present = null)
+    bool Active = false, IReadOnlyList<string>? Present = null, int StatusId = 0, long ThreatId = 0)
 {
     public IReadOnlyList<string> StillThere => Present ?? [];
 }
+
+/// <summary>
+/// One threat with all its detections: a file infector such as Floxif is detected once per infected file, so a single
+/// virus can make dozens of history entries. Shown and counted once.
+/// </summary>
+/// <param name="Latest">The newest detection: its status is where the threat stands now.</param>
+/// <param name="Unresolved">Files whose own newest detection did not end well (failed, or only detected / allowed) and are still on disk.</param>
+public sealed record ThreatSummary(Detection Latest, int Detections, IReadOnlyList<string> Files, IReadOnlyList<string> Unresolved, bool Active);
 
 /// <summary>A detection explained: what it is, how sure, and what to do.</summary>
 public sealed record ThreatVerdict(ThreatKind Kind, string Title, string Advice);
@@ -127,29 +138,61 @@ public static partial class SecurityReview
     }
 
     /// <summary>
-    /// Real malware that is still there: Defender counts it active, or one of its files is still on disk. While any is,
-    /// nothing is copied off this PC (the shop kit), so it cannot travel to the next one. Machine-learning guesses
-    /// ("Suspect"), shop tools and unwanted programs never block.
+    /// Statuses that leave the threat in place: only detected, allowed by hand, or an action that failed
+    /// (clean, quarantine, remove, allow, abandoned, block). Cleaned, quarantined, removed and blocked are done.
     /// </summary>
-    public static IReadOnlyList<Detection> ActiveInfections(IEnumerable<Detection> detections)
+    public static bool IsUnresolved(int statusId) => statusId is 1 or 5 or (>= 102 and <= 107);
+
+    /// <summary>
+    /// The detections grouped by threat. A threat stands where its newest detection says, and so does each file:
+    /// a failure an hour ago followed by a successful clean is a cleaned file.
+    /// </summary>
+    /// <param name="fullScanEnded">When Defender's last full scan finished: a failed file it did not find again since is clean now.</param>
+    public static IReadOnlyList<ThreatSummary> Summaries(IEnumerable<Detection> detections, DateTime? fullScanEnded = null)
     {
         ArgumentNullException.ThrowIfNull(detections);
-        return detections.Where(d => Judge(d).Kind == ThreatKind.Danger && (d.Active || d.StillThere.Count > 0)).ToList();
+        var list = new List<ThreatSummary>();
+        foreach (var g in detections.GroupBy(d => d.ThreatId != 0 ? d.ThreatId.ToString(System.Globalization.CultureInfo.InvariantCulture) : d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var newestFirst = g.OrderByDescending(d => d.At ?? DateTime.MinValue).ToList();
+            var files = newestFirst.SelectMany(d => d.Files).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // per file: the newest detection that names it decides
+            var unresolved = files.Where(f =>
+                newestFirst.First(d => d.Files.Contains(f, StringComparer.OrdinalIgnoreCase)) is var last
+                && IsUnresolved(last.StatusId) && last.StillThere.Contains(f, StringComparer.OrdinalIgnoreCase)
+                && !(fullScanEnded is { } scan && last.At is { } at && scan > at)).ToList();
+            var latest = newestFirst[0];
+            bool rescanned = fullScanEnded is { } fs && latest.At is { } la && fs > la;
+            bool active = latest.Active || (files.Count == 0 ? IsUnresolved(latest.StatusId) && !rescanned : unresolved.Count > 0);
+            list.Add(new ThreatSummary(latest, newestFirst.Count, files, unresolved, active));
+        }
+        return list.OrderByDescending(t => t.Latest.At ?? DateTime.MinValue).ToList();
     }
+
+    /// <summary>
+    /// Real malware that is still there, as Defender itself sees it: it counts the threat active, or a file's newest
+    /// detection failed and the file is still on disk. A file Defender cleaned stays on disk repaired and does not count.
+    /// While any is, nothing is copied off this PC (the shop kit). Machine-learning guesses, shop tools and unwanted
+    /// programs never block.
+    /// </summary>
+    public static IReadOnlyList<ThreatSummary> ActiveInfections(IEnumerable<Detection> detections, DateTime? fullScanEnded = null) =>
+        Summaries(detections, fullScanEnded).Where(t => t.Active && Judge(t.Latest).Kind == ThreatKind.Danger).ToList();
 
     /// <summary>Defender's ThreatStatusID in words.</summary>
     public static string StatusWords(int status) => status switch
     {
         1 => "انكشف وما انعمل شي",
-        2 => "انشال",
+        2 => "انتظّف (انصلح الملف)",
         3 => "بالحجر الصحي",
         4 => "انحذف",
         5 => "مسموح (إنت سمحتله)",
         6 => "انمنع",
-        102 => "فشل وضعه بالحجر",
-        103 => "فشل حذفه",
-        104 => "فشل السماح فيه",
-        105 => "ما كمل",
+        // Defender's own order (MPTHREAT_STATUS): clean, quarantine, remove, allow failed, abandoned, block failed
+        102 => "فشل تنظيفه",
+        103 => "فشل وضعه بالحجر",
+        104 => "فشل حذفه",
+        105 => "فشل السماح فيه",
+        106 => "ما كمل",
         107 => "فشل منعه",
         _ => "مش معروف",
     };

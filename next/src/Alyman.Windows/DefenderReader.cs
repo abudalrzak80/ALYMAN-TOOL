@@ -4,7 +4,7 @@ using Alyman.Core.Pc;
 namespace Alyman.Windows;
 
 /// <summary>Defender's state on this PC.</summary>
-public sealed record DefenderStatus(bool Available, bool AntivirusOn, bool RealTimeOn, bool TamperProtected, DateTime? SignaturesUpdated);
+public sealed record DefenderStatus(bool Available, bool AntivirusOn, bool RealTimeOn, bool TamperProtected, DateTime? SignaturesUpdated, DateTime? FullScanEnded = null);
 
 /// <summary>
 /// Reads Microsoft Defender through its own WMI provider (root\Microsoft\Windows\Defender, the one Get-MpThreat uses):
@@ -35,12 +35,12 @@ public static class DefenderReader
     {
         try
         {
-            using var all = Query(Ns, "SELECT AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected, AntivirusSignatureLastUpdated FROM MSFT_MpComputerStatus");
+            using var all = Query(Ns, "SELECT AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected, AntivirusSignatureLastUpdated, FullScanEndTime FROM MSFT_MpComputerStatus");
             foreach (ManagementBaseObject o in all)
             {
                 using (o)
                     return new DefenderStatus(true, o["AntivirusEnabled"] is true, o["RealTimeProtectionEnabled"] is true,
-                        o["IsTamperProtected"] is true, When(o["AntivirusSignatureLastUpdated"]));
+                        o["IsTamperProtected"] is true, When(o["AntivirusSignatureLastUpdated"]), When(o["FullScanEndTime"]));
             }
         }
         catch (Exception e) when (e is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
@@ -74,7 +74,8 @@ public static class DefenderReader
                     var files = (d["Resources"] as string[] ?? []).Select(SecurityReview.ResourcePath).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
                     // checked on disk now, whatever the history says: "quarantine failed" may mean the file is still there
                     var present = files.Where(StillOnDisk).ToList();
-                    list.Add(new Detection(name, sev, SecurityReview.StatusWords(Int(d["ThreatStatusID"])), at, files, active, present));
+                    int status = Int(d["ThreatStatusID"]);
+                    list.Add(new Detection(name, sev, SecurityReview.StatusWords(status), at, files, active, present, status, id));
                 }
             }
         }
@@ -94,7 +95,7 @@ public static class DefenderReader
     }
 
     /// <summary>Real malware still on this PC (see SecurityReview.ActiveInfections). Empty when Defender cannot be read.</summary>
-    public static IReadOnlyList<Detection> ActiveInfections() => SecurityReview.ActiveInfections(Detections());
+    public static IReadOnlyList<ThreatSummary> ActiveInfections() => SecurityReview.ActiveInfections(Detections(), Status().FullScanEnded);
 
     /// <summary>Defender's exclusions (paths, processes, extensions), each checked for being too wide.</summary>
     public static IReadOnlyList<ExclusionCheck> Exclusions()

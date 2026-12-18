@@ -88,18 +88,63 @@ public sealed class SecurityReviewTests
         Assert.Contains("حقيبة النقل", v.Advice, StringComparison.Ordinal);
     }
 
+    private const string Dll = @"C:\Users\ALYMAN\AppData\Local\PMT\tools\adb\AdbWinApi.dll";
+    private static readonly DateTime T0 = new(2026, 12, 10, 9, 0, 0, DateTimeKind.Local);
+
+    private static Detection Floxif(int statusId, int hour, string file, bool onDisk, long id = 77) =>
+        new("Virus:Win32/Floxif.H", 5, "", T0.AddHours(hour), [file], Active: false, Present: onDisk ? [file] : [], StatusId: statusId, ThreatId: id);
+
+    [Fact]
+    public void A_file_defender_cleaned_stays_on_disk_and_is_not_an_infection()
+    {
+        // the log's case: 52 entries of the one Floxif, every file repaired in place (status 2) and still there
+        var cleaned = Enumerable.Range(0, 52).Select(i => Floxif(2, i, $@"C:\PMT\f{i % 20}.dll", onDisk: true)).ToList();
+        var all = SecurityReview.Summaries(cleaned);
+        var one = Assert.Single(all);                         // one threat, not 52
+        Assert.Equal(52, one.Detections);
+        Assert.Equal(20, one.Files.Count);
+        Assert.Empty(one.Unresolved);
+        Assert.False(one.Active);
+        Assert.Empty(SecurityReview.ActiveInfections(cleaned));
+    }
+
+    [Fact]
+    public void A_failed_file_still_on_disk_blocks_until_it_is_cleaned()
+    {
+        var failed = Floxif(102, 0, Dll, onDisk: true);       // clean failed
+        Assert.Equal(Dll, Assert.Single(Assert.Single(SecurityReview.ActiveInfections([failed])).Unresolved));
+        // a later successful clean of the same file decides
+        Assert.Empty(SecurityReview.ActiveInfections([failed, Floxif(2, 1, Dll, onDisk: true)]));
+        // the failed copy was deleted by hand
+        Assert.Empty(SecurityReview.ActiveInfections([Floxif(102, 0, Dll, onDisk: false)]));
+        // a full scan after the failure did not find it again
+        Assert.Empty(SecurityReview.ActiveInfections([failed], fullScanEnded: T0.AddDays(1)));
+        Assert.Single(SecurityReview.ActiveInfections([failed], fullScanEnded: T0.AddDays(-1)));
+    }
+
     [Fact]
     public void Only_real_malware_that_is_still_there_blocks()
     {
-        const string Dll = @"C:\Users\ALYMAN\AppData\Local\PMT\tools\adb\AdbWinApi.dll";
-        var stillThere = new Detection("Virus:Win32/Floxif.H", 5, "", null, [Dll], Active: false, Present: [Dll]);
-        var cleaned = new Detection("Virus:Win32/Floxif.H", 5, "", null, [@"C:\PMT\tools\adb\AdbWinApi.dll"], Active: false, Present: []);
-        var activeNoFile = new Detection("Backdoor:Win32/Bladabindi.A", 5, "", null, [], Active: true);
-        var shopTool = new Detection("HackTool:Win32/Crack", 4, "", null, [Dll], Active: true, Present: [Dll]);
-        var guess = new Detection("Trojan:Win32/Wacatac.B!ml", 4, "", null, [Dll], Active: true, Present: [Dll]);
+        var activeNoFile = new Detection("Backdoor:Win32/Bladabindi.A", 5, "", T0, [], Active: true, ThreatId: 1);
+        var shopTool = new Detection("HackTool:Win32/Crack", 4, "", T0, [Dll], Active: true, Present: [Dll], StatusId: 1, ThreatId: 2);
+        var guess = new Detection("Trojan:Win32/Wacatac.B!ml", 4, "", T0, [Dll], Active: true, Present: [Dll], StatusId: 1, ThreatId: 3);
+        var quarantined = new Detection("Trojan:Win32/Emotet.A", 5, "", T0, [Dll], Present: [], StatusId: 3, ThreatId: 4);
 
-        var blocking = SecurityReview.ActiveInfections([stillThere, cleaned, activeNoFile, shopTool, guess]);
-        Assert.Equal([stillThere, activeNoFile], blocking);
-        Assert.Empty(SecurityReview.ActiveInfections([cleaned]));             // removed: the kit may go
+        var blocking = SecurityReview.ActiveInfections([activeNoFile, shopTool, guess, quarantined]);
+        Assert.Equal(activeNoFile, Assert.Single(blocking).Latest);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(6, false)]
+    [InlineData(102, true)]
+    [InlineData(107, true)]
+    public void Status_words_follow_defender(int id, bool unresolved)
+    {
+        Assert.Equal(unresolved, SecurityReview.IsUnresolved(id));
+        Assert.False(string.IsNullOrEmpty(SecurityReview.StatusWords(id)));
     }
 }
