@@ -20,7 +20,12 @@ public static class PhoneIdentityReader
     private static AdbClient? _tools;
 
     /// <summary>One identity per instance ID. The note (when no model) is set only on the phone's first row, so it shows once.</summary>
-    public static async Task<Dictionary<string, PhoneIdentity>> ReadAsync(string stationRoot, IReadOnlyList<UsbDevice> phones, CancellationToken ct)
+    /// <param name="probe">
+    /// May ask the phone itself (Samsung Download "DVIF" on its port, fastboot getvar). Only while ALYMAN is the window
+    /// in front: then the technician is working here. In the background another tool (Odin, Chimera, TFT…) may be about
+    /// to open that same port or fastboot device, and must find it free; only what Windows already knows is read.
+    /// </param>
+    public static async Task<Dictionary<string, PhoneIdentity>> ReadAsync(string stationRoot, IReadOnlyList<UsbDevice> phones, bool probe, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(phones);
         var present = phones.Select(p => p.InstanceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -31,7 +36,7 @@ public static class PhoneIdentityReader
         {
             var rows = group.ToList();
             var known = rows.Select(r => Cache.GetValueOrDefault(r.InstanceId)).FirstOrDefault(x => x is not null);
-            var id = known ?? await ReadOneAsync(stationRoot, rows, ct).ConfigureAwait(false);
+            var id = known ?? await ReadOneAsync(stationRoot, rows, probe, ct).ConfigureAwait(false);
             if (id.Model.Length > 0) foreach (var r in rows) Cache[r.InstanceId] = id;
             for (int i = 0; i < rows.Count; i++)
                 result[rows[i].InstanceId] = i == 0 || id.Model.Length > 0 ? id : PhoneIdentity.None(string.Empty);
@@ -48,14 +53,14 @@ public static class PhoneIdentityReader
         return serial.Length > 0 ? (Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(d.InstanceId) ?? string.Empty) + "|" + serial : d.InstanceId;
     }
 
-    private static async Task<PhoneIdentity> ReadOneAsync(string stationRoot, List<UsbDevice> rows, CancellationToken ct)
+    private static async Task<PhoneIdentity> ReadOneAsync(string stationRoot, List<UsbDevice> rows, bool probe, CancellationToken ct)
     {
         var mode = rows[0].Phone;
         PhoneIdentity? id = null;
-        if (mode is { Brand: "Samsung" } && mode.Mode.StartsWith("Download", StringComparison.Ordinal)
+        if (probe && mode is { Brand: "Samsung" } && mode.Mode.StartsWith("Download", StringComparison.Ordinal)
             && rows.FirstOrDefault(r => r.ComPort.Length > 0) is { } port)
             id = await Task.Run(() => PhoneIdentify.FromDvif(Dvif(port.ComPort)), ct).ConfigureAwait(false);
-        else if (mode is { Mode: "Fastboot" } && rows.Select(r => PhoneIdentify.SerialOf(r.InstanceId)).FirstOrDefault(s => s.Length > 0) is { } serial)
+        else if (probe && mode is { Mode: "Fastboot" } && rows.Select(r => PhoneIdentify.SerialOf(r.InstanceId)).FirstOrDefault(s => s.Length > 0) is { } serial)
             id = PhoneIdentify.FromFastboot(await FastbootProductAsync(stationRoot, serial, ct).ConfigureAwait(false));
         id ??= FromWindows(rows);
         id ??= rows.Select(r => PhoneIdentify.FromUsbName(r.Model)).FirstOrDefault(x => x is not null);
@@ -103,7 +108,7 @@ public static class PhoneIdentityReader
         if (id is null)
         {
             // nothing from the phone itself: what the quiet reads know, else why not
-            id = await ReadOneAsync(stationRoot, rows, ct).ConfigureAwait(false);
+            id = await ReadOneAsync(stationRoot, rows, probe: true, ct).ConfigureAwait(false);
             if (id.Model.Length == 0)
                 id = PhoneIdentity.None(ports.Count == 0
                     ? "الجوال ما فتح منفذ مودم (COM) وهو بهالوضع، فما في طريقة أسأله فيها. شوف الموديل على الملصق أو بعلبته"

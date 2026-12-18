@@ -35,6 +35,9 @@ internal sealed class Bridge : IDisposable
     private CancellationTokenSource? _job;
     private int _jobId;
 
+    /// <summary>A job (driver install, repair…) is running now.</summary>
+    public bool Busy { get { lock (_jobGate) return _job is not null; } }
+
     /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
     /// <param name="restart">Starts the app again (after an update was installed).</param>
     /// <param name="updates">The silent update, for the About page.</param>
@@ -269,6 +272,8 @@ internal sealed class Bridge : IDisposable
         key = r.Entry.Key, label = r.Entry.Label, state = r.State, instanceId = r.InstanceId,
         kept = r.Entry.Description, keptProvider = r.Entry.Provider, keptVersion = r.Entry.Version, learnedAt = r.Entry.LearnedAt,
         now = r.NowDescription, nowProvider = r.NowProvider,
+        // put back by itself only when that cannot cut off a flashing tool that is using the phone now
+        autoRestore = AutoHeal.AutoMayRestore(Alyman.Core.Devices.PhoneModes.Identify(r.InstanceId)?.Service == true, r.Working),
     };
 
     private static string? GuardKey(JsonElement args)
@@ -322,6 +327,10 @@ internal sealed class Bridge : IDisposable
             "pcdrivers.install" => ChosenUpdates(arg) is { Count: > 0 } updates
                 ? (log, ct) => PcDriverUpdates.InstallAsync(_stationRoot, updates, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
+            // started by the page itself when a device arrives without a driver: never cuts off another flashing tool
+            "pc.autoheal" => Mtp.IsValidInstanceId(arg)
+                ? (log, ct) => AutoHealer.HealAsync(_stationRoot, arg, log, ct, gentle: true)
+                : throw new BridgeException("جهاز غير صالح"),
             "pc.heal" => arg.Length == 0
                 ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
                 : Mtp.IsValidInstanceId(arg)

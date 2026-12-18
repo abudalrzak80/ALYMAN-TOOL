@@ -15,7 +15,19 @@ internal sealed class MainForm : Form
     private readonly Bridge _bridge;
     private readonly UpdateService _updates;
     private readonly CancellationTokenSource _closing = new();
-    private readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = 1200 };
+    private readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = FrontPoll };
+    /// <summary>A device was plugged, unplugged or changed: Windows says so (WM_DEVICECHANGE); a scan follows shortly.</summary>
+    private readonly System.Windows.Forms.Timer _kick = new() { Interval = 400 };
+    private readonly NotifyIcon _tray;
+    private readonly ToolStripMenuItem _startupItem;
+    private const int FrontPoll = 1200, BackPoll = 4000;
+    /// <summary>True only for a real exit (the tray menu, an update restart): closing the window otherwise hides it.</summary>
+    private bool _exiting;
+    private bool _toldTray;
+    /// <summary>A phone's model is still unknown because it could not be asked in the background: ask when in front.</summary>
+    private bool _needProbe;
+    private HashSet<string>? _seenPhones;
+    private bool _kickAgain;
     private string _lastUsb = string.Empty;
     private bool _usbBusy;
     /// <summary>0 while this start is a new version on trial that has not yet shown its page; 1 otherwise.</summary>
@@ -25,7 +37,8 @@ internal sealed class MainForm : Form
     /// True only when this start is a new version on trial (Updater.Startup said so). Only then does the page's
     /// first message confirm it: an update staged during this run must keep its own trial marker.
     /// </param>
-    public MainForm(bool onTrial)
+    /// <param name="startHidden">Started at logon (--tray): straight to the icon beside the clock, no window.</param>
+    public MainForm(bool onTrial, bool startHidden = false)
     {
         _confirmed = onTrial ? 0 : 1;
         Text = "ALYMAN TOOL — اليمان للاتصالات";
@@ -37,11 +50,126 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(0x0B, 0x0D, 0x12);    // the page's dark background: no white flash before it loads
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_web);
-        _updates = new UpdateService(s => PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json)));
+        _updates = new UpdateService(s =>
+        {
+            PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json));
+            OnUi(RestartIfIdleInBackground);
+        });
         _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart), _updates);
+        _tray = BuildTray(out _startupItem);
         _usbTimer.Tick += async (_, _) => await PollUsbAsync().ConfigureAwait(true);
+        _kick.Tick += async (_, _) => { _kick.Stop(); await PollUsbAsync().ConfigureAwait(true); };
         Load += async (_, _) => await StartAsync().ConfigureAwait(true);
-        FormClosing += (_, _) => { _usbTimer.Stop(); _closing.Cancel(); };
+        // back in front: a phone that could not be asked in the background is asked now
+        Activated += (_, _) => { if (_needProbe) { _lastUsb = string.Empty; Kick(); } };
+        FormClosing += (_, e) =>
+        {
+            // the X (or Alt+F4) keeps ALYMAN running beside the clock; only the tray menu or an update really closes it
+            if (!_exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideToTray(); return; }
+            _usbTimer.Stop();
+            _kick.Stop();
+            _closing.Cancel();
+            _tray.Visible = false;
+        };
+        if (startHidden)
+        {
+            WindowState = FormWindowState.Minimized;
+            Shown += (_, _) => { HideToTray(quiet: true); WindowState = FormWindowState.Normal; };
+        }
+    }
+
+    private NotifyIcon BuildTray(out ToolStripMenuItem startup)
+    {
+        var menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
+        menu.Items.Add("افتح ALYMAN", null, (_, _) => ShowFromTray());
+        var item = startup = new ToolStripMenuItem("يقلع مع ويندوز بالخلفية") { Enabled = AppUpdate.ExePath is not null };
+        item.Click += async (_, _) => await ToggleStartupAsync(item).ConfigureAwait(true);
+        menu.Items.Add(item);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("إغلاق نهائي", null, (_, _) => ExitForGood());
+        var tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "ALYMAN TOOL", ContextMenuStrip = menu, Visible = true };
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+        tray.BalloonTipClicked += (_, _) => ShowFromTray();
+        return tray;
+    }
+
+    private void Kick() { _kick.Stop(); _kick.Start(); }
+
+    private void OnUi(Action a)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(a); }
+        catch (InvalidOperationException) { }      // the window is closing
+    }
+
+    /// <summary>Into the background: the window goes, the icon beside the clock stays, and USB is still watched.</summary>
+    private void HideToTray(bool quiet = false)
+    {
+        Hide();
+        _usbTimer.Interval = BackPoll;      // a plug is still seen at once (WM_DEVICECHANGE); the poll is only a safety net
+        try { if (_web.CoreWebView2 is { } c) c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; }
+        catch (InvalidOperationException) { }
+        if (!quiet && !_toldTray)
+        {
+            _toldTray = true;
+            _tray.ShowBalloonTip(6000, "ALYMAN شغّال بالخلفية",
+                "أي جوال بتوصله بيتعرّف لحاله وبيطلعلك إشعار. ما بيلمس أي جوال شغّالة عليه أداة تانية.\nليرجع: كبسة على الأيقونة جنب الساعة. للإغلاق: كبسة يمين ← إغلاق نهائي",
+                ToolTipIcon.Info);
+        }
+        RestartIfIdleInBackground();
+    }
+
+    private void ShowFromTray()
+    {
+        if (IsDisposed) return;
+        _usbTimer.Interval = FrontPoll;
+        try { if (_web.CoreWebView2 is { } c) c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; }
+        catch (InvalidOperationException) { }
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>A new version is ready and nobody is looking: start it now, in the background again, when no job runs.</summary>
+    private void RestartIfIdleInBackground()
+    {
+        if (Visible || _exiting || !_updates.Ready || _bridge.Busy) return;
+        AppLog.Info("نسخة جديدة جاهزة والبرنامج بالخلفية: إعادة تشغيل هادية");
+        Restart();
+    }
+
+    /// <summary>The tray menu's «إغلاق نهائي». A running job (a driver install) is asked about first.</summary>
+    private void ExitForGood()
+    {
+        if (_bridge.Busy && MessageBox.Show("في مهمة شغّالة هلّق (تركيب تعريف أو إصلاح)، وإذا سكّرت بتوقف بنصها.\n\nأكيد بدك تسكّر ALYMAN؟", "ALYMAN",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != DialogResult.Yes)
+            return;
+        Quit();
+    }
+
+    private void Quit()
+    {
+        _exiting = true;
+        Close();
+    }
+
+    private async Task ToggleStartupAsync(ToolStripMenuItem item)
+    {
+        if (AppUpdate.ExePath is not { } exe) return;
+        bool want = !item.Checked;
+        item.Enabled = false;
+        string? why = await Task.Run(() => AutoStart.SetAsync(want, exe)).ConfigureAwait(true);
+        item.Enabled = true;
+        if (why is null)
+        {
+            item.Checked = want;
+            AppLog.Info(want ? "صار يقلع مع ويندوز بالخلفية" : "ما عاد يقلع مع ويندوز");
+        }
+        else
+        {
+            AppLog.Warn("يقلع مع ويندوز: " + why);
+            _tray.ShowBalloonTip(5000, "ALYMAN", want ? "ما قدرت خلّيه يقلع مع ويندوز" : "ما قدرت لغي الإقلاع مع ويندوز", ToolTipIcon.Warning);
+        }
     }
 
     /// <summary>
@@ -73,18 +201,17 @@ internal sealed class MainForm : Form
     {
         if (ShowMessage != 0 && m.Msg == ShowMessage)
         {
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Show();
-            Activate();
+            ShowFromTray();
             AppLog.Info("انطلب فتح البرنامج مرة تانية، رجعت النافذة المفتوحة لقدّام");
             return;
         }
+        if (m.Msg == NativeMethods.DeviceChange && !_exiting) Kick();
         base.WndProc(ref m);
     }
 
     private static class NativeMethods
     {
-        public const int UseImmersiveDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36;
+        public const int UseImmersiveDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36, DeviceChange = 0x0219;
         public static readonly IntPtr HwndBroadcast = new(0xFFFF);
         public const int AsfwAny = -1;
 
@@ -102,12 +229,19 @@ internal sealed class MainForm : Form
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         public static extern bool AllowSetForegroundWindow(int processId);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
 #pragma warning restore SYSLIB1054
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _usbTimer.Dispose(); _closing.Dispose(); _web.Dispose(); _bridge.Dispose(); _updates.Dispose(); }
+        if (disposing)
+        {
+            _usbTimer.Dispose(); _kick.Dispose(); _closing.Dispose(); _web.Dispose(); _bridge.Dispose(); _updates.Dispose();
+            _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -124,7 +258,7 @@ internal sealed class MainForm : Form
             AppLog.Error("WebView2 غير مثبّت");
             // nothing to install by hand: the program fetches Microsoft's own installer, checks its signature and runs it
             if (await WebView2Setup.OfferAsync(this).ConfigureAwait(true) && AppUpdate.ExePath is not null) { Restart(); return; }
-            Close();
+            Quit();
             return;
         }
 
@@ -144,8 +278,11 @@ internal sealed class MainForm : Form
         };
         core.WebMessageReceived += OnMessage;
         core.Navigate(Origin + "/index.html");
+        if (!Visible) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;     // started at logon, beside the clock
         _usbTimer.Start();
         _ = Task.Run(() => _updates.RunAsync(_closing.Token));
+        try { _startupItem.Checked = await Task.Run(() => AutoStart.IsOnAsync(_closing.Token)).ConfigureAwait(true); }
+        catch (OperationCanceledException) { }
         // adb and fastboot: fetched from Google by the program itself when missing, and kept up to date once a week
         _ = Task.Run(async () =>
         {
@@ -175,8 +312,10 @@ internal sealed class MainForm : Form
     {
         if (AppUpdate.ExePath is not { } exe) return;
         AppLog.Info("إعادة تشغيل لتفعيل التحديث");
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = SingleInstance.RestartArg })?.Dispose();
-        Close();
+        // hidden beside the clock it comes back hidden: nobody is interrupted by a window popping up
+        string args = SingleInstance.RestartArg + (Visible ? string.Empty : " " + Alyman.Core.Pc.StartupTask.TrayArg);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = args })?.Dispose();
+        Quit();
     }
 
     /// <summary>Serves the page from resources inside the exe; nothing is read from disk.</summary>
@@ -243,7 +382,7 @@ internal sealed class MainForm : Form
     /// </summary>
     private async Task PollUsbAsync()
     {
-        if (_usbBusy) return;
+        if (_usbBusy) { _kickAgain = true; return; }     // a change during a scan is scanned right after it
         _usbBusy = true;
         try
         {
@@ -256,7 +395,7 @@ internal sealed class MainForm : Form
             _lastUsb = json;
             Post(json);
 
-            var (links, swapped) = await Task.Run(() =>
+            var (links, swapped, notPhones) = await Task.Run(() =>
             {
                 UsbLinkReader.Keep(phones.Select(p => p.InstanceId));
                 // a phone maker's keyboard, mouse, monitor hub or camera is no phone: when any part of a device is a
@@ -269,10 +408,14 @@ internal sealed class MainForm : Form
                         Alyman.Core.Devices.UsbLinkAdvice.ExpectsHighSpeed(p.Phone), key is null ? 0 : _links.Drops(key, now));
                     return new { p.InstanceId, v.Level, v.Chip, v.Advice };
                 }).ToList();
-                return (l, GuardStore.Observe(AppContext.BaseDirectory, list));
+                return (l, GuardStore.Observe(AppContext.BaseDirectory, list), notPhones);
             }, _closing.Token).ConfigureAwait(true);
-            // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot
-            var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, _closing.Token).ConfigureAwait(true);
+            // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot.
+            // The phone itself is asked only while ALYMAN is in front (see PhoneIdentityReader.ReadAsync)
+            bool probe = Visible && WindowState != FormWindowState.Minimized && NativeMethods.GetForegroundWindow() == Handle;
+            var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, probe, _closing.Token).ConfigureAwait(true);
+            _needProbe = !probe && idents.Values.Any(i => i.Model.Length == 0);
+            Announce(phones, notPhones, idents);
             Post(System.Text.Json.JsonSerializer.Serialize(new
             {
                 ev = "ident",
@@ -286,6 +429,39 @@ internal sealed class MainForm : Form
         catch (System.Management.ManagementException) { }
         catch (System.Runtime.InteropServices.COMException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("مراقبة USB: " + e.Message); }
-        finally { _usbBusy = false; }
+        finally
+        {
+            _usbBusy = false;
+            if (_kickAgain && !_exiting) { _kickAgain = false; Kick(); }
+        }
+    }
+
+    /// <summary>
+    /// In the background, a phone that arrives (or switches mode) is told beside the clock: who it is and whether its
+    /// driver works. A Windows notification only: it never takes the focus from the tool in front.
+    /// </summary>
+    private void Announce(List<UsbDevice> phones, HashSet<string> notPhones, Dictionary<string, Alyman.Core.Phone.PhoneIdentity> idents)
+    {
+        static string Whole(UsbDevice d) => Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(d.InstanceId) ?? d.InstanceId;
+        var now = phones
+            .Where(p => p.Phone is { Brand: not "UsbDk" } && !notPhones.Contains(Whole(p)))     // UsbDk: Chimera holding a phone, not a new one
+            .GroupBy(p => Whole(p) + "|" + p.Phone!.Label, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        var before = _seenPhones;
+        _seenPhones = now.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (before is null || Visible) return;          // the first look at start is no arrival; in front the page shows it
+        var fresh = now.Where(kv => !before.Contains(kv.Key)).Select(kv => kv.Value).ToList();
+        if (fresh.Count == 0) return;
+        var wholesBefore = before.Select(k => k[..k.LastIndexOf('|')]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool allOk = fresh.All(rows => rows.All(r => r.DriverOk));
+        var lines = fresh.Take(3).Select(rows =>
+        {
+            string model = rows.Select(r => idents.GetValueOrDefault(r.InstanceId)?.Model).FirstOrDefault(m => !string.IsNullOrEmpty(m)) ?? string.Empty;
+            string what = (model.Length > 0 ? model + " · " : string.Empty) + rows[0].Phone!.Label;
+            return what + (rows.All(r => r.DriverOk) ? "  ✔ التعريف شغّال" : "  ✖ ناقصه تعريف");
+        });
+        string title = fresh.Count > 1 ? "انوصل " + fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " أجهزة"
+            : wholesBefore.Contains(Whole(fresh[0][0])) ? "الجوال بدّل وضعه" : "انوصل جوال";
+        _tray.ShowBalloonTip(6000, title, string.Join("\n", lines) + (allOk ? string.Empty : "\nكبسة هون لتفتح ALYMAN"), allOk ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
 }

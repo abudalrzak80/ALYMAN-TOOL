@@ -97,4 +97,38 @@ public class AutoHealTests
         Assert.Equal("ok", AutoHeal.State(0));
         Assert.Equal("code 28", AutoHeal.State(28));
     }
+
+    [Theory]
+    [InlineData(@"USB\VID_05C6&PID_9008\5&1", 28, true)]     // EDL with no driver: nobody can use it, give it one
+    [InlineData(@"USB\VID_0E8D&PID_0003\5&1", 1, true)]
+    [InlineData(@"USB\VID_05C6&PID_9008\5&1", 10, false)]    // has a driver: maybe another tool's, hands off
+    [InlineData(@"USB\VID_04E8&PID_685D\5&1", 52, false)]
+    [InlineData(@"USB\VID_04E8&PID_6860&MI_01\6&1", 10, false)]
+    [InlineData(@"USBDK\SOMETHING\1", 10, false)]
+    [InlineData(@"USB\VID_046D&PID_C52B\5&1", 10, true)]     // not a phone (a mouse receiver): repaired as before
+    [InlineData(@"PCI\VEN_10EC&DEV_8168\4&1", 31, true)]
+    public void On_its_own_a_phone_that_has_a_driver_is_left_alone(string id, int code, bool may)
+        => Assert.Equal(may, AutoHeal.AutoMayTouch(id, code));
+
+    [Fact]
+    public void The_guard_puts_back_by_itself_only_when_no_tool_can_be_using_the_phone()
+    {
+        Assert.False(AutoHeal.AutoMayRestore(service: true, working: true));    // EDL on WinUSB that works: maybe a tool's choice
+        Assert.True(AutoHeal.AutoMayRestore(service: true, working: false));
+        Assert.True(AutoHeal.AutoMayRestore(service: false, working: true));    // MTP/ADB swapped by Windows Update
+    }
+
+    [Fact]
+    public void The_logon_task_never_stops_and_needs_no_prompt()
+    {
+        string xml = StartupTask.Xml(@"DESKTOP-1\Abu & Zain", @"C:\ALYMAN\ALYMAN.exe");
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        System.Xml.Linq.XNamespace t = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        Assert.Equal("PT0S", doc.Descendants(t + "ExecutionTimeLimit").Single().Value);           // not the 3-day default
+        Assert.Equal("HighestAvailable", doc.Descendants(t + "RunLevel").Single().Value);          // admin without a UAC prompt
+        Assert.Equal("false", doc.Descendants(t + "DisallowStartIfOnBatteries").Single().Value);
+        Assert.Equal(@"DESKTOP-1\Abu & Zain", doc.Descendants(t + "UserId").First().Value);
+        Assert.Equal(@"C:\ALYMAN\ALYMAN.exe", doc.Descendants(t + "Command").Single().Value);
+        Assert.Equal(StartupTask.TrayArg, doc.Descendants(t + "Arguments").Single().Value);
+    }
 }

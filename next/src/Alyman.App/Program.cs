@@ -14,12 +14,13 @@ internal static class Program
         // one copy only: opened again by mistake, it says so and brings the open window to the front.
         // A copy started by the program itself (after an update) waits for the old one to finish closing.
         bool restarted = Array.IndexOf(args, SingleInstance.RestartArg) >= 0;
+        // --tray: started at logon (or after a quiet update in the background): straight to the icon beside the clock
+        bool tray = Array.IndexOf(args, Alyman.Core.Pc.StartupTask.TrayArg) >= 0;
         using var single = SingleInstance.TryTake(SingleInstance.Name, restarted ? SingleInstance.RestartWait : TimeSpan.Zero);
         if (single is null)
         {
-            MessageBox.Show("برنامج ALYMAN مفتوح أصلاً.\n\nما انفتحت نسخة تانية، حتى ما يشتغلوا نسختين سوا بالخلفية.\nاكبس «موافق» وبتطلعلك النافذة المفتوحة.",
-                "ALYMAN", MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
-            MainForm.WakeOpenCopy();
+            // already running (often hidden beside the clock): opening it again just brings that window back
+            if (!tray) MainForm.WakeOpenCopy();
             return;
         }
 
@@ -47,11 +48,12 @@ internal static class Program
             if (start.State == StartupState.RolledBack)
             {
                 AppLog.Warn($"النسخة {start.Version} لم تفتح {Updater.MaxTrialStarts} مرات، رجعت النسخة السابقة");
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = SingleInstance.RestartArg })?.Dispose();
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
+                { UseShellExecute = true, Arguments = SingleInstance.RestartArg + (tray ? " " + Alyman.Core.Pc.StartupTask.TrayArg : string.Empty) })?.Dispose();
                 return;
             }
         }
-        Application.Run(new MainForm(onTrial));
+        Application.Run(new MainForm(onTrial, tray));
         AppLog.Info("إغلاق");
     }
 }

@@ -66,6 +66,7 @@ public static class PhoneModes
         new(0x05AC, null, M("Apple", "iPhone / iPad", DriverFamily.Apple)),
 
         new(0x2717, null, M("Xiaomi", "MTP / ADB", DriverFamily.Adb)),
+        new(0x12D1, [0x3609], M("Huawei", "Testpoint (USB COM 1.0)", DriverFamily.Huawei, true, "وضع الصيانة لمعالجات Kirin")),
         new(0x12D1, null, M("Huawei", "HDB / MTP", DriverFamily.Huawei)),
         new(0x339B, null, M("Honor", "HDB / MTP", DriverFamily.Huawei)),
         new(0x22D9, null, M("Oppo / Realme", "", DriverFamily.Adb)),
@@ -79,8 +80,14 @@ public static class PhoneModes
         new(0x0BB4, null, M("HTC", "", DriverFamily.Adb)),
         new(0x0B05, null, M("Asus", "", DriverFamily.Adb)),
         new(0x2E04, null, M("Nokia (HMD)", "", DriverFamily.Adb)),
+        new(0x0421, null, M("Nokia", "", DriverFamily.Adb)),
+        new(0x2A45, null, M("Meizu", "", DriverFamily.Adb)),
+        new(0x1BBB, null, M("Alcatel / TCL", "", DriverFamily.Adb)),
+        new(0x0FCA, null, M("BlackBerry", "", DriverFamily.Adb)),
+        new(0x2AE5, null, M("Fairphone", "", DriverFamily.Adb)),
         new(0x2207, null, M("Rockchip", "Loader / MaskROM", DriverFamily.None, true, "تابلت وأجهزة صينية")),
         new(0x1F3A, null, M("Allwinner", "FEL", DriverFamily.None, true, "تابلت وأجهزة صينية")),
+        new(0x1B8E, null, M("Amlogic", "USB Burning", DriverFamily.None, true, "بوكس وتلفزيون أندرويد: وضع التفليش بأداة USB Burning Tool")),
         new(0x2B23, null, M("UsbDk", "(Chimera)", DriverFamily.UsbDk)),
     ];
 

@@ -5,7 +5,8 @@ using Alyman.Core.Drivers;
 namespace Alyman.Windows;
 
 /// <summary>One kept driver and how its phone stands now. InstanceId is empty while the phone is not plugged in.</summary>
-public sealed record GuardRow(GuardEntry Entry, string State, string InstanceId, string NowDescription, string NowProvider);
+/// <param name="Working">The driver the phone has now works (Device Manager code 0).</param>
+public sealed record GuardRow(GuardEntry Entry, string State, string InstanceId, string NowDescription, string NowProvider, bool Working = false);
 
 /// <summary>
 /// The driver guard on this PC (see <see cref="DriverGuard"/>): learns each working phone driver, notices when
@@ -81,7 +82,7 @@ public static class GuardStore
                 if (state == GuardState.Updated) file = DriverGuard.Learn(file, key, Label(d), now, DateTime.Now);
                 else if (state is GuardState.Replaced or GuardState.Other)
                 {
-                    swapped.Add(new GuardRow(kept, Word(state), d.InstanceId, now.Description, now.Provider));
+                    swapped.Add(new GuardRow(kept, Word(state), d.InstanceId, now.Description, now.Provider, now.Code == 0));
                     if (Told.Add(d.InstanceId + "|" + now.Inf))
                         AppLog.Warn("حارس التعاريف: تعريف " + kept.Label + " انبدّل: كان «" + kept.Description + "» وصار «"
                                 + (now.Description.Length > 0 ? now.Description : "بدون تعريف") + "»");
@@ -104,7 +105,7 @@ public static class GuardStore
             var now = d is null ? null : DeviceProps.Binding(d.InstanceId, d.ErrorCode);
             rows.Add(now is null
                 ? new GuardRow(e, "absent", string.Empty, string.Empty, string.Empty)
-                : new GuardRow(e, Word(DriverGuard.Judge(e, now)), d!.InstanceId, now.Description, now.Provider));
+                : new GuardRow(e, Word(DriverGuard.Judge(e, now)), d!.InstanceId, now.Description, now.Provider, now.Code == 0));
         }
         return rows;
     }

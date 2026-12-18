@@ -58,7 +58,34 @@ public sealed partial class AdbClient
     }
 
     private Task<ProcessResult> Adb(TimeSpan t, CancellationToken ct, params string[] args)
-        => AdbPath is null ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(AdbPath, args, t, ct);
+        => (RunningAdb() ?? AdbPath) is not { } adb ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(adb, args, t, ct);
+
+    private static string? _toldAdb;
+
+    /// <summary>
+    /// The adb.exe whose server is running now, often another flashing tool's own (TFT, Chimera, UnlockTool ship their
+    /// own adb). Talking through that same adb keeps its server: an adb of another version would kill it ("server
+    /// version doesn't match this client") and cut that tool off from the phone. Null when no adb server runs.
+    /// </summary>
+    private static string? RunningAdb()
+    {
+        string? found = null;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("adb"))
+        {
+            using (p)
+            {
+                if (found is not null) continue;
+                try { if (p.MainModule?.FileName is { } f && File.Exists(f)) found = f; }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { }
+            }
+        }
+        if (found is not null && !string.Equals(found, _toldAdb, StringComparison.OrdinalIgnoreCase))
+        {
+            _toldAdb = found;
+            AppLog.Info("adb: في سيرفر adb شغّال، رح استعمله هو نفسه حتى ما يتسكّر على الأداة يلي شغّلته: " + found);
+        }
+        return found;
+    }
 
     private Task<ProcessResult> Shell(string serial, TimeSpan t, CancellationToken ct, params string[] cmd)
         => Adb(t, ct, ["-s", serial, "shell", .. cmd]);

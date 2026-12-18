@@ -159,7 +159,8 @@
     }
     const d = healQueue.shift();
     // refused (another job won the race): the device goes back to the front of the queue, not lost
-    startJob('pc.heal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null)
+    // pc.autoheal: a phone that has a driver is never touched by itself (another flashing tool may be using it)
+    startJob('pc.autoheal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null)
       .then((started) => { if (!started) healQueue.unshift(d); });
   }
   async function autoPrepare() {
@@ -335,7 +336,8 @@
       if (last && Date.now() - last < 10 * 60 * 1000) continue;
       guardTold.set(r.instanceId + '|' + r.now, Date.now());
       fresh = true;
-      if (r.state === 'replaced' && autoHeal) {
+      // never by itself on a phone in a flash mode whose driver works now: a flashing tool may have chosen it
+      if (r.state === 'replaced' && autoHeal && r.autoRestore !== false) {
         // the guard knows the exact driver: it goes before the general repair of the same device
         const i = healQueue.findIndex((q) => q.instanceId === r.instanceId);
         if (i >= 0) healQueue.splice(i, 1);

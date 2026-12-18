@@ -129,7 +129,11 @@ public static class AutoHealer
     }
 
     /// <summary>Heals one device (its instance ID) or, with null, every device with a yellow mark now.</summary>
-    public static async Task<JobResult> HealAsync(string stationRoot, string? instanceId, IJobLog log, CancellationToken ct)
+    /// <param name="gentle">
+    /// Started by itself on connect (nobody clicked): a phone that already has a driver is left alone, and no phone is
+    /// removed or restarted, so a flashing tool that is working on it now is never cut off (see AutoHeal.AutoMayTouch).
+    /// </param>
+    public static async Task<JobResult> HealAsync(string stationRoot, string? instanceId, IJobLog log, CancellationToken ct, bool gentle = false)
     {
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "الإصلاح التلقائي: كل خطوة بتتأكد من مدير الأجهزة");
@@ -157,7 +161,7 @@ public static class AutoHealer
 
         string driversDir = Path.Combine(stationRoot, "Drivers");
         var links = new List<JobLink>();
-        int healed = 0, left = 0, notDriver = 0;
+        int healed = 0, left = 0, notDriver = 0, leftAlone = 0;
         bool restart = false;
 
         foreach (var id in targets)
@@ -179,8 +183,15 @@ public static class AutoHealer
                 continue;
             }
 
-            var started = System.Diagnostics.Stopwatch.StartNew();
             var mode = PhoneModes.Identify(id);
+            if (gentle && !AutoHeal.AutoMayTouch(id, dev.Code))
+            {
+                log.Write(LogKind.Info, "ما لمسته تلقائياً: " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]"));
+                log.Write(LogKind.Note, "  إله تعريف (رمز " + N(dev.Code) + ")، وممكن أداة تانية عم تشتغل عليه هلّق. لإصلاحه: اكبس «إصلاح» جنبه");
+                leftAlone++;
+                continue;
+            }
+            var started = System.Diagnostics.Stopwatch.StartNew();
             var (meaning, _) = DeviceProblem.Explain(dev.Code);
             log.Write(LogKind.Head, "■ " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]") + "  ·  رمز " + N(dev.Code) + ": " + meaning);
             if (dev.Ids.Count > 0) log.Write(LogKind.Info, "  المعرّف: " + dev.Ids[0]);
@@ -209,7 +220,8 @@ public static class AutoHealer
             bool fixedIt = false;
 
             // 1) the repair that matches the code
-            if (action is HealAction.Reinstall or HealAction.Filters or HealAction.Enable or HealAction.Restart)
+            // on its own, a phone is never removed or restarted: only given the driver it lacks
+            if ((action is HealAction.Reinstall or HealAction.Filters or HealAction.Enable or HealAction.Restart) && !(gentle && mode is not null))
             {
                 log.Write(LogKind.Progress, "الخطوة 1: إصلاح حسب نوع العطل…");
                 switch (action)
@@ -346,7 +358,8 @@ public static class AutoHealer
         WriteNeeds(needFile, needs);
         links.Add(new JobLink("folder", driversDir, "افتح مجلد Drivers"));
         Directory.CreateDirectory(driversDir);
-        log.Write(left == 0 ? LogKind.Ok : LogKind.Warn, "انحلّ " + N(healed) + " · ما انحلّ " + N(left) + (notDriver > 0 ? " · مش مشكلة تعريف " + N(notDriver) : string.Empty));
+        log.Write(left == 0 ? LogKind.Ok : LogKind.Warn, "انحلّ " + N(healed) + " · ما انحلّ " + N(left) + (notDriver > 0 ? " · مش مشكلة تعريف " + N(notDriver) : string.Empty)
+            + (leftAlone > 0 ? " · تركته لإيدك " + N(leftAlone) : string.Empty));
         if (restart) log.Write(LogKind.Note, "يلزم إعادة تشغيل الكمبيوتر لإكمال التثبيت");
         return new JobResult(left == 0, restart, links);
     }

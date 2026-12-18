@@ -50,8 +50,15 @@ public static class ModeDrivers
             ("Sideload / Recovery", @"USB\VID_18D1&PID_D001")),
         P("uart", "كابلات وعلب السيريال",
             ("CH340 / CH341", @"USB\VID_1A86&PID_7523"),
+            ("CH341 (سيريال)", @"USB\VID_1A86&PID_5523"),
+            ("CH343", @"USB\VID_1A86&PID_55D3"),
+            ("CH9102", @"USB\VID_1A86&PID_55D4"),
             ("Silicon Labs CP210x", @"USB\VID_10C4&PID_EA60"),
+            ("Silicon Labs CP2105", @"USB\VID_10C4&PID_EA70"),
             ("FTDI", @"USB\VID_0403&PID_6001"),
+            ("FTDI FT2232", @"USB\VID_0403&PID_6010"),
+            ("FTDI FT232H", @"USB\VID_0403&PID_6014"),
+            ("FTDI FT231X", @"USB\VID_0403&PID_6015"),
             ("Prolific PL2303", @"USB\VID_067B&PID_2303")),
     ];
 

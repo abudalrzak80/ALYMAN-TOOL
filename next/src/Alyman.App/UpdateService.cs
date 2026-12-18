@@ -25,6 +25,9 @@ internal sealed class UpdateService : IDisposable
         _gate.Dispose();
     }
 
+    /// <summary>A new version is in place and starts with the next start.</summary>
+    public bool Ready { get { lock (_state) return _ready is not null; } }
+
     public object Status()
     {
         lock (_state)

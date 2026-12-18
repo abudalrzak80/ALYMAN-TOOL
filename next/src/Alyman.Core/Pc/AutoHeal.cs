@@ -33,6 +33,20 @@ public sealed record NeededDriver(string Id, string Name, string Mode, IReadOnly
 /// </summary>
 public static partial class AutoHeal
 {
+    /// <summary>
+    /// Living next to other flashing tools (Chimera, Pandora, TFT, UnlockTool…): what ALYMAN may do by itself, when
+    /// nobody clicked. A phone that has a driver (working or failing) may be in another tool's hands right now, and
+    /// removing, restarting or rebinding it would cut that tool off; only a phone with no driver at all (codes 1, 28)
+    /// is given one. Anything that is not a phone is repaired as before.
+    /// </summary>
+    public static bool AutoMayTouch(string? instanceId, int code) => Alyman.Core.Devices.PhoneModes.Identify(instanceId) is null || code is 1 or 28;
+
+    /// <summary>
+    /// Whether the driver guard may put a kept driver back by itself: never on a phone in a flash mode whose current
+    /// driver works (a flashing tool may have chosen it and be using it now). A driver that does not work is fair game.
+    /// </summary>
+    public static bool AutoMayRestore(bool service, bool working) => !(service && working);
+
     public static HealAction ActionFor(int code) => code switch
     {
         14 or 21 or 38 or 46 or 54 or 56 => HealAction.Reboot,
