@@ -83,6 +83,22 @@ jobs:
       - name: Publish the exe
         run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=${{ env.NUMBER }} "-p:UpdateFeed=${{ env.FEED }}" "-p:UpdateKey=${{ env.UPDATE_KEY }}" -o out/win-x64
 
+      # the published exe runs its own self-test on this real Windows: every reader once, no window (see SelfTest).
+      # A part that throws or hangs fails the run; a warning (no phone, no adb…) is about this machine, not the program
+      - name: Self-test the exe on Windows
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'selftest.json'
+          $text = [IO.Path]::ChangeExtension($report, '.txt')
+          $p = Start-Process -FilePath (Resolve-Path out/win-x64/ALYMAN.exe) -ArgumentList '--selftest', "`"$report`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'self-test did not finish in 5 minutes' }
+          if (Test-Path $text) { Get-Content $text -Encoding utf8 }
+          if (-not (Test-Path $report)) { throw "no self-test report (exit $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { throw "self-test failed (exit $($p.ExitCode))" }
+          # a release must carry the silent update (feed and key built in) when it is configured
+          if ($env:FEED -and (Get-Content $report -Raw -Encoding utf8 | ConvertFrom-Json).updates -ne 'on') { throw 'this release build has the update turned off' }
+
       # the exe carries its own .NET: it must be the latest security patch the SDK knows, never an older one
       - name: Runtime security patch
         shell: pwsh

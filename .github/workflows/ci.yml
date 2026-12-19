@@ -125,6 +125,20 @@ jobs:
           if ($exe.Length -lt 1MB) { throw 'exe is too small' }
           Get-ChildItem out/win-x64 | Format-Table Name, Length
 
+      # the published exe runs its own self-test on this real Windows: every reader once, no window (see SelfTest).
+      # A part that throws or hangs fails the run; a warning (no phone, no adb…) is about this machine, not the program
+      - name: Self-test the exe on Windows
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'selftest.json'
+          $text = [IO.Path]::ChangeExtension($report, '.txt')
+          $p = Start-Process -FilePath (Resolve-Path out/win-x64/ALYMAN.exe) -ArgumentList '--selftest', "`"$report`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'self-test did not finish in 5 minutes' }
+          if (Test-Path $text) { Get-Content $text -Encoding utf8 }
+          if (-not (Test-Path $report)) { throw "no self-test report (exit $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { throw "self-test failed (exit $($p.ExitCode))" }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ALYMAN-next-win-x64

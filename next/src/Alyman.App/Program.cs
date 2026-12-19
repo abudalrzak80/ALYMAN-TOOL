@@ -10,6 +10,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         if (args.Length == 1 && args[0] == "--new-update-key") { AppUpdate.WriteNewKey(spare: false); return; }
         if (args.Length == 1 && args[0] == "--new-backup-key") { AppUpdate.WriteNewKey(spare: true); return; }
+        // ALYMAN.exe --selftest [report.json]: no window, no single-instance lock; the exit code says whether any part broke
+        if (args.Length >= 1 && args[0] == Alyman.Core.Pc.SelfTest.Arg) { Environment.ExitCode = SelfTestRunner.RunFromCommandLine(args); return; }
 
         // one copy only: opened again by mistake, it says so and brings the open window to the front.
         // A copy started by the program itself (after an update) waits for the old one to finish closing.

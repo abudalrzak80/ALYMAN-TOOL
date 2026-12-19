@@ -56,6 +56,7 @@
           <span class="live"><i></i>مباشر</span>
         </div>
       </header>
+      <div class="banner warn" id="sys-notice" hidden><span id="sys-notice-text"></span><span class="actions"><button id="sys-notice-go" class="link">التفاصيل</button><button id="sys-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner bad" id="usb-fail" hidden>في جهاز USB موصول ويندوز ما قدر يقرأه أبداً (Device Descriptor Request Failed). هاد غالباً من <b>الكابل أو المنفذ</b>: بدّل الكابل بكابل بيانات أصلي، أو جرّب منفذ خلفي مباشر.</div>
       <div class="stats" id="stats"></div>
       <div id="usb-list" class="list"></div>
@@ -209,6 +210,11 @@
       <div class="card">
         <div class="card-head"><h2>التحديث التلقائي</h2><div class="actions"><button id="upd-check" class="primary">افحص الآن</button><button id="upd-restart" class="link" hidden>أعد التشغيل الآن</button></div></div>
         <div id="upd-state" class="grid"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>تقرير للمساعدة</h2><button id="report-make" class="primary">اعمل تقرير</button></div>
+        <p class="muted">بيعمل <b>فحص ذاتي</b> لكل أجزاء البرنامج على هالكمبيوتر (قراءة بس)، وبيجمع سجلات آخر أسبوعين بملف مضغوط واحد بمجلد <span class="mono">reports</span>.
+          <b>ما بينبعت لأي مكان</b>: إنت بتبعته لمين بدك. اسم المستخدم واسم الكمبيوتر و IMEI والأرقام التسلسلية بينشالوا منه.</p>
       </div>
       <div class="card">
         <div class="card-head"><h2>سجل الأعطال</h2><button id="logs-open" class="link">افتح مجلد السجل</button></div>

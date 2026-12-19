@@ -116,7 +116,8 @@ internal sealed class Bridge : IDisposable
                 "pc.readiness" => await Task.Run(() =>
                 {
                     var f = WindowsReadiness.Read();
-                    return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f) };
+                    bool? signed = AppUpdate.ExePath is { } exe ? CatalogSignature.TrustedFile(exe) : null;
+                    return new { name = FlashReadiness.Name(f), rows = FlashReadiness.Evaluate(f, signed) };
                 }, ct).ConfigureAwait(false),
                 "pc.problems" => (await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false))
                     .OrderBy(p => p.Minor is null ? 0 : 1)
@@ -312,6 +313,7 @@ internal sealed class Bridge : IDisposable
                 bool ok = await PlatformToolsStore.EnsureAsync(_stationRoot, log, force: true, ct).ConfigureAwait(false);
                 return JobResult.Done(ok);
             },
+            "report.make" => (log, ct) => HelpReport.MakeAsync(_stationRoot, log, ct),
             "vault.import" => (log, ct) => VaultStore.ImportAsync(_stationRoot, log, ct),
             "vault.verify" => (log, ct) => VaultStore.VerifyAsync(_stationRoot, log, ct),
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))

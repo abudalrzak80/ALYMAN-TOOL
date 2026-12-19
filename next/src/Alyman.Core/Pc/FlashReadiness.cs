@@ -47,7 +47,8 @@ public static class FlashReadiness
             + (f.Ubr > 0 ? "." + f.Ubr.ToString(CultureInfo.InvariantCulture) : string.Empty) + ")";
     }
 
-    public static IReadOnlyList<ReadinessRow> Evaluate(WindowsFacts f)
+    /// <param name="appSigned">Whether Windows trusts ALYMAN.exe's own Authenticode signature; null when not known.</param>
+    public static IReadOnlyList<ReadinessRow> Evaluate(WindowsFacts f, bool? appSigned = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         var rows = new List<ReadinessRow>();
@@ -83,6 +84,14 @@ public static class FlashReadiness
             0 => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Ok, "مطفأ", string.Empty),
             _ => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Info, "غير موجود على هذه النسخة", string.Empty),
         });
+
+        // ALYMAN itself is not Authenticode-signed: with Smart App Control on, Windows may block it like any unsigned tool
+        if (appSigned is false)
+            rows.Add(f.SmartAppControl is 1 or 2
+                ? new("appsign", "توقيع ALYMAN", Readiness.Warn, "ALYMAN.exe مو موقّع رقمياً، و Smart App Control " + (f.SmartAppControl == 1 ? "مفعّل" : "بوضع التقييم") + ": ممكن يمنعه هو كمان",
+                    "إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد")
+                : new("appsign", "توقيع ALYMAN", Readiness.Info, "ALYMAN.exe مو موقّع رقمياً (التحديثات موقّعة بمفتاح اليمان)",
+                    "SmartScreen ممكن يقول «برنامج غير معروف» أول مرة: «مزيد من المعلومات» ← «تشغيل على أي حال»"));
 
         if (f.VulnerableDriverBlocklist is true)
             rows.Add(new("blocklist", "قائمة حظر التعاريف الضعيفة", Readiness.Info, "مفعّلة: بتمنع تعاريف قديمة معروفة بثغرات",

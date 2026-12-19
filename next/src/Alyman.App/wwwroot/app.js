@@ -951,6 +951,24 @@
   });
   $('upd-restart').addEventListener('click', () => call('app.restart').catch((e) => toast(e.message)));
   $('logs-open').addEventListener('click', () => call('logs.open').catch((e) => toast(e.message)));
+  $('report-make').addEventListener('click', () => startJob('report.make', '', 'تقرير للمساعدة', null));
+
+  // at start: a Windows setting that can block ALYMAN itself (Smart App Control with an unsigned exe) is said on top
+  setTimeout(async () => {
+    try {
+      const r = await call('pc.readiness');
+      const row = r.rows.find((x) => x.key === 'appsign' && x.level === 'Warn');
+      if (!row) return;
+      $('sys-notice-text').textContent = row.detail;
+      $('sys-notice').hidden = false;
+    } catch (_) { /* the PC page shows it anyway */ }
+  }, 6000);
+  $('sys-notice-x').addEventListener('click', () => { $('sys-notice').hidden = true; });
+  $('sys-notice-go').addEventListener('click', () => {
+    show('pc');
+    const tab = document.querySelector('.tabs[data-tabs=pc] [data-tab=ready]');
+    if (tab) tab.click();
+  });
 
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
@@ -1047,7 +1065,8 @@
         case 'pc.readiness': return ok({ name: 'ويندوز 11 (build 26300.7309)', rows: [
           { key: 'insider', title: 'نسخة ويندوز', level: 'Warn', detail: 'ويندوز 11 (build 26300.7309): نسخة تجريبية Insider، قناة Dev', fix: 'النسخ التجريبية بتتغيّر كل كم أسبوع وبتكسر تعاريف التفليش. ارجع لنسخة عادية: الإعدادات ← Windows Update ← Windows Insider Program' },
           { key: 'hvci', title: 'سلامة الذاكرة (Memory integrity)', level: 'Warn', detail: 'مفعّلة: بتمنع تحميل تعاريف التفليش القديمة', fix: 'فقط إذا تعريف انرفض: أمان ويندوز ← أمان الجهاز ← عزل النواة ← أطفئ سلامة الذاكرة ← أعد التشغيل' },
-          { key: 'sac', title: 'التحكم الذكي بالتطبيقات (Smart App Control)', level: 'Ok', detail: 'مطفأ', fix: '' },
+          { key: 'sac', title: 'التحكم الذكي بالتطبيقات (Smart App Control)', level: 'Info', detail: 'بوضع التقييم: ممكن يتفعّل لحاله', fix: 'إذا انمنعت أداة تفليش، أطفئه من أمان ويندوز' },
+          { key: 'appsign', title: 'توقيع ALYMAN', level: 'Warn', detail: 'ALYMAN.exe مو موقّع رقمياً، و Smart App Control بوضع التقييم: ممكن يمنعه هو كمان', fix: 'إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد' },
           { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
         case 'repair.list': return ok([
           { key: 'mtpfix', title: 'إصلاح MTP الجذري', description: 'لما الجوال ما بيبين بنقل الملفات أو بترجع العلامة الصفراء: يفحص السبب الحقيقي ويصلحه، مع نسخة احتياطية من الريجستري', needsRestart: false, warning: 'سيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين' },

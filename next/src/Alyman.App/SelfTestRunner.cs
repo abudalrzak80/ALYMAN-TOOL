@@ -1,0 +1,181 @@
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using Alyman.Core.Pc;
+using Alyman.Windows;
+using Microsoft.Web.WebView2.Core;
+
+using CheckState = Alyman.Core.Pc.CheckState;
+
+namespace Alyman.App;
+
+/// <summary>
+/// The self-test on this PC (see <see cref="SelfTest"/>). Everything here only reads: no driver is touched, no
+/// phone port is opened, adb is not started (only "adb version"), nothing is written except the report.
+/// </summary>
+internal static class SelfTestRunner
+{
+    private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
+
+    private static readonly string[] PageFiles = ["index.html", "app.js", "app.css"];
+
+    public static async Task<SelfTestReport> RunAsync(string stationRoot, Action<SelfCheck>? each = null, CancellationToken ct = default)
+    {
+        var checks = new List<SelfCheck>();
+        async Task Do(string key, string title, Func<CancellationToken, Task<(CheckState, string)>> work)
+        {
+            var c = await SelfTest.RunAsync(key, title, work, ct: ct).ConfigureAwait(false);
+            checks.Add(c);
+            each?.Invoke(c);
+        }
+        static Task<(CheckState, string)> R(CheckState s, string d) => Task.FromResult((s, d));
+
+        await Do("app", "البرنامج", _ =>
+        {
+            bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+            string d = "v" + AppUpdate.Current.ToString(3) + " · " + RuntimeInformation.OSDescription + " · " + (Environment.Is64BitProcess ? "64" : "32") + " بت · "
+                       + (admin ? "شغّال كمسؤول" : "مو شغّال كمسؤول");
+            return R(admin && Environment.Is64BitProcess ? CheckState.Ok : CheckState.Warn, d);
+        }).ConfigureAwait(false);
+
+        await Do("page", "صفحة البرنامج (جوّا الملف)", _ =>
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var missing = PageFiles.Where(f =>
+            {
+                using var s = asm.GetManifestResourceStream("wwwroot/" + f);
+                return s is null || s.Length == 0;
+            }).ToList();
+            return R(missing.Count == 0 ? CheckState.Ok : CheckState.Fail, missing.Count == 0 ? "كاملة" : "ناقص: " + string.Join("، ", missing));
+        }).ConfigureAwait(false);
+
+        await Do("webview2", "WebView2 (محرك الصفحة)", _ =>
+        {
+            try { return R(CheckState.Ok, CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+            catch (WebView2RuntimeNotFoundException) { return R(CheckState.Warn, "مو منصّب: البرنامج بيعرض تنصيبه من مايكروسوفت أول ما ينفتح"); }
+        }).ConfigureAwait(false);
+
+        await Do("updates", "التحديث التلقائي", _ =>
+            R(AppUpdate.IsReleaseBuild ? CheckState.Ok : CheckState.Warn, AppUpdate.IsReleaseBuild ? "مفعّل (موقّع بمفتاح اليمان)" : "مطفي: نسخة تطوير")).ConfigureAwait(false);
+
+        bool? signed = null;
+        await Do("signature", "التوقيع الرقمي لـ ALYMAN.exe", _ =>
+        {
+            if (AppUpdate.ExePath is not { } exe) return R(CheckState.Warn, "نسخة تطوير (ما في ملف exe)");
+            signed = CatalogSignature.TrustedFile(exe);
+            return R(signed == true ? CheckState.Ok : CheckState.Warn, signed == true ? "موقّع وويندوز بيثق فيه"
+                : "مو موقّع بتوقيع Authenticode: Smart App Control و SmartScreen ممكن يمنعوه أو يحذّروا منه");
+        }).ConfigureAwait(false);
+
+        await Do("windows", "إعدادات ويندوز للتفليش", _ =>
+        {
+            var f = WindowsReadiness.Read();
+            var rows = FlashReadiness.Evaluate(f, signed);
+            var warns = rows.Where(r => r.Level == Readiness.Warn).Select(r => r.Title).ToList();
+            return R(warns.Count == 0 ? CheckState.Ok : CheckState.Warn, FlashReadiness.Name(f) + (warns.Count == 0 ? " · ما في عوائق" : " · انتبه: " + string.Join("، ", warns)));
+        }).ConfigureAwait(false);
+
+        await Do("usb", "قراءة أجهزة USB", _ =>
+        {
+            var list = UsbScanner.Scan();
+            int phones = list.Count(d => d.Phone is not null);
+            return R(CheckState.Ok, N(list.Count) + " جهاز USB، منهم " + N(phones) + " جوال أو وضع جوال");
+        }).ConfigureAwait(false);
+
+        await Do("problems", "مدير الأجهزة (العلامات الصفرا)", _ =>
+        {
+            var p = PcInfo.Problems();
+            int real = p.Count(x => x.Minor is null);
+            return R(real == 0 ? CheckState.Ok : CheckState.Warn, N(real) + " عطل حقيقي · " + N(p.Count - real) + " تنبيه خفيف");
+        }).ConfigureAwait(false);
+
+        await Do("defender", "Defender", _ =>
+        {
+            var st = DefenderReader.Status();
+            if (!st.Available) return R(CheckState.Warn, "ما انقرأ (ممكن في برنامج حماية تاني)");
+            var infected = DefenderReader.ActiveInfections();
+            string d = (st.RealTimeOn ? "الحماية الفورية شغّالة" : "الحماية الفورية مطفية") + " · " + N(SecurityReview.Summaries(DefenderReader.Detections()).Count) + " إنذار بآخر "
+                       + N(DefenderReader.Days) + " يوم · " + (infected.Count == 0 ? "ما في إصابة نشطة" : N(infected.Count) + " إصابة نشطة");
+            return R(st.RealTimeOn && infected.Count == 0 ? CheckState.Ok : CheckState.Warn, d);
+        }).ConfigureAwait(false);
+
+        await Do("modes", "تعاريف أوضاع الجوال (جاهزة مسبقاً)", _ =>
+        {
+            var s = ModeDriverStore.Status();
+            int ready = s.Count(m => m.Ready);
+            return R(ready == s.Count ? CheckState.Ok : CheckState.Warn, N(ready) + " من " + N(s.Count) + " جاهزة");
+        }).ConfigureAwait(false);
+
+        await Do("guard", "حارس التعاريف", _ =>
+        {
+            var rows = GuardStore.Rows(stationRoot);
+            return R(CheckState.Ok, N(rows.Count) + " تعريف محفوظ");
+        }).ConfigureAwait(false);
+
+        await Do("adb", "أدوات ADB و Fastboot", async t =>
+        {
+            var a = await AdbClient.LocateAsync(stationRoot, t).ConfigureAwait(false);
+            return a.AdbPath is null ? (CheckState.Warn, "مو موجودة: البرنامج بينزّلها من Google لحاله")
+                : (CheckState.Ok, "موجودة" + (a.FastbootPath is null ? " (بدون fastboot)" : string.Empty));
+        }).ConfigureAwait(false);
+
+        await Do("autostart", "الإقلاع مع ويندوز", async t =>
+            (CheckState.Ok, await AutoStart.IsOnAsync(t).ConfigureAwait(false) ? "مفعّل" : "مطفي (من أيقونة الساعة ← يقلع مع ويندوز)")).ConfigureAwait(false);
+
+        await Do("logs", "مجلد السجلات", _ =>
+        {
+            foreach (var dir in new[] { AppLog.Folder, Path.Combine(stationRoot, "logs"),
+                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALYMAN", "logs") })
+            {
+                if (string.IsNullOrEmpty(dir)) continue;
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    string probe = Path.Combine(dir, ".write-test-" + Guid.NewGuid().ToString("N"));
+                    File.WriteAllText(probe, "ok");
+                    File.Delete(probe);
+                    return R(CheckState.Ok, "بينكتب فيه: " + Alyman.Core.Reports.ReportScrub.Clean(dir));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            return R(CheckState.Warn, "ما في مجلد بينكتب فيه السجل");
+        }).ConfigureAwait(false);
+
+        return new SelfTestReport(AppUpdate.Current.ToString(3), DateTime.Now, checks);
+    }
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    /// <summary>
+    /// ALYMAN.exe --selftest [report.json]: no window; writes the report (JSON, and the same as text beside it) and
+    /// returns the exit code. Without a path the report goes to the logs folder.
+    /// </summary>
+    public static int RunFromCommandLine(string[] args)
+    {
+        string station = AppContext.BaseDirectory;
+        string path = args.Length > 1 && args[1].Length > 0 ? Path.GetFullPath(args[1])
+            : Path.Combine(station, "logs", "selftest-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".json");
+        SelfTestReport report;
+        try { report = RunAsync(station).GetAwaiter().GetResult(); }
+#pragma warning disable CA1031 // a broken self-test is itself a failure to report, never a crash without a word
+        catch (Exception e) { report = new SelfTestReport(AppUpdate.Current.ToString(3), DateTime.Now, [new SelfCheck("selftest", "الفحص الذاتي", CheckState.Fail, e.ToString(), 0)]); }
+#pragma warning restore CA1031
+        int code = SelfTest.ExitCode(report);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(new { report.Version, report.At, updates = AppUpdate.IsReleaseBuild ? "on" : "off", exitCode = code, report.Checks }, Json), new UTF8Encoding(false));
+            File.WriteAllText(Path.ChangeExtension(path, ".txt"), SelfTest.Text(report), new UTF8Encoding(false));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 2; }
+        return code;
+    }
+}

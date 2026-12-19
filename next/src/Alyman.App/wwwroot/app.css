@@ -140,6 +140,8 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .banner.update { background: var(--ok-soft); color: var(--ok); border-color: rgba(76, 195, 138, .3); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .banner.bad { background: var(--bad-soft); color: var(--bad); border-color: rgba(240, 106, 94, .35); font-weight: 600; }
 .banner.bad b { color: inherit; }
+.banner.warn { background: var(--warn-soft); color: var(--warn); border-color: rgba(232, 179, 57, .35); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+.banner.warn .actions { display: flex; gap: 6px; flex-shrink: 0; }
 .banner.kit { background: var(--gold-soft); color: var(--text); border-color: var(--gold-edge); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .banner .primary { padding: 6px 14px; flex: none; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); background: var(--ok-soft); border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
