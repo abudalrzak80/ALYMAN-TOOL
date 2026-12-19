@@ -902,6 +902,16 @@
     } catch (e) { fill($('pc-ready'), h('div', { class: 'empty' }, e.message)); }
   }
 
+  // a driver Windows refused (48, 52): which one, why, the safe steps, and the last resort with what it costs
+  function blockedView(b) {
+    return h('div', { class: 'blocked' },
+      h('div', { class: 'b-title' }, b.title),
+      h('div', { class: 'b-why' }, b.why),
+      h('ol', null, b.steps.map((s) => h('li', null, s))),
+      b.lastResort ? h('details', null, h('summary', null, 'آخر حل، إذا ما في بديل أبداً'),
+        h('div', null, b.lastResort), h('div', { class: 'b-cost' }, '⚠ ' + b.lastResortCost)) : null);
+  }
+
   async function runPc() {
     loadReadiness();
     const btn = $('pc-run'); btn.disabled = true;
@@ -933,12 +943,12 @@
         h('span', { class: 'dot ' + (p.code === 22 ? 'warn' : 'bad') }),
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
           h('div', { class: 'sub' }, p.meaning, p.maker && p.maker !== p.name ? ['  ·  ', ltr(p.maker)] : '', p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
-          p.fix ? h('div', { class: 'hint' }, p.fix) : null),
+          p.blocked ? blockedView(p.blocked) : p.fix ? h('div', { class: 'hint' }, p.fix) : null),
         chip('plain', 'رمز ' + p.code),
         p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
           startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
         h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
-          startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, 'إصلاح تلقائي')))
+          startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, p.blocked ? 'دوّر على بديل موقّع' : 'إصلاح تلقائي')))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       const real = problems.filter((p) => !p.minor).length;
       $('pc-heal').hidden = real < 2;
@@ -1154,6 +1164,10 @@
           { pack: 'qc', packName: 'Qualcomm', label: 'EDL 9008', hardwareId: 'USB\\VID_05C6&PID_9008', ready: false },
           { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true }]);
         case 'pc.problems': return ok([
+          { name: 'Qualcomm HS-USB QDLoader 9008', instanceId: 'USB\\VID_05C6&PID_9008\\5&1', code: 48, meaning: 'ويندوز منع تشغيل التعريف', fix: '', phone: { brand: 'Qualcomm', mode: 'EDL 9008' }, minor: null, maker: 'Qualcomm',
+            blocked: { title: 'ويندوز منع تعريف «Qualcomm HS-USB QDLoader 9008» (من Qualcomm Incorporated · v2.1.1.2 · qcusbser.sys · oem23.inf)', why: '«سلامة الذاكرة» (Memory integrity) مفعّلة، وهالتعريف مبني بطريقة قديمة ما بتتوافق معها',
+              steps: ['اكبس «دوّر على بديل موقّع»: اليمان بيدوّر بالخزنة ومكتبة مايكروسوفت وويندوز أبديت على نسخة أحدث موقّعة بتقبلها هالويندوز', 'أو نزّل أحدث تعريف من موقع Qualcomm Incorporated الرسمي، وحطه بخزنة اليمان', 'إذا هالجهاز مش لازم لشغلك (متل واجهة إنترنت الجوال)، تجاهله: باقي الأجهزة ما بتتأثر'],
+              lastResort: 'أمان ويندوز ← أمان الجهاز ← عزل النواة ← أطفئ «سلامة الذاكرة» ← أعد التشغيل. ولما تخلص شغلك، رجّعها', lastResortCost: 'الإطفاء بيخفّف حماية قلب ويندوز من البرامج الضارة. لا تتركها مطفية، ولا تطفيها إذا في بديل موقّع' } },
           { name: 'High Definition Audio Controller', instanceId: 'PCI\\VEN_1002&DEV_AAF0&SUBSYS_AAF01462&REV_00\\4&280B1369&0&0109', code: 10, meaning: 'الجهاز لا يقلع', fix: '', phone: null, maker: 'Advanced Micro Devices, Inc. [AMD/ATI]',
             minor: 'صوت HDMI / DisplayPort تبع كرت الشاشة، مش صوت السماعات. بيشتغل لما تثبّت تعريف كرت الشاشة الكامل من موقع الشركة (AMD Adrenalin أو NVIDIA). إذا ما بتطلّع صوت من الشاشة نفسها، تجاهله' },{ name: 'MT65xx Preloader', instanceId: 'USB\\VID_0E8D&PID_2000\\5&1', code: 28, meaning: 'لا يوجد تعريف',
           fix: 'ثبّت تعريف الشركة من صفحة «تعاريف الجوال»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },

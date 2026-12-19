@@ -191,6 +191,13 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .job .fields input { font: inherit; font-size: 13px; background: var(--card-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
 .job .fields input:focus { border-color: var(--gold); outline: none; }
 @media (max-width: 760px) { .job .fields { grid-template-columns: 1fr; } }
+.blocked { margin-top: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.blocked .b-title { font-weight: 700; overflow-wrap: anywhere; }
+.blocked .b-why { color: var(--warn); margin: 4px 0 6px; }
+.blocked ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 3px; }
+.blocked details { margin-top: 8px; }
+.blocked summary { cursor: pointer; color: var(--muted); }
+.blocked .b-cost { color: var(--bad); margin-top: 4px; }
 .cards { display: grid; gap: 12px; margin-bottom: 18px; }
 .pcard { background: var(--card); border: 1px solid var(--line); border-inline-start: 5px solid var(--ok); border-radius: var(--radius); padding: 16px 18px;
   display: flex; align-items: center; gap: 16px; box-shadow: var(--shadow); }

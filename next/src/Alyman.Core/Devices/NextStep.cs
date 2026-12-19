@@ -41,8 +41,15 @@ public static class NextSteps
 
         // 2) a driver is missing or does not load: the repair gives it one
         if (real.FirstOrDefault(p => DriverTrouble(p.Code)) is { } missing)
-            return new(StepLevel.Problem, "driver", missing.Code is 1 or 28 ? "ناقصه تعريف" : "تعريفه موجود بس ما عم يشتغل (رمز " + missing.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
-                "heal", missing.InstanceId, "ركّب التعريف");
+            return missing.Code switch
+            {
+                1 or 28 => new(StepLevel.Problem, "driver", "ناقصه تعريف", "heal", missing.InstanceId, "ركّب التعريف"),
+                // refused by Windows: a newer signed driver first; the PC page says which and why, and the last resort
+                48 => new(StepLevel.Problem, "blocked", "ويندوز منع تعريفه (رمز 48، غالباً «سلامة الذاكرة»). التفاصيل: الكمبيوتر ← الأعطال", "heal", missing.InstanceId, "دوّر على بديل موقّع"),
+                52 => new(StepLevel.Problem, "blocked", "توقيع تعريفه مش موثوق (رمز 52). التفاصيل: الكمبيوتر ← الأعطال", "heal", missing.InstanceId, "دوّر على بديل موقّع"),
+                _ => new(StepLevel.Problem, "driver", "تعريفه موجود بس ما عم يشتغل (رمز " + missing.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+                    "heal", missing.InstanceId, "ركّب التعريف"),
+            };
 
         // 3) Windows swapped the driver the guard kept for it
         if (s.GuardKey.Length > 0)

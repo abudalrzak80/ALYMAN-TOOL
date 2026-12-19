@@ -60,7 +60,22 @@ public static class PcInfo
             .GroupBy(o => S(o, "DeviceID"), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First()["CompatibleID"] as string[] ?? [], StringComparer.OrdinalIgnoreCase);
         var working = Query("SELECT DeviceID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 0").Select(o => S(o, "DeviceID")).ToList();
-        return bad.Select(p => p with { Minor = DeviceProblem.Triage(p.InstanceId, p.Name, compat.GetValueOrDefault(p.InstanceId, []), working) }).ToList();
+        var rows = bad.Select(p => p with { Minor = DeviceProblem.Triage(p.InstanceId, p.Name, compat.GetValueOrDefault(p.InstanceId, []), working) }).ToList();
+        // a refused driver (48, 52): which one, by name and file, and why on this PC
+        if (rows.Any(p => p.Code is 48 or 52 && p.Minor is null))
+        {
+            var win = WindowsReadiness.Read();
+            rows = rows.Select(p => p.Code is 48 or 52 && p.Minor is null ? p with { Blocked = BlockedFor(p, win) } : p).ToList();
+        }
+        return rows;
+    }
+
+    private static BlockedAdvice? BlockedFor(DeviceProblem p, WindowsFacts win)
+    {
+        var b = DeviceProps.Binding(p.InstanceId, p.Code);
+        string file = DeviceProps.ServiceFile(DeviceProps.Service(p.InstanceId));
+        return BlockedDriver.Explain(new BlockedFacts(p.Code, b?.Description ?? p.Name, b?.Provider ?? string.Empty, b?.Version ?? string.Empty,
+            b?.Inf ?? string.Empty, file, win.MemoryIntegrity, win.VulnerableDriverBlocklist, win.SecureBoot));
     }
 
     /// <summary>Why this device's mark does not matter, or null (it is a real problem). See <see cref="DeviceProblem.Triage"/>.</summary>

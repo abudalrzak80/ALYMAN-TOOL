@@ -40,6 +40,21 @@ public static class DeviceProps
             ClassGuid(dev));
     }
 
+    /// <summary>The device's driver service (DEVPKEY_Device_Service), e.g. "qcusbser"; empty when none or not present.</summary>
+    public static string Service(string instanceId) => Locate(instanceId, out uint dev) ? String(dev, Key(DeviceBase, 6)) ?? string.Empty : string.Empty;
+
+    /// <summary>The file of a driver service ("qcusbser.sys"), from its ImagePath; empty when not known.</summary>
+    public static string ServiceFile(string service)
+    {
+        if (string.IsNullOrWhiteSpace(service) || service.IndexOfAny(['\\', '/']) >= 0) return string.Empty;
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + service);
+            return k?.GetValue("ImagePath", null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) is string p ? Path.GetFileName(p.Trim('"')) : string.Empty;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException) { return string.Empty; }
+    }
+
     private static readonly Guid ContainerProps = new("656a3bb3-ecc0-43fd-8477-4ae0404a96cd");
 
     /// <summary>

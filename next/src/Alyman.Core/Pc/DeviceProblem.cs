@@ -5,7 +5,8 @@ namespace Alyman.Core.Pc;
 
 /// <summary>A device with a yellow mark in Device Manager, explained.</summary>
 /// <param name="Minor">Set when the mark does not stop anything that works (why, in Arabic): no auto-repair, no "driver needed" record.</param>
-public sealed partial record DeviceProblem(string Name, string InstanceId, int Code, string Meaning, string Fix, PhoneMode? Phone, string? Minor = null)
+/// <param name="Blocked">For a driver Windows refused (codes 48, 52): which one, why, and what to do (see BlockedDriver).</param>
+public sealed partial record DeviceProblem(string Name, string InstanceId, int Code, string Meaning, string Fix, PhoneMode? Phone, string? Minor = null, BlockedAdvice? Blocked = null)
 {
     /// <summary>Device Manager problem code → what it means and what to do, in Arabic.</summary>
     public static (string Meaning, string Fix) Explain(int code) => code switch
