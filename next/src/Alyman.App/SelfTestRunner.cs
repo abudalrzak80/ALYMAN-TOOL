@@ -124,6 +124,13 @@ internal static class SelfTestRunner
             return R(CheckState.Ok, N(rows.Count) + " تعريف محفوظ");
         }).ConfigureAwait(false);
 
+        await Do("shoptools", "أدواتي (أدوات التفليش المسجّلة)", _ =>
+        {
+            var list = ShopToolStore.Read(stationRoot).Tools;
+            var gone = list.Where(t => !File.Exists(t.Path)).Select(t => t.Name).ToList();
+            return R(gone.Count == 0 ? CheckState.Ok : CheckState.Warn, N(list.Count) + " أداة" + (gone.Count == 0 ? string.Empty : " · ملفها مش موجود: " + string.Join("، ", gone)));
+        }).ConfigureAwait(false);
+
         await Do("adb", "أدوات ADB و Fastboot", async t =>
         {
             var a = await AdbClient.LocateAsync(stationRoot, t).ConfigureAwait(false);

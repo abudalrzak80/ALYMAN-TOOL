@@ -167,6 +167,20 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .row .body { flex: 1; min-width: 0; }
 .row .title { font-weight: 600; }
 .row .sub { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.banner.quiet { background: var(--info-soft); color: var(--info); border-color: rgba(98, 160, 234, .35); font-weight: 600; }
+.tools-card .muted { margin: 0 0 10px; }
+.tool-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.tool { display: inline-flex; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 8px 5px 12px; font-size: 13px; }
+.tool.missing { opacity: .55; }
+.tool .fam { color: var(--muted); font-size: 12px; }
+.tool button { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 0 4px; }
+.tool button:hover { color: var(--gold); }
+.tool-form { background: var(--card-2); border: 1px solid var(--gold-edge); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 10px; }
+.tool-form input[type=text] { font: inherit; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.tool-form .fams { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.tool-form label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+.tool-form .path { direction: ltr; text-align: left; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.pcard .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .cards { display: grid; gap: 12px; margin-bottom: 18px; }
 .pcard { background: var(--card); border: 1px solid var(--line); border-inline-start: 5px solid var(--ok); border-radius: var(--radius); padding: 16px 18px;
   display: flex; align-items: center; gap: 16px; box-shadow: var(--shadow); }

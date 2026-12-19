@@ -34,6 +34,7 @@ internal sealed class Bridge : IDisposable
     private AdbClient? _adb;
     private CancellationTokenSource? _job;
     private int _jobId;
+    private readonly Func<string?>? _pickExe;
 
     /// <summary>A job (driver install, repair…) is running now.</summary>
     public bool Busy { get { lock (_jobGate) return _job is not null; } }
@@ -41,8 +42,10 @@ internal sealed class Bridge : IDisposable
     /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
     /// <param name="restart">Starts the app again (after an update was installed).</param>
     /// <param name="updates">The silent update, for the About page.</param>
-    public Bridge(string stationRoot, Action<string> push, Action restart, UpdateService updates)
+    /// <param name="pickExe">Shows Windows' own file picker for an .exe on the window's thread; null when cancelled.</param>
+    public Bridge(string stationRoot, Action<string> push, Action restart, UpdateService updates, Func<string?>? pickExe = null)
     {
+        _pickExe = pickExe;
         _updates = updates;
         _stationRoot = stationRoot;
         _push = push;
@@ -145,6 +148,17 @@ internal sealed class Bridge : IDisposable
                 "phone.reboot" => await RebootAsync(args, ct).ConfigureAwait(false),
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
                 "repair.list" => RepairTool.All,
+                "tools.list" => ToolsJson(),
+                "tools.pick" => _pickExe?.Invoke() is { } picked && ShopTools.IsExePath(picked)
+                    ? new { path = picked, name = ShopToolStore.NameOf(picked) } : (object)new { path = string.Empty, name = string.Empty },
+                "tools.save" => ShopTools.IsExePath(Str(args, "path")) && File.Exists(Str(args, "path"))
+                    ? Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.Add(f, Str(args, "name"), Str(args, "path"), Strs(args, "families"))))
+                    : throw new BridgeException("اختار ملف exe موجود"),
+                "tools.families" => Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.SetFamilies(f, Str(args, "id"), Strs(args, "families")))),
+                "tools.remove" => Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.Remove(f, Str(args, "id")))),
+                "tools.launch" => ShopToolStore.Read(_stationRoot).Tools.FirstOrDefault(t => t.Id == Str(args, "id")) is { } tool
+                    ? (ToolLauncher.Launch(tool) is { } why ? throw new BridgeException("ما انفتحت: " + why) : ToolsJson())
+                    : throw new BridgeException("الأداة مش بالقائمة"),
                 "job.start" => StartJob(args),
                 "job.stop" => StopJob(),
                 "shell.open" => Open(args),
@@ -331,7 +345,9 @@ internal sealed class Bridge : IDisposable
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
             // started by the page itself when a device arrives without a driver: never cuts off another flashing tool
             "pc.autoheal" => Mtp.IsValidInstanceId(arg)
-                ? (log, ct) => AutoHealer.HealAsync(_stationRoot, arg, log, ct, gentle: true)
+                ? ToolLauncher.IsQuiet
+                    ? (log, ct) => { log.Write(LogKind.Info, "وضع الهدوء: " + string.Join("، ", ToolLauncher.Names) + " شغّالة، فما بلمس شي لحالي"); return Task.FromResult(JobResult.Done(true)); }
+                    : (log, ct) => AutoHealer.HealAsync(_stationRoot, arg, log, ct, gentle: true)
                 : throw new BridgeException("جهاز غير صالح"),
             "pc.heal" => arg.Length == 0
                 ? (log, ct) => AutoHealer.HealAsync(_stationRoot, null, log, ct)
@@ -509,6 +525,21 @@ internal sealed class Bridge : IDisposable
         public void Write(LogKind kind, string text) =>
             push(JsonSerializer.Serialize(new { ev = "job", data = new { id, kind, text } }, Json));
     }
+
+    /// <summary>The technician's tools, the families to choose from, and whether ALYMAN is quiet now.</summary>
+    internal object ToolsJson() => new
+    {
+        tools = ShopToolStore.Read(_stationRoot).Tools.Select(t => new { t.Id, t.Name, t.Path, t.Families, present = File.Exists(t.Path) }).ToList(),
+        families = ShopTools.Families.Select(f => new { key = f.Key, word = f.Word }).ToList(),
+        quiet = ToolLauncher.IsQuiet,
+        running = ToolLauncher.Names,
+    };
+
+    private object Saved(ShopToolFile _) => ToolsJson();
+
+    private static List<string> Strs(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(16).ToList() : [];
 
     private static string Str(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : string.Empty;

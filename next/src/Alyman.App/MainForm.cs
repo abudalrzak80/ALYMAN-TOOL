@@ -55,7 +55,9 @@ internal sealed class MainForm : Form
             PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json));
             OnUi(RestartIfIdleInBackground);
         });
-        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart), _updates);
+        _bridge = new Bridge(AppContext.BaseDirectory, PostFromAnyThread, () => BeginInvoke(Restart), _updates, () => (string?)Invoke(new Func<string?>(PickExe)));
+        // quiet mode starts or ends: the page follows (no automatic repair or guard while a tool runs)
+        ToolLauncher.Changed += () => PostFromAnyThread(System.Text.Json.JsonSerializer.Serialize(new { ev = "quiet", data = _bridge.ToolsJson() }, Bridge.Json));
         _tray = BuildTray(out _startupItem);
         _usbTimer.Tick += async (_, _) => await PollUsbAsync().ConfigureAwait(true);
         _kick.Tick += async (_, _) => { _kick.Stop(); await PollUsbAsync().ConfigureAwait(true); };
@@ -94,6 +96,20 @@ internal sealed class MainForm : Form
     }
 
     private void Kick() { _kick.Stop(); _kick.Start(); }
+
+    /// <summary>Windows' own file picker, for «أضف أداة»: only the path is taken, nothing is copied or run.</summary>
+    private string? PickExe()
+    {
+        using var d = new OpenFileDialog
+        {
+            Title = "اختار ملف الأداة (exe)",
+            Filter = "برامج (*.exe)|*.exe",
+            CheckFileExists = true,
+            Multiselect = false,
+            RestoreDirectory = true,
+        };
+        return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+    }
 
     private void OnUi(Action a)
     {
@@ -417,7 +433,7 @@ internal sealed class MainForm : Form
             }, _closing.Token).ConfigureAwait(true);
             // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot.
             // The phone itself is asked only while ALYMAN is in front (see PhoneIdentityReader.ReadAsync)
-            bool probe = Visible && WindowState != FormWindowState.Minimized && NativeMethods.GetForegroundWindow() == Handle;
+            bool probe = Visible && WindowState != FormWindowState.Minimized && NativeMethods.GetForegroundWindow() == Handle && !ToolLauncher.IsQuiet;
             var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, probe, _closing.Token).ConfigureAwait(true);
             _needProbe = !probe && idents.Values.Any(i => i.Model.Length == 0);
             Announce(phones, notPhones, idents);
@@ -469,7 +485,7 @@ internal sealed class MainForm : Form
             var step = Alyman.Core.Devices.NextSteps.Decide(sit);
             cards.Add(new
             {
-                key = g.Key, title = sit.Title, mode = mode.Label, model, level = step.Level.ToString(), step.Rule, step.Sentence, step.Action, step.Arg, step.Label,
+                key = g.Key, title = sit.Title, mode = mode.Label, family = mode.Family.ToString(), model, level = step.Level.ToString(), step.Rule, step.Sentence, step.Action, step.Arg, step.Label,
                 first = rows[0].InstanceId,
             });
         }

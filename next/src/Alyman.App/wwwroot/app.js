@@ -146,7 +146,7 @@
   // once a day, in the background: every phone mode gets its driver before the phone is even plugged in
   let prepPending = false;
   function pumpHeal() {
-    if (!autoHeal || jobBusy()) return;
+    if (!autoHeal || tools.quiet || jobBusy()) return;
     if (guardQueue.length) {
       const g = guardQueue.shift();
       startJob('guard.restore', g.key, 'الحارس: إرجاع تعريف ' + g.label, () => { if (loaded.drivers) loadGuard(); })
@@ -176,7 +176,7 @@
   }
   setTimeout(autoPrepare, 8000);
   function queueHeal(d) {
-    if (!autoHeal || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
+    if (!autoHeal || tools.quiet || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
     const last = healTried.get(d.instanceId);
     if (last && Date.now() - last < 10 * 60 * 1000) return;   // tried in the last 10 minutes: no loops
     healTried.set(d.instanceId, Date.now());
@@ -301,21 +301,73 @@
   }
   onEvent('usb', renderUsb);
 
+  // ---------- «أدواتي» and quiet mode ----------
+  let tools = { tools: [], families: [], quiet: false, running: [] };
+  let lastCards = [];
+  const toolsFor = (family) => tools.tools.filter((t) => t.present && (t.families.includes('All') || t.families.includes(family))).slice(0, 4);
+  const famWord = (k) => (tools.families.find((f) => f.key === k) || { word: k }).word;
+  function renderTools(t) {
+    tools = t || tools;
+    $('quiet').hidden = !tools.quiet;
+    $('quiet').textContent = tools.quiet ? 'وضع الهدوء: ' + tools.running.join('، ') + ' شغّالة. اليمان ما بيصلّح ولا بيرجّع تعاريف ولا بيسأل الجوال لحاله لحد ما تتسكّر' : '';
+    fill($('tool-list'), tools.tools.length ? tools.tools.map((x) => h('span', { class: 'tool' + (x.present ? '' : ' missing'), title: x.path },
+      h('b', null, ltr(x.name)), h('span', { class: 'fam' }, x.families.map(famWord).join('، ') + (x.present ? '' : ' · الملف مش موجود')),
+      x.present ? h('button', { title: 'افتح', on: { click: () => launchTool(x) } }, '▶') : null,
+      h('button', { title: 'لأي جوالات', on: { click: () => editTool(x) } }, '✎'),
+      h('button', { title: 'شيلها من القائمة', on: { click: () => call('tools.remove', { id: x.id }).then(renderTools).catch((e) => toast(e.message)) } }, '✕')))
+      : h('div', { class: 'muted' }, 'ما في أدوات مسجّلة لسّا'));
+    if (lastCards.length) drawCards(lastCards);
+  }
+  async function launchTool(t) {
+    try { renderTools(await call('tools.launch', { id: t.id })); toast('انفتحت ' + t.name + '. اليمان بيسكت لحد ما تسكّرها'); }
+    catch (e) { toast(e.message); }
+  }
+  // the editor: a tool's name and the phones it is for; a new one (path) or an existing one (id)
+  function editTool(x) {
+    const boxes = tools.families.map((f) => h('label', null, h('input', { type: 'checkbox', value: f.key, checked: x.families && x.families.includes(f.key) ? '' : null }), f.word));
+    const name = h('input', { type: 'text', value: x.name || '', maxlength: 60, 'aria-label': 'اسم الأداة' });
+    const close = () => { $('tool-edit').hidden = true; fill($('tool-edit')); };
+    const save = async () => {
+      const families = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
+      try {
+        renderTools(x.id ? await call('tools.families', { id: x.id, families }) : await call('tools.save', { path: x.path, name: name.value, families }));
+        close();
+      } catch (e) { toast(e.message); }
+    };
+    fill($('tool-edit'), h('div', { class: 'tool-form' },
+      x.id ? h('b', null, ltr(x.name)) : name,
+      h('div', { class: 'path' }, x.path),
+      h('div', null, 'لأي جوالات؟'), h('div', { class: 'fams' }, boxes),
+      h('div', { class: 'actions' }, h('button', { class: 'primary', on: { click: save } }, 'احفظ'), h('button', { class: 'link', on: { click: close } }, 'إلغاء'))));
+    $('tool-edit').hidden = false;
+  }
+  $('tool-add').addEventListener('click', async () => {
+    try {
+      const p = await call('tools.pick');
+      if (p.path) editTool({ path: p.path, name: p.name, families: [] });
+    } catch (e) { toast(e.message); }
+  });
+  onEvent('quiet', renderTools);
+  setTimeout(() => call('tools.list').then(renderTools).catch(() => {}), 0);
+
   // «الخطوة الجاية»: one card per phone, from the fixed rules of NextSteps (C#): a light, one sentence, one button
   const STEP_WORD = { Ready: 'جاهز', Attention: 'انتبه', Problem: 'لازم يتصلّح' };
-  onEvent('cards', (cards) => {
+  onEvent('cards', (cards) => { lastCards = cards || []; drawCards(lastCards); });
+  function drawCards(cards) {
     fill($('cards'), (cards || []).map((c) => h('div', { class: 'pcard ' + c.level },
       h('span', { class: 'light', title: STEP_WORD[c.level] || '' }),
       h('div', { class: 'body' },
         h('div', { class: 'name' }, ltr(c.title)),
         c.model && c.mode ? h('div', { class: 'mode' }, ltr(c.mode)) : null,
-        h('div', { class: 'say' }, c.sentence)),
+        h('div', { class: 'say' }, c.sentence),
+        c.level !== 'Problem' && toolsFor(c.family).length ? h('div', { class: 'tools' }, toolsFor(c.family).map((t) =>
+          h('button', { class: 'link', on: { click: () => launchTool(t) } }, 'افتح ' + t.name))) : null),
       c.action ? h('button', { class: 'primary go', on: { click: () => {
         if (c.action === 'heal') startJob('pc.heal', c.arg, 'إصلاح: ' + c.title, null);
         else if (c.action === 'guard') startJob('guard.restore', c.arg, 'إرجاع تعريف: ' + c.title, () => { if (loaded.drivers) loadGuard(); });
         else if (c.action === 'page') show(c.arg);
       } } }, c.label) : null)));
-  });
+  }
   // adb and fastboot just arrived from Google: the phone page can use them at once
   onEvent('tools', () => { if (loaded.phone) loadPhones(); });
 
@@ -354,7 +406,7 @@
       guardTold.set(r.instanceId + '|' + r.now, Date.now());
       fresh = true;
       // never by itself on a phone in a flash mode whose driver works now: a flashing tool may have chosen it
-      if (r.state === 'replaced' && autoHeal && r.autoRestore !== false) {
+      if (r.state === 'replaced' && autoHeal && !tools.quiet && r.autoRestore !== false) {
         // the guard knows the exact driver: it goes before the general repair of the same device
         const i = healQueue.findIndex((q) => q.instanceId === r.instanceId);
         if (i >= 0) healQueue.splice(i, 1);
@@ -989,6 +1041,12 @@
 
   // ---------- preview data (only when opened outside the exe) ----------
   const Mock = {
+    tools: { quiet: false, running: [], tools: [
+      { id: 't1', name: 'Chimera Tool', path: 'C:\\Chimera\\ChimeraTool.exe', families: ['Samsung', 'Qualcomm'], present: true },
+      { id: 't2', name: 'UnlockTool', path: 'C:\\UnlockTool\\UnlockTool.exe', families: ['All'], present: true },
+      { id: 't3', name: 'Pandora', path: 'D:\\Pandora\\Pandora.exe', families: ['MediaTek'], present: false }],
+      families: [{ key: 'Samsung', word: 'سامسونج' }, { key: 'MediaTek', word: 'ميدياتك' }, { key: 'Qualcomm', word: 'كوالكوم' }, { key: 'Unisoc', word: 'يونيسوك / SPD' },
+        { key: 'Huawei', word: 'هواوي / هونر' }, { key: 'Apple', word: 'آيفون' }, { key: 'Adb', word: 'ADB / Fastboot (كل الماركات)' }, { key: 'All', word: 'كل الجوالات' }] },
     usb: [
       { instanceId: 'USB\\VID_04E8&PID_6860\\R58M12ABCDE', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM7', driverOk: true, model: 'SM-A546E',
         phone: { brand: 'Samsung', mode: 'MTP/ADB', family: 'Samsung', service: false, hintAr: '' } },
@@ -1085,6 +1143,9 @@
           { key: 'sac', title: 'التحكم الذكي بالتطبيقات (Smart App Control)', level: 'Info', detail: 'بوضع التقييم: ممكن يتفعّل لحاله', fix: 'إذا انمنعت أداة تفليش، أطفئه من أمان ويندوز' },
           { key: 'appsign', title: 'توقيع ALYMAN', level: 'Warn', detail: 'ALYMAN.exe مو موقّع رقمياً، و Smart App Control بوضع التقييم: ممكن يمنعه هو كمان', fix: 'إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد' },
           { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
+        case 'tools.list': return ok(Mock.tools);
+        case 'tools.launch': Mock.tools.quiet = true; Mock.tools.running = ['Chimera Tool']; return ok(Mock.tools);
+        case 'tools.pick': return ok({ path: 'C:\\Tools\\Pandora\\Pandora.exe', name: 'Pandora' });
         case 'repair.list': return ok([
           { key: 'mtpfix', title: 'إصلاح MTP الجذري', description: 'لما الجوال ما بيبين بنقل الملفات أو بترجع العلامة الصفراء: يفحص السبب الحقيقي ويصلحه، مع نسخة احتياطية من الريجستري', needsRestart: false, warning: 'سيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين' },
           { key: 'fixnow', title: 'إصلاح مشاكل الجوالات الشائعة', description: 'إطفاء توفير الطاقة على منافذ USB، تشغيل خدمات الجوالات، ومسح مداخل الجوالات العالقة', needsRestart: false, warning: '' },
@@ -1192,11 +1253,11 @@
   }
   if (preview) {
     setTimeout(() => receive({ ev: 'cards', data: [
-      { key: 'USB\\VID_04E8&PID_6860', title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', level: 'Attention', rule: 'cable',
+      { key: 'USB\\VID_04E8&PID_6860', title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Attention', rule: 'cable',
         sentence: 'USB 1.1 · بطيئة: الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان: بدّل الكابل بكابل بيانات أصلي', action: '', arg: '', label: '' },
-      { key: 'USB\\VID_0E8D&PID_0003', title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', level: 'Problem', rule: 'driver',
+      { key: 'USB\\VID_0E8D&PID_0003', title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', family: 'MediaTek', level: 'Problem', rule: 'driver',
         sentence: 'ناقصه تعريف', action: 'heal', arg: 'USB\\VID_0E8D&PID_0003\\5&1', label: 'ركّب التعريف' },
-      { key: 'USB\\VID_05C6&PID_9008', title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', level: 'Ready', rule: 'flash',
+      { key: 'USB\\VID_05C6&PID_9008', title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', family: 'Qualcomm', level: 'Ready', rule: 'flash',
         sentence: 'جاهز بوضع Qualcomm EDL 9008: افتح أداة التفليش (وضع التفليش الطارئ)', action: '', arg: '', label: '' }] }), 900);
   }
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
