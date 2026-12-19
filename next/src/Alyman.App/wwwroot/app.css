@@ -181,6 +181,16 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .tool-form label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 .tool-form .path { direction: ltr; text-align: left; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .pcard .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.jobs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+.jobs-bar input[type=date] { font: inherit; background: var(--card-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color-scheme: dark; }
+.job { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; }
+.job .when { color: var(--muted); font-size: 12.5px; }
+.job .dev { font-weight: 700; font-size: 15px; }
+.job .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.job .fields { grid-column: 1 / -1; display: grid; grid-template-columns: 1.2fr 2fr .8fr; gap: 8px; }
+.job .fields input { font: inherit; font-size: 13px; background: var(--card-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.job .fields input:focus { border-color: var(--gold); outline: none; }
+@media (max-width: 760px) { .job .fields { grid-template-columns: 1fr; } }
 .cards { display: grid; gap: 12px; margin-bottom: 18px; }
 .pcard { background: var(--card); border: 1px solid var(--line); border-inline-start: 5px solid var(--ok); border-radius: var(--radius); padding: 16px 18px;
   display: flex; align-items: center; gap: 16px; box-shadow: var(--shadow); }

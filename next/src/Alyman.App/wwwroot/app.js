@@ -79,6 +79,7 @@
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
     if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); loadSecurity(); } if (page === 'about') loadAbout(); }
+    if (page === 'jobs') loadJobs();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -301,6 +302,48 @@
   }
   onEvent('usb', renderUsb);
 
+  // ---------- «سجل الزبائن» ----------
+  const isoDay = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function jobRange(days) {
+    const to = new Date(); const from = new Date(); from.setDate(to.getDate() - days);
+    $('jobs-from').value = isoDay(from); $('jobs-to').value = isoDay(to);
+  }
+  jobRange(6);
+  const jobWhen = (x) => new Date(x).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  async function loadJobs() {
+    try {
+      const r = await call('jobs.list', { from: $('jobs-from').value, to: $('jobs-to').value });
+      $('jobs-count').textContent = r.count + ' جوال';
+      fill($('jobs-list'), r.visits.length ? r.visits.map((v) => {
+        const field = (name, ph, val) => h('input', { type: 'text', dir: 'auto', placeholder: ph, value: val || '', maxlength: name === 'work' ? 300 : 80, 'data-f': name,
+          on: { change: (e) => saveJob(v.id, e.target.closest('.fields')) } });
+        return h('div', { class: 'row job' },
+          h('div', null,
+            h('div', { class: 'when' }, ltr(jobWhen(v.start))),
+            h('div', { class: 'dev' }, ltr(v.device || 'جهاز')),
+            h('div', { class: 'tags' }, v.open ? chip('ok', 'موصول هلّق') : null, v.modes.map((m) => chip('plain', m)), v.done.map((d) => chip('info', d)))),
+          h('button', { class: 'link', title: 'احذف من السجل', on: { click: async () => {
+            if (!confirm('تحذف هالسطر من السجل؟')) return;
+            try { await call('jobs.remove', { id: v.id }); loadJobs(); } catch (e) { toast(e.message); }
+          } } }, '✕'),
+          h('div', { class: 'fields' }, field('customer', 'الزبون', v.customer), field('work', 'شو انعمل (العطل والشغل)', v.work), field('price', 'السعر', v.price)));
+      }) : h('div', { class: 'empty' }, h('b', null, 'ما في جوالات بهالفترة'), 'أي جوال بينوصل بينكتب هون لحاله'));
+    } catch (e) { fill($('jobs-list'), h('div', { class: 'empty' }, e.message)); }
+  }
+  async function saveJob(id, box) {
+    const get = (n) => box.querySelector(`[data-f="${n}"]`).value;
+    try { await call('jobs.edit', { id, customer: get('customer'), work: get('work'), price: get('price') }); toast('انحفظ'); }
+    catch (e) { toast(e.message); }
+  }
+  $('jobs-from').addEventListener('change', loadJobs);
+  $('jobs-to').addEventListener('change', loadJobs);
+  $('jobs-today').addEventListener('click', () => { jobRange(0); loadJobs(); });
+  $('jobs-week').addEventListener('click', () => { jobRange(6); loadJobs(); });
+  $('jobs-export').addEventListener('click', async () => {
+    try { const r = await call('jobs.export', { from: $('jobs-from').value, to: $('jobs-to').value }); toast('انصدّر ' + r.count + ' جوال: ' + r.file); }
+    catch (e) { toast(e.message); }
+  });
+
   // ---------- «أدواتي» and quiet mode ----------
   let tools = { tools: [], families: [], quiet: false, running: [] };
   let lastCards = [];
@@ -352,7 +395,12 @@
 
   // «الخطوة الجاية»: one card per phone, from the fixed rules of NextSteps (C#): a light, one sentence, one button
   const STEP_WORD = { Ready: 'جاهز', Attention: 'انتبه', Problem: 'لازم يتصلّح' };
-  onEvent('cards', (cards) => { lastCards = cards || []; drawCards(lastCards); });
+  let jobsTimer = 0;
+  onEvent('cards', (cards) => {
+    lastCards = cards || []; drawCards(lastCards);
+    // the log follows plugged phones while it is open (a typed field is never redrawn under the cursor)
+    if (!$('page-jobs').hidden && !$('page-jobs').contains(document.activeElement)) { clearTimeout(jobsTimer); jobsTimer = setTimeout(loadJobs, 800); }
+  });
   function drawCards(cards) {
     fill($('cards'), (cards || []).map((c) => h('div', { class: 'pcard ' + c.level },
       h('span', { class: 'light', title: STEP_WORD[c.level] || '' }),
@@ -1144,6 +1192,11 @@
           { key: 'appsign', title: 'توقيع ALYMAN', level: 'Warn', detail: 'ALYMAN.exe مو موقّع رقمياً، و Smart App Control بوضع التقييم: ممكن يمنعه هو كمان', fix: 'إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد' },
           { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
         case 'tools.list': return ok(Mock.tools);
+        case 'jobs.list': return ok({ count: 3, visits: [
+          { id: 'v1', start: '2026-12-19T15:42:00', device: 'Samsung SM-A546E', modes: ['MTP / ADB / Modem', 'Download (Odin)'], done: ['فتح Chimera Tool'], open: true, customer: '', work: '', price: '' },
+          { id: 'v2', start: '2026-12-19T13:10:00', device: 'Xiaomi', modes: ['MTP / ADB', 'EDL 9008'], done: ['إصلاح تعريف ✔', 'فتح UnlockTool'], open: false, customer: 'أبو محمد', work: 'سوفت + فك حساب', price: '400 TL' },
+          { id: 'v3', start: '2026-12-18T18:05:00', device: 'MediaTek', modes: ['BROM'], done: ['إصلاح تعريف ✖'], open: false, customer: '', work: '', price: '' }] });
+        case 'jobs.export': return ok({ file: 'zabaen-20261213-20261219.csv', count: 3 });
         case 'tools.launch': Mock.tools.quiet = true; Mock.tools.running = ['Chimera Tool']; return ok(Mock.tools);
         case 'tools.pick': return ok({ path: 'C:\\Tools\\Pandora\\Pandora.exe', name: 'Pandora' });
         case 'repair.list': return ok([

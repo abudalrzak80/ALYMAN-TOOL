@@ -149,6 +149,10 @@ internal sealed class Bridge : IDisposable
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
                 "repair.list" => RepairTool.All,
                 "tools.list" => ToolsJson(),
+                "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
+                "jobs.edit" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
+                "jobs.remove" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
+                "jobs.export" => await Task.Run(() => ExportJobs(args), ct).ConfigureAwait(false),
                 "tools.pick" => _pickExe?.Invoke() is { } picked && ShopTools.IsExePath(picked)
                     ? new { path = picked, name = ShopToolStore.NameOf(picked) } : (object)new { path = string.Empty, name = string.Empty },
                 "tools.save" => ShopTools.IsExePath(Str(args, "path")) && File.Exists(Str(args, "path"))
@@ -157,7 +161,7 @@ internal sealed class Bridge : IDisposable
                 "tools.families" => Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.SetFamilies(f, Str(args, "id"), Strs(args, "families")))),
                 "tools.remove" => Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.Remove(f, Str(args, "id")))),
                 "tools.launch" => ShopToolStore.Read(_stationRoot).Tools.FirstOrDefault(t => t.Id == Str(args, "id")) is { } tool
-                    ? (ToolLauncher.Launch(tool) is { } why ? throw new BridgeException("ما انفتحت: " + why) : ToolsJson())
+                    ? (ToolLauncher.Launch(tool) is { } why ? throw new BridgeException("ما انفتحت: " + why) : Launched(tool))
                     : throw new BridgeException("الأداة مش بالقائمة"),
                 "job.start" => StartJob(args),
                 "job.stop" => StopJob(),
@@ -385,6 +389,12 @@ internal sealed class Bridge : IDisposable
             }
 #pragma warning restore CA1031
             foreach (var l in result.Links) _openable[l.Kind + "|" + l.Target] = 0;
+            // «سجل الزبائن»: what the technician did for the phone on the bench
+            if (task is "pc.heal" or "guard.restore" && arg.Length > 0)
+            {
+                try { JobBookStore.Note(_stationRoot, arg, (task == "pc.heal" ? "إصلاح تعريف" : "إرجاع تعريف محفوظ") + (result.Ok ? " ✔" : " ✖")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
             // the driver guard follows what the job did before anyone is told it ended, so it never undoes it
             if (task != "guard.restore")
             {
@@ -536,6 +546,44 @@ internal sealed class Bridge : IDisposable
     };
 
     private object Saved(ShopToolFile _) => ToolsJson();
+
+    private static object Empty(object _) => new { };
+
+    private object Launched(ShopTool tool)
+    {
+        JobBookStore.Note(_stationRoot, null, "فتح " + tool.Name);
+        return ToolsJson();
+    }
+
+    /// <summary>A day as the page sends it (yyyy-MM-dd), local time; the default when missing or odd.</summary>
+    private static DateTime Day(JsonElement args, string name, DateTime fallback) =>
+        DateTime.TryParseExact(Str(args, name), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : fallback;
+
+    private object JobsJson(JsonElement args)
+    {
+        var to = Day(args, "to", DateTime.Today).AddDays(1);
+        var from = Day(args, "from", DateTime.Today.AddDays(-6));
+        var visits = Alyman.Core.Reports.JobBook.Between(JobBookStore.Read(_stationRoot), from, to);
+        return new
+        {
+            visits = visits.Select(v => new { v.Id, v.Start, v.Last, device = Alyman.Core.Reports.JobBook.Device(v), v.Model, v.Brand, v.Modes, v.Done, v.Open, v.Customer, v.Work, v.Price }).ToList(),
+            count = visits.Count,
+        };
+    }
+
+    private object ExportJobs(JsonElement args)
+    {
+        var to = Day(args, "to", DateTime.Today).AddDays(1);
+        var from = Day(args, "from", DateTime.Today.AddDays(-6));
+        var visits = Alyman.Core.Reports.JobBook.Between(JobBookStore.Read(_stationRoot), from, to);
+        string dir = HelpReport.Folder(_stationRoot);
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "zabaen-" + from.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) + "-" + to.AddDays(-1).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) + ".csv");
+        File.WriteAllText(file, Alyman.Core.Reports.JobBook.Csv(visits), new System.Text.UTF8Encoding(true));
+        _openable["folder|" + dir] = 0;
+        OpenUnelevated(dir);
+        return new { file = Path.GetFileName(file), count = visits.Count };
+    }
 
     private static List<string> Strs(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array

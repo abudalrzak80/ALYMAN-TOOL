@@ -436,6 +436,14 @@ internal sealed class MainForm : Form
             bool probe = Visible && WindowState != FormWindowState.Minimized && NativeMethods.GetForegroundWindow() == Handle && !ToolLauncher.IsQuiet;
             var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, probe, _closing.Token).ConfigureAwait(true);
             _needProbe = !probe && idents.Values.Any(i => i.Model.Length == 0);
+            // «سجل الزبائن»: each phone's visit follows the scan (model, brand and modes only, nothing personal)
+            var seen = phones.Where(p => p.Phone is { Brand: not "UsbDk" })
+                .GroupBy(p => Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId) ?? p.InstanceId, StringComparer.OrdinalIgnoreCase)
+                .Where(g => !notPhones.Contains(g.Key))
+                .Select(g => new Alyman.Core.Reports.SeenPhone(g.Key, g.First().Phone!.Brand, g.First().Phone!.Mode.Length > 0 ? g.First().Phone!.Mode : g.First().Phone!.Label,
+                    g.Select(r => idents.GetValueOrDefault(r.InstanceId)?.Model).FirstOrDefault(m => !string.IsNullOrEmpty(m)) ?? string.Empty))
+                .ToList();
+            await Task.Run(() => JobBookStore.Change(AppContext.BaseDirectory, f => Alyman.Core.Reports.JobBook.Observe(f, DateTime.Now, seen)), _closing.Token).ConfigureAwait(true);
             Announce(phones, notPhones, idents);
             Post(System.Text.Json.JsonSerializer.Serialize(new
             {

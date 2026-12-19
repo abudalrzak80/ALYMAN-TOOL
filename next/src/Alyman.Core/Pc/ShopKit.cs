@@ -36,8 +36,8 @@ public static partial class ShopKit
     public const string ReadmeName = "READ-ME.txt";
     public const string AppsName = "Programs.txt";
 
-    /// <summary>Station folders the kit carries. Logs, screenshots and old removal backups stay behind.</summary>
-    public static IReadOnlyList<string> Folders { get; } = ["Drivers", "Tools", "Reports"];
+    /// <summary>Station folders the kit carries (Jobs: the customer log). Logs, screenshots and old removal backups stay behind.</summary>
+    public static IReadOnlyList<string> Folders { get; } = ["Drivers", "Tools", "Reports", "Jobs"];
 
     /// <summary>Room kept free on the target beyond what the kit needs.</summary>
     public const long Margin = 512L * 1024 * 1024;
