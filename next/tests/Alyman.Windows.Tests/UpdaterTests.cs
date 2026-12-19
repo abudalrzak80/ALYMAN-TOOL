@@ -50,7 +50,41 @@ public sealed class UpdaterTests : IDisposable
         using var backup = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var u = Make(signer: backup, trusted: [_key.ExportSubjectPublicKeyInfo(), backup.ExportSubjectPublicKeyInfo()]);
         Assert.Equal("11.1.0", (await u.CheckAndStageAsync(CancellationToken.None))!.Version);
-        Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe));
+        Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe + ".next"));
+    }
+
+    /// <summary>What the restart does: the version is taken, and the new exe (from .next) swaps itself in.</summary>
+    private void Restart(string? exe = null)
+    {
+        exe ??= Exe;
+        string? v = Updater.TakeStaged(exe);
+        Assert.NotNull(v);
+        Assert.True(Updater.ApplyStaged(exe + ".next", v!));
+    }
+
+    [Fact]
+    public async Task The_running_exe_is_never_touched_until_the_restart()
+    {
+        // a single-file app loads its parts from its own file by name: renaming it while it runs broke a repair
+        using var u = Make();
+        Assert.NotNull(await u.CheckAndStageAsync(CancellationToken.None));
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
+        Assert.False(File.Exists(Exe + ".old"));
+        Assert.False(File.Exists(Exe + ".pending"));
+        Assert.Equal("11.1.0", await File.ReadAllTextAsync(Exe + ".next.ver"));
+    }
+
+    [Fact]
+    public async Task A_staged_version_is_taken_once_so_a_broken_one_never_loops()
+    {
+        using (var u = Make()) await u.CheckAndStageAsync(CancellationToken.None);
+        Assert.Equal("11.1.0", Updater.TakeStaged(Exe));
+        Assert.Null(Updater.TakeStaged(Exe));                       // the new exe never came: the old one just runs
+        File.WriteAllText(Exe + ".next.ver", "11.1.0 & del *");      // never anything but a version on a command line
+        Assert.Null(Updater.TakeStaged(Exe));
+        Assert.False(File.Exists(Exe + ".next"));                    // the leftover is removed
+        Assert.False(Updater.ApplyStaged(Exe + ".next", "11.1.0"));
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
     }
 
     [Fact]
@@ -59,8 +93,10 @@ public sealed class UpdaterTests : IDisposable
         using var u = Make();
         Assert.NotNull(await u.CheckAndStageAsync(CancellationToken.None));
         Assert.Null(await u.CheckAndStageAsync(CancellationToken.None));
-        Assert.Equal(["11.1.0", "0"], await File.ReadAllLinesAsync(Exe + ".pending"));   // the trial marker stays
-        Assert.Equal("old version", await File.ReadAllTextAsync(Exe + ".old"));            // the way back stays
+        Assert.Equal("11.1.0", await File.ReadAllTextAsync(Exe + ".next.ver"));            // still waiting for the restart
+        Restart();
+        Assert.Equal(["11.1.0", "0"], await File.ReadAllLinesAsync(Exe + ".pending"));   // the trial marker
+        Assert.Equal("old version", await File.ReadAllTextAsync(Exe + ".old"));            // the way back
     }
 
     [Fact]
@@ -73,6 +109,7 @@ public sealed class UpdaterTests : IDisposable
         using var u = Make();
         var s = await u.CheckAndStageAsync(CancellationToken.None);
         Assert.Equal("11.1.0", s!.Version);
+        Restart();
         Assert.Equal(NewExe, await File.ReadAllBytesAsync(Exe));
         Assert.Equal("old version", await File.ReadAllTextAsync(Exe + ".old"));
         Assert.False(File.Exists(Exe + ".download"));
@@ -86,6 +123,7 @@ public sealed class UpdaterTests : IDisposable
         string renamed = Path.Combine(_dir, "ALYMAN (1).exe");     // what a browser makes of a second download
         File.WriteAllText(renamed, "old version");
         using (var u = Make(exe: renamed)) Assert.NotNull(await u.CheckAndStageAsync(CancellationToken.None));
+        Restart(renamed);
         Assert.Equal(NewExe, await File.ReadAllBytesAsync(renamed));
         Assert.Equal(StartupState.Trial, Updater.Startup(renamed).State);
         Assert.True(Updater.Confirm(renamed));
@@ -97,6 +135,7 @@ public sealed class UpdaterTests : IDisposable
     public async Task A_new_version_that_starts_confirms_and_removes_the_old_exe()
     {
         using (var u = Make()) await u.CheckAndStageAsync(CancellationToken.None);
+        Restart();
         Assert.Equal(StartupState.Trial, Updater.Startup(Exe).State);
         Assert.True(File.Exists(Exe + ".old"));                 // kept while on trial
         Assert.True(Updater.Confirm(Exe));
@@ -111,6 +150,7 @@ public sealed class UpdaterTests : IDisposable
     public async Task A_new_version_that_never_starts_is_rolled_back_and_not_downloaded_again()
     {
         using (var u = Make()) await u.CheckAndStageAsync(CancellationToken.None);
+        Restart();
         for (int i = 0; i < Updater.MaxTrialStarts; i++) Assert.Equal(StartupState.Trial, Updater.Startup(Exe).State);
         var r = Updater.Startup(Exe);
         Assert.Equal(StartupState.RolledBack, r.State);
@@ -162,6 +202,7 @@ public sealed class UpdaterTests : IDisposable
             }
             Assert.Equal("old version", await File.ReadAllTextAsync(Exe));
             Assert.False(File.Exists(Exe + ".old"));
+            Assert.False(File.Exists(Exe + ".next"));
             Assert.False(File.Exists(Exe + ".download"));
         }
     }

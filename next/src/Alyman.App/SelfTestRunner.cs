@@ -78,6 +78,13 @@ internal static class SelfTestRunner
             return R(warns.Count == 0 ? CheckState.Ok : CheckState.Warn, FlashReadiness.Name(f) + (warns.Count == 0 ? " · ما في عوائق" : " · انتبه: " + string.Join("، ", warns)));
         }).ConfigureAwait(false);
 
+        // dism, chkdsk and pnputil answer in the console code page: the repairs read them through this
+        await Do("oem", "ترميز أوامر ويندوز", _ =>
+        {
+            var e = ProcessRunner.Oem;
+            return R(CheckState.Ok, e.WebName + " (" + N(e.CodePage) + ")");
+        }).ConfigureAwait(false);
+
         await Do("usb", "قراءة أجهزة USB", _ =>
         {
             var list = UsbScanner.Scan();
@@ -106,7 +113,9 @@ internal static class SelfTestRunner
         {
             var s = ModeDriverStore.Status();
             int ready = s.Count(m => m.Ready);
-            return R(ready == s.Count ? CheckState.Ok : CheckState.Warn, N(ready) + " من " + N(s.Count) + " جاهزة");
+            var missing = s.Where(m => !m.Ready).Select(m => m.PackName + " " + m.Label).Take(6).ToList();
+            return R(ready == s.Count ? CheckState.Ok : CheckState.Warn, N(ready) + " من " + N(s.Count) + " جاهزة"
+                + (missing.Count == 0 ? string.Empty : " · الناقص: " + string.Join("، ", missing) + " (من «تعاريف الجوال» ← جهّز كل الأوضاع)"));
         }).ConfigureAwait(false);
 
         await Do("guard", "حارس التعاريف", _ =>

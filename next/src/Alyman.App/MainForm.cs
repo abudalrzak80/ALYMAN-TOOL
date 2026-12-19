@@ -313,8 +313,13 @@ internal sealed class MainForm : Form
         if (AppUpdate.ExePath is not { } exe) return;
         AppLog.Info("إعادة تشغيل لتفعيل التحديث");
         // hidden beside the clock it comes back hidden: nobody is interrupted by a window popping up
-        string args = SingleInstance.RestartArg + (Visible ? string.Empty : " " + Alyman.Core.Pc.StartupTask.TrayArg);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = args })?.Dispose();
+        // a new version waits in ALYMAN.exe.next: it is started and swaps itself in once this one has ended
+        if (Updater.TakeStaged(exe) is { } next) Program.StartNext(exe, next, tray: !Visible);
+        else
+        {
+            string args = SingleInstance.RestartArg + (Visible ? string.Empty : " " + Alyman.Core.Pc.StartupTask.TrayArg);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = args })?.Dispose();
+        }
         Quit();
     }
 

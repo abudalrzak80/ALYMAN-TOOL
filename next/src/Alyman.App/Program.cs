@@ -12,6 +12,8 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--new-backup-key") { AppUpdate.WriteNewKey(spare: true); return; }
         // ALYMAN.exe --selftest [report.json]: no window, no single-instance lock; the exit code says whether any part broke
         if (args.Length >= 1 && args[0] == Alyman.Core.Pc.SelfTest.Arg) { Environment.ExitCode = SelfTestRunner.RunFromCommandLine(args); return; }
+        // the new version, started from ALYMAN.exe.next at a restart: put itself in place, then start that copy
+        if (args.Length >= 2 && args[0] == Updater.ApplyArg) { ApplyUpdate(args); return; }
 
         // one copy only: opened again by mistake, it says so and brings the open window to the front.
         // A copy started by the program itself (after an update) waits for the old one to finish closing.
@@ -44,6 +46,13 @@ internal static class Program
         bool onTrial = false;
         if (AppUpdate.ExePath is { } exe)
         {
+            // a new version waits beside this exe (staged while it ran, then the app was closed): it takes over now
+            if (Updater.TakeStaged(exe) is { } next)
+            {
+                AppLog.Info("نسخة " + next + " جاهزة: تركيبها قبل الفتح");
+                StartNext(exe, next, tray);
+                return;
+            }
             var start = Updater.Startup(exe);
             onTrial = start.State == StartupState.Trial;
             if (start.State == StartupState.Trial) AppLog.Info("تجربة النسخة الجديدة " + start.Version);
@@ -57,5 +66,41 @@ internal static class Program
         }
         Application.Run(new MainForm(onTrial, tray));
         AppLog.Info("إغلاق");
+    }
+
+    /// <summary>
+    /// Starts the new version from ALYMAN.exe.next to put itself in place (see Updater). Never renames this running
+    /// exe: the new process does the swap once this one has ended.
+    /// </summary>
+    internal static void StartNext(string exe, string version, bool tray)
+    {
+        string args = Updater.ApplyArg + " " + version + " " + SingleInstance.RestartArg + (tray ? " " + Alyman.Core.Pc.StartupTask.TrayArg : string.Empty);
+        // not through the shell: ".next" is no extension Windows runs, CreateProcess runs it as the exe it is
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe + ".next", args)
+        { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) ?? string.Empty })?.Dispose();
+    }
+
+    /// <summary>
+    /// ALYMAN.exe.next --apply-update &lt;version&gt; [--restarted] [--tray]: waits for the old version to end, swaps
+    /// itself in (the old exe stays as .old for the trial) and starts the exe under its real name.
+    /// </summary>
+    private static void ApplyUpdate(string[] args)
+    {
+        AppLog.Start(Path.Combine(AppContext.BaseDirectory, "logs"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALYMAN", "logs"));
+        string? next = Environment.ProcessPath;
+        string version = args[1];
+        if (next is null || !next.EndsWith(".next", StringComparison.OrdinalIgnoreCase) || !Updater.IsVersion(version)) return;
+        string exe = next[..^".next".Length];
+        using (var wait = SingleInstance.TryTake(SingleInstance.Name, SingleInstance.RestartWait))
+        {
+            if (wait is null) { AppLog.Warn("التحديث: النسخة القديمة ما سكّرت، بيتركّب بالفتحة الجاية"); File.WriteAllText(next + ".ver", version); return; }
+            bool ok = Updater.ApplyStaged(next, version);
+            if (ok) AppLog.Info("انركّبت النسخة " + version);
+            else AppLog.Warn("ما قدرت ركّب النسخة " + version + "، النسخة السابقة باقية");
+        }
+        bool tray = Array.IndexOf(args, Alyman.Core.Pc.StartupTask.TrayArg) >= 0;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
+        { UseShellExecute = true, Arguments = SingleInstance.RestartArg + (tray ? " " + Alyman.Core.Pc.StartupTask.TrayArg : string.Empty) })?.Dispose();
     }
 }

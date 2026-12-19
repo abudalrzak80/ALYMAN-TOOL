@@ -32,11 +32,15 @@ public enum StartupState
 public sealed record StartupResult(StartupState State, string Version);
 
 /// <summary>
-/// Silent updates. Downloads the newer exe in the background, checks its signature, size and SHA-256,
-/// then swaps it in: a running exe may be renamed on Windows, so ALYMAN.exe → ALYMAN.exe.old and the new
-/// file takes its name. ALYMAN.exe.pending marks the new version as on trial: the .old file is kept until the
-/// new version confirms that its window came up. If it fails to start <see cref="MaxTrialStarts"/> times,
-/// the previous exe is put back and that version goes to ALYMAN.exe.skip so it is not downloaded again.
+/// Silent updates. Downloads the newer exe in the background, checks its signature, size and SHA-256, and keeps it
+/// beside the running one as ALYMAN.exe.next (its version in ALYMAN.exe.next.ver). The running exe is never touched:
+/// a single-file .NET program loads its parts from its own file by name as it needs them, so renaming it while it
+/// runs breaks every part it has not loaded yet (a repair failed that way right after an update was staged).
+/// At the restart the new exe is started from ALYMAN.exe.next with <see cref="ApplyArg"/>; it waits for the old one to
+/// end, then ALYMAN.exe → ALYMAN.exe.old and a copy of itself takes the name (<see cref="ApplyStaged"/>), and that
+/// copy starts. ALYMAN.exe.pending marks the new version as on trial: the .old file is kept until the new version
+/// confirms that its window came up. If it fails to start <see cref="MaxTrialStarts"/> times, the previous exe is
+/// put back and that version goes to ALYMAN.exe.skip so it is not downloaded again.
 /// </summary>
 public sealed class Updater : IDisposable
 {
@@ -73,11 +77,74 @@ public sealed class Updater : IDisposable
 
     public void Dispose() => _http.Dispose();
 
+    /// <summary>The argument of the new exe started from ALYMAN.exe.next: --apply-update &lt;version&gt; [restart arguments].</summary>
+    public const string ApplyArg = "--apply-update";
+
     /// <summary>Removes what the last update left behind. Never throws.</summary>
     public static void CleanUp(string exePath)
     {
         TryDelete(exePath + ".old");
         TryDelete(exePath + ".bad");
+        TryDelete(exePath + ".next");
+        TryDelete(exePath + ".next.ver");
+    }
+
+    /// <summary>A version string as the feed gives it (digits and dots), so nothing else ever reaches a command line.</summary>
+    public static bool IsVersion(string? v) =>
+        !string.IsNullOrEmpty(v) && v.Length <= 32 && v.All(c => char.IsAsciiDigit(c) || c == '.') && System.Version.TryParse(v, out _);
+
+    /// <summary>
+    /// The version waiting in ALYMAN.exe.next, taken: its .ver file is removed at once, so a new exe that cannot
+    /// start is never started again at every start (the old one simply keeps running). Null when none waits;
+    /// a leftover .next without its version is removed.
+    /// </summary>
+    public static string? TakeStaged(string exePath)
+    {
+        string next = exePath + ".next", ver = next + ".ver";
+        try
+        {
+            string? v = File.Exists(ver) ? File.ReadAllText(ver).Trim() : null;
+            TryDelete(ver);
+            if (File.Exists(next) && IsVersion(v)) return v;
+            TryDelete(next);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// Run by the new exe from ALYMAN.exe.next once the old one ended: the old exe → .old, a copy of the new one takes
+    /// its name, and the trial starts. The running file (.next) is only read. On any failure the old exe is put back.
+    /// True when the new version is in place.
+    /// </summary>
+    public static bool ApplyStaged(string nextPath, string version)
+    {
+        ArgumentNullException.ThrowIfNull(nextPath);
+        if (!nextPath.EndsWith(".next", StringComparison.OrdinalIgnoreCase) || !IsVersion(version) || !File.Exists(nextPath)) return false;
+        string exe = nextPath[..^".next".Length], old = exe + ".old";
+        TryDelete(old);
+        TryDelete(exe + ".bad");
+        TryDelete(exe + ".pending");
+        bool had = File.Exists(exe);
+        try
+        {
+            if (had) File.Move(exe, old);
+            try { File.Copy(nextPath, exe); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                TryDelete(exe);
+                if (had) File.Move(old, exe);              // put the working exe back
+                return false;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        // the trial marker: without it the new version simply runs and the old exe is removed at its start
+        if (had)
+        {
+            try { File.WriteAllLines(exe + ".pending", [version, "0"]); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return true;
     }
 
     /// <summary>
@@ -180,19 +247,10 @@ public sealed class Updater : IDisposable
                 hash = Convert.ToHexString(await SHA256.HashDataAsync(f, ct).ConfigureAwait(false)).ToLowerInvariant();
             if (hash != m.Sha256) return Outcome(UpdateOutcome.BadDownload);
 
-            string old = _exePath + ".old";
-            CleanUp(_exePath);
-            TryDelete(_exePath + ".pending");
-            File.Move(_exePath, old);
-            try { File.Move(part, _exePath); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                File.Move(old, _exePath);                    // put the working exe back
-                throw;
-            }
-            // the trial marker: without it the new version simply runs and the old exe is removed at its start
-            try { File.WriteAllLines(_exePath + ".pending", [m.Version, "0"]); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // beside the running exe, never over it (see the class summary); the swap happens at the restart
+            TryDelete(_exePath + ".next.ver");
+            File.Move(part, _exePath + ".next", overwrite: true);
+            File.WriteAllText(_exePath + ".next.ver", m.Version);
             LastOutcome = UpdateOutcome.Staged;
             _stagedVersion = m.Version;
             return new StagedUpdate(m.Version, m.Notes);
