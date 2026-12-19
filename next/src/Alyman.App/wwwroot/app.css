@@ -167,6 +167,19 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .row .body { flex: 1; min-width: 0; }
 .row .title { font-weight: 600; }
 .row .sub { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.cards { display: grid; gap: 12px; margin-bottom: 18px; }
+.pcard { background: var(--card); border: 1px solid var(--line); border-inline-start: 5px solid var(--ok); border-radius: var(--radius); padding: 16px 18px;
+  display: flex; align-items: center; gap: 16px; box-shadow: var(--shadow); }
+.pcard.Attention { border-inline-start-color: var(--warn); }
+.pcard.Problem { border-inline-start-color: var(--bad); }
+.pcard .light { width: 16px; height: 16px; border-radius: 50%; flex: none; background: var(--ok); box-shadow: 0 0 0 5px var(--ok-soft); }
+.pcard.Attention .light { background: var(--warn); box-shadow: 0 0 0 5px var(--warn-soft); }
+.pcard.Problem .light { background: var(--bad); box-shadow: 0 0 0 5px var(--bad-soft); }
+.pcard .body { flex: 1; min-width: 0; }
+.pcard .name { font-size: 17px; font-weight: 700; }
+.pcard .say { margin-top: 4px; font-size: 14px; color: var(--text); }
+.pcard .mode { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.pcard .go { flex: none; }
 .row .hint { margin-top: 6px; font-size: 12.5px; color: var(--text); background: var(--card-2); border-radius: 8px; padding: 6px 10px; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }

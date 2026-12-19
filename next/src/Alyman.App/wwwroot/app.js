@@ -270,7 +270,8 @@
       h('div', { class: 'stat' }, h('b', { class: broken ? 'bad-text' : null }, broken), h('span', null, 'يحتاج تعريف')),
       h('div', { class: 'stat' }, h('b', null, list.length), h('span', null, 'جهاز USB إجمالاً')));
     if (!phones.length) {
-      fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال موصول'), 'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية'));
+      fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال موصول'),
+        'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية. إذا الجوال مقفول وعم يشحن بس، ما في بيانات أبداً: ادخل وضع التحميل (Download) أو افتح القفل، أو بدّل الكابل بكابل بيانات'));
       return;
     }
     fill($('usb-list'), phones.map((d) => {
@@ -299,6 +300,22 @@
     }));
   }
   onEvent('usb', renderUsb);
+
+  // «الخطوة الجاية»: one card per phone, from the fixed rules of NextSteps (C#): a light, one sentence, one button
+  const STEP_WORD = { Ready: 'جاهز', Attention: 'انتبه', Problem: 'لازم يتصلّح' };
+  onEvent('cards', (cards) => {
+    fill($('cards'), (cards || []).map((c) => h('div', { class: 'pcard ' + c.level },
+      h('span', { class: 'light', title: STEP_WORD[c.level] || '' }),
+      h('div', { class: 'body' },
+        h('div', { class: 'name' }, ltr(c.title)),
+        c.model && c.mode ? h('div', { class: 'mode' }, ltr(c.mode)) : null,
+        h('div', { class: 'say' }, c.sentence)),
+      c.action ? h('button', { class: 'primary go', on: { click: () => {
+        if (c.action === 'heal') startJob('pc.heal', c.arg, 'إصلاح: ' + c.title, null);
+        else if (c.action === 'guard') startJob('guard.restore', c.arg, 'إرجاع تعريف: ' + c.title, () => { if (loaded.drivers) loadGuard(); });
+        else if (c.action === 'page') show(c.arg);
+      } } }, c.label) : null)));
+  });
   // adb and fastboot just arrived from Google: the phone page can use them at once
   onEvent('tools', () => { if (loaded.phone) loadPhones(); });
 
@@ -1172,6 +1189,15 @@
     setTimeout(() => receive({ ev: 'ident', data: [
       { instanceId: 'USB\\VID_04E8&PID_6860\\R5CX30ABCDE', model: '', extra: '', source: '', note: 'سامسونج ما بتبعت موديلها لحالها وهي مقفولة. اكبس «اقرأ الموديل»: البرنامج بيسأل منفذ المودم تبع الجوال سؤال قراءة بس' },
       { instanceId: 'USB\\VID_04E8&PID_685D\\R5CX30XYZ', model: 'SM-S948B', extra: 'النظام S948BXXU1AZA1 · المنطقة EUX', source: 'download', note: '' }] }), 1300);
+  }
+  if (preview) {
+    setTimeout(() => receive({ ev: 'cards', data: [
+      { key: 'USB\\VID_04E8&PID_6860', title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', level: 'Attention', rule: 'cable',
+        sentence: 'USB 1.1 · بطيئة: الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان: بدّل الكابل بكابل بيانات أصلي', action: '', arg: '', label: '' },
+      { key: 'USB\\VID_0E8D&PID_0003', title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', level: 'Problem', rule: 'driver',
+        sentence: 'ناقصه تعريف', action: 'heal', arg: 'USB\\VID_0E8D&PID_0003\\5&1', label: 'ركّب التعريف' },
+      { key: 'USB\\VID_05C6&PID_9008', title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', level: 'Ready', rule: 'flash',
+        sentence: 'جاهز بوضع Qualcomm EDL 9008: افتح أداة التفليش (وضع التفليش الطارئ)', action: '', arg: '', label: '' }] }), 900);
   }
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }

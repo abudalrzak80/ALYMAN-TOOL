@@ -429,6 +429,7 @@ internal sealed class MainForm : Form
             int failed = list.Count(d => Alyman.Core.Devices.UsbLinkAdvice.IsFailedLink(d.InstanceId));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "link", data = new { links, failed } }, Bridge.Json));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "guard", data = swapped.Select(Bridge.GuardJson).ToList() }, Bridge.Json));
+            Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "cards", data = Cards(list, phones, notPhones, links.ToDictionary(x => x.InstanceId, x => (x.Level, x.Chip, x.Advice)), swapped, idents) }, Bridge.Json));
         }
         catch (OperationCanceledException) { }
         catch (System.Management.ManagementException) { }
@@ -439,6 +440,40 @@ internal sealed class MainForm : Form
             _usbBusy = false;
             if (_kickAgain && !_exiting) { _kickAgain = false; Kick(); }
         }
+    }
+
+    /// <summary>
+    /// One card per plugged phone (all its USB parts together): a light, one sentence and one button, from the fixed
+    /// rules of <see cref="Alyman.Core.Devices.NextSteps"/>.
+    /// </summary>
+    private static List<object> Cards(IReadOnlyList<UsbDevice> all, List<UsbDevice> phones, HashSet<string> notPhones,
+        Dictionary<string, (string Level, string Chip, string Advice)> links, IReadOnlyList<GuardRow> swapped, Dictionary<string, Alyman.Core.Phone.PhoneIdentity> idents)
+    {
+        var working = all.Where(d => d.DriverOk).Select(d => d.InstanceId).ToList();
+        var cards = new List<object>();
+        foreach (var g in phones.Where(p => p.Phone is { Brand: not "UsbDk" })
+                     .GroupBy(p => Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId) ?? p.InstanceId, StringComparer.OrdinalIgnoreCase))
+        {
+            if (notPhones.Contains(g.Key)) continue;
+            var rows = g.ToList();
+            var mode = rows[0].Phone!;
+            string model = rows.Select(r => idents.GetValueOrDefault(r.InstanceId)?.Model).FirstOrDefault(m => !string.IsNullOrEmpty(m))
+                           ?? rows.Select(r => r.Model).FirstOrDefault(m => m.Length > 0) ?? string.Empty;
+            var parts = rows.Select(r => new Alyman.Core.Devices.PhonePart(r.InstanceId, r.Name, r.ErrorCode,
+                r.ErrorCode != 0 && Alyman.Core.Pc.DeviceProblem.Triage(r.InstanceId, r.Name, [], working) is not null)).ToList();
+            var link = rows.Select(r => links.TryGetValue(r.InstanceId, out var l) ? l : default).FirstOrDefault(l => l.Level is not null);
+            var guard = swapped.FirstOrDefault(x => x.State == "replaced" && rows.Any(r => r.InstanceId.Equals(x.InstanceId, StringComparison.OrdinalIgnoreCase)));
+            bool adb = rows.Any(r => r.DriverOk && r.Name.Contains("ADB", StringComparison.OrdinalIgnoreCase));
+            var sit = new Alyman.Core.Devices.PhoneSituation(g.Key, model.Length > 0 ? model : mode.Label, mode, parts,
+                link.Level ?? string.Empty, link.Chip ?? string.Empty, link.Advice ?? string.Empty, guard?.Entry.Key ?? string.Empty, adb);
+            var step = Alyman.Core.Devices.NextSteps.Decide(sit);
+            cards.Add(new
+            {
+                key = g.Key, title = sit.Title, mode = mode.Label, model, level = step.Level.ToString(), step.Rule, step.Sentence, step.Action, step.Arg, step.Label,
+                first = rows[0].InstanceId,
+            });
+        }
+        return cards;
     }
 
     /// <summary>

@@ -1,0 +1,66 @@
+namespace Alyman.Core.Devices;
+
+/// <summary>Green: ready. Yellow: works, but something is worth fixing first. Red: it will not work until fixed.</summary>
+public enum StepLevel { Ready, Attention, Problem }
+
+/// <summary>One USB part (interface) of a phone as Windows reports it now.</summary>
+/// <param name="Minor">The part's mark stops nothing (e.g. the phone's tethering interface, see DeviceProblem.Triage).</param>
+public sealed record PhonePart(string InstanceId, string Name, int Code, bool Minor = false);
+
+/// <summary>Everything known about one plugged phone, gathered from the live scan.</summary>
+/// <param name="Title">What to call it: the model when known, else brand and mode.</param>
+/// <param name="LinkLevel">The cable/port verdict level ("ok", "info", "warn", "bad", "plain"), empty when none.</param>
+/// <param name="GuardKey">The guard's key when Windows replaced this phone's kept driver; empty otherwise.</param>
+public sealed record PhoneSituation(string Key, string Title, PhoneMode Mode, IReadOnlyList<PhonePart> Parts,
+    string LinkLevel = "", string LinkChip = "", string LinkAdvice = "", string GuardKey = "", bool HasAdb = false);
+
+/// <summary>
+/// What the phone's card says and the one button it offers.
+/// Action: "heal" (Arg = instance ID: the full repair, the technician clicked), "guard" (Arg = guard key),
+/// "page" (Arg = a page of the program), or "" (nothing to press: the sentence says what to do by hand).
+/// </summary>
+public sealed record NextStep(StepLevel Level, string Rule, string Sentence, string Action, string Arg, string Label);
+
+/// <summary>
+/// «الخطوة الجاية»: one fixed, ordered table of rules (the first that matches wins), each with its tests. No guess
+/// and no hidden logic: what the card says can always be traced to one row here.
+/// </summary>
+public static class NextSteps
+{
+    /// <summary>Codes that mean the driver is missing or does not load (Device Manager's yellow mark).</summary>
+    private static bool DriverTrouble(int code) => code is 1 or 10 or 18 or 28 or 31 or 32 or 37 or 39 or 48 or 52;
+
+    public static NextStep Decide(PhoneSituation s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var real = s.Parts.Where(p => !p.Minor).ToList();
+
+        // 1) Windows reports the hardware itself failing: no driver can fix that
+        if (real.FirstOrDefault(p => p.Code == 43) is { } broken)
+            return new(StepLevel.Problem, "hardware", "ويندوز بيقول الجهاز ما بيستجيب (رمز 43): بدّل الكابل أو المنفذ، وإذا ضل، أعد تشغيل الجوال", "", broken.InstanceId, "");
+
+        // 2) a driver is missing or does not load: the repair gives it one
+        if (real.FirstOrDefault(p => DriverTrouble(p.Code)) is { } missing)
+            return new(StepLevel.Problem, "driver", missing.Code is 1 or 28 ? "ناقصه تعريف" : "تعريفه موجود بس ما عم يشتغل (رمز " + missing.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+                "heal", missing.InstanceId, "ركّب التعريف");
+
+        // 3) Windows swapped the driver the guard kept for it
+        if (s.GuardKey.Length > 0)
+            return new(StepLevel.Attention, "guard", "ويندوز بدّل تعريفه المحفوظ، وممكن أداة التفليش ما تشوفه", "guard", s.GuardKey, "رجّع التعريف");
+
+        // 4) the cable or the port is weak: flashing over it can stop half-way
+        if (s.LinkLevel is "warn" or "bad")
+            return new(StepLevel.Attention, "cable", (s.LinkChip.Length > 0 ? s.LinkChip + ": " : string.Empty) + (s.LinkAdvice.Length > 0 ? s.LinkAdvice : "بدّل الكابل أو جرّب منفذ خلفي"), "", string.Empty, "");
+
+        // 5) a flash mode with a working driver: the flashing tool takes it from here
+        if (s.Mode.Service)
+            return new(StepLevel.Ready, "flash", "جاهز بوضع " + s.Mode.Label + ": افتح أداة التفليش" + (s.Mode.HintAr.Length > 0 ? " (" + s.Mode.HintAr + ")" : string.Empty), "", string.Empty, "");
+
+        // 6) normal mode with ADB: everything can be read
+        if (s.HasAdb)
+            return new(StepLevel.Ready, "adb", "جاهز: ADB شغّال وبتقدر تقرأ كل معلوماته", "page", "phone", "بطاقة الجوال");
+
+        // 7) normal mode without ADB (MTP, charging with data, locked)
+        return new(StepLevel.Ready, "connected", "موصول والتعريف شغّال. لقراءة كل شي: فعّل «تصحيح USB» بالجوال، أو اكبس «كل المعلومات» تحت", "", string.Empty, "");
+    }
+}
