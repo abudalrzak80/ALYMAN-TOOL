@@ -45,10 +45,20 @@ public static class AutoHealer
     }
 
     /// <summary>Asks Windows to look at its devices again, then reads the device back.</summary>
-    private static async Task<Dev?> RescanAsync(string id, CancellationToken ct)
+    /// <summary>
+    /// After a change: Windows looks again at this device's port only, then the result is read once its install is
+    /// done. Never a whole-PC rescan (it froze the mouse for seconds at every phone, see DeviceProps.Reenumerate).
+    /// </summary>
+    /// <param name="parent">Where the device hangs, read before a repair removed it (a removed device has no parent to ask).</param>
+    private static async Task<Dev?> RescanAsync(string id, string? parent, CancellationToken ct)
     {
-        await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/scan-devices"], TimeSpan.FromSeconds(90), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+        await Task.Run(() =>
+        {
+            if (!DeviceProps.Reenumerate(DeviceProps.ParentId(id) ?? parent ?? string.Empty))
+                AppLog.Info("إعادة الاكتشاف: ما في منفذ محدد لـ " + id);
+            DeviceProps.WaitInstalls(TimeSpan.FromSeconds(20));
+        }, ct).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
         return await Task.Run(() => Get(id), ct).ConfigureAwait(false);
     }
 
@@ -137,6 +147,13 @@ public static class AutoHealer
     {
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "الإصلاح التلقائي: كل خطوة بتتأكد من مدير الأجهزة");
+        if (gentle)
+        {
+            // a phone that was just plugged shows "no driver" for a few seconds while Windows itself installs one:
+            // let Windows finish first, so nothing runs beside its own install (and most of the time nothing is needed)
+            log.Write(LogKind.Progress, "استنّى ويندوز يخلّص تركيب التعريف تبعه أول…");
+            await Task.Run(() => DeviceProps.WaitInstalls(TimeSpan.FromSeconds(25)), ct).ConfigureAwait(false);
+        }
         string needFile = NeedFile(stationRoot);
         var needs = ReadNeeds(needFile);
         List<string> targets;
@@ -184,6 +201,7 @@ public static class AutoHealer
             }
 
             var mode = PhoneModes.Identify(id);
+            string? parent = await Task.Run(() => DeviceProps.ParentId(id), ct).ConfigureAwait(false);
             if (gentle && !AutoHeal.AutoMayTouch(id, dev.Code))
             {
                 log.Write(LogKind.Info, "ما لمسته تلقائياً: " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]"));
@@ -235,7 +253,7 @@ public static class AutoHealer
                         break;
                     default: await PnpAsync(ct, "/remove-device", id).ConfigureAwait(false); break;
                 }
-                now = await RescanAsync(id, ct).ConfigureAwait(false);
+                now = await RescanAsync(id, parent, ct).ConfigureAwait(false);
                 if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 1 حلّتها"); fixedIt = true; }
             }
 
@@ -282,7 +300,7 @@ public static class AutoHealer
                         if (InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Ok, "  انضاف للنظام: " + leaf); restart |= InstallResult.PnpNeedsRestart(r.ExitCode); }
                         else log.Write(LogKind.Warn, "  ويندوز رفض: " + leaf + " (رمز " + N(r.ExitCode) + ")" + (Unsigned(r) ? ": غير موقّع" : string.Empty));
                     }
-                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    now = await RescanAsync(id, parent, ct).ConfigureAwait(false);
                     if (now is { Code: 0 })
                     {
                         log.Write(LogKind.Ok, "  الخطوة 3 حلّتها");
@@ -297,7 +315,7 @@ public static class AutoHealer
             if (!fixedIt && now is not null && dev.Ids.Count > 0)
             {
                 log.Write(LogKind.Progress, "الخطوة 4: مكتبة تعاريف مايكروسوفت على الإنترنت…");
-                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
                 if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
                 else if (web == WebOutcome.Gone) now = null;
                 offline = web == WebOutcome.Offline;
@@ -310,7 +328,7 @@ public static class AutoHealer
                 var fromMaker = await VendorSuiteStore.StageAsync(stationRoot, suite, log, ct).ConfigureAwait(false);
                 if (fromMaker == WebOutcome.Fixed)
                 {
-                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    now = await RescanAsync(id, parent, ct).ConfigureAwait(false);
                     if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 4ب حلّتها: تعريف الشركة الرسمي موقّع من مايكروسوفت"); fixedIt = true; }
                 }
                 else if (fromMaker == WebOutcome.Offline) offline = true;
@@ -323,7 +341,7 @@ public static class AutoHealer
                 int got = await WindowsUpdateDrivers.InstallForAsync(dev.Ids, log, ct).ConfigureAwait(false);
                 if (got > 0)
                 {
-                    now = await RescanAsync(id, ct).ConfigureAwait(false);
+                    now = await RescanAsync(id, parent, ct).ConfigureAwait(false);
                     if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 5 حلّتها: تعريف رسمي"); fixedIt = true; }
                 }
                 else if (got == 0) log.Write(LogKind.Info, "  ويندوز أبديت ما عنده تعريف لهالمعرّف");

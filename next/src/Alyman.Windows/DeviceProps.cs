@@ -114,6 +114,26 @@ public static class DeviceProps
         return raw is null ? [] : Encoding.Unicode.GetString(raw).Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 
+    /// <summary>
+    /// Has Windows look again at the hub port (or composite parent) the device hangs on, and retry a failed driver
+    /// install there. Never the whole PC: «Scan for hardware changes» (pnputil /scan-devices) re-detects every
+    /// device, and on a busy PC the mouse and keyboard freeze for seconds while it runs.
+    /// </summary>
+    public static bool Reenumerate(string nodeId) =>
+        IsLocalParent(nodeId) && Locate(nodeId, out uint dev) && Native.CM_Reenumerate_DevNode(dev, Native.ReenumerateRetryInstallation) == 0;
+
+    /// <summary>The node a device hangs on (its hub, or the phone's composite node for an interface); null when not present.</summary>
+    public static string? ParentId(string instanceId) =>
+        Locate(instanceId, out uint dev) && Parent(dev, out _, out string parentId) && IsLocalParent(parentId) ? parentId : null;
+
+    /// <summary>Not the top of the tree: re-detecting that would be the whole-PC rescan again.</summary>
+    private static bool IsLocalParent(string? id) => !string.IsNullOrEmpty(id)
+        && !id.StartsWith(@"HTREE\", StringComparison.OrdinalIgnoreCase) && !id.StartsWith(@"ROOT\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Waits (at most <paramref name="max"/>) until Windows has no driver install in progress. True when none is left.</summary>
+    public static bool WaitInstalls(TimeSpan max) =>
+        OperatingSystem.IsWindows() && Native.CMP_WaitNoPendingInstallEvents((uint)Math.Clamp(max.TotalMilliseconds, 0, 120_000)) == 0;
+
     internal static bool Locate(string instanceId, out uint dev)
     {
         dev = 0;
@@ -196,6 +216,18 @@ public static class DeviceProps
         [DllImport("cfgmgr32.dll", ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         internal static extern int CM_Get_Parent(out uint parent, uint devInst, uint flags);
+
+        /// <summary>CM_REENUMERATE_RETRY_INSTALLATION: asynchronous, and a device whose install failed is tried again.</summary>
+        public const uint ReenumerateRetryInstallation = 0x2;
+
+        [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int CM_Reenumerate_DevNode(uint devInst, uint flags);
+
+        /// <summary>WAIT_OBJECT_0 (0) once no device install is pending; WAIT_TIMEOUT (0x102) otherwise.</summary>
+        [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern uint CMP_WaitNoPendingInstallEvents(uint timeoutMs);
 
         [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

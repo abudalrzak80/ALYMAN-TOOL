@@ -97,6 +97,13 @@ jobs:
       - name: Unit tests
         run: dotnet test Alyman.sln -c Release --no-build --logger "console;verbosity=normal"
 
+      # a whole-PC «scan for hardware changes» froze the mouse for seconds at every phone: never in automatic paths
+      - name: No whole-PC device rescan where ALYMAN acts by itself
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path src/Alyman.Windows/AutoHealer.cs, src/Alyman.Windows/GuardStore.cs, src/Alyman.Windows/MtpRepair.cs, src/Alyman.Windows/CatalogFetcher.cs, src/Alyman.Windows/ModeDriverStore.cs, src/Alyman.App/*.cs -Pattern '"/scan-devices"'
+          if ($hits) { $hits; throw 'pnputil /scan-devices freezes the PC: use DeviceProps.Reenumerate on the device''s own port' }
+
       - name: Publish one exe for Windows x64
         run: dotnet publish src/Alyman.App/Alyman.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/win-x64
 

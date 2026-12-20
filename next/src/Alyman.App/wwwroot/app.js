@@ -176,13 +176,21 @@
     } catch (_) { /* try again next start */ }
   }
   setTimeout(autoPrepare, 8000);
+  // a phone that was just plugged shows "no driver" for a few seconds while Windows installs one by itself:
+  // the repair waits, looks again, and starts only if the mark is still there (never beside Windows' own install)
+  let usbNow = [];
+  const HEAL_SETTLE_MS = 10000;
   function queueHeal(d) {
     if (!autoHeal || tools.quiet || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
     const last = healTried.get(d.instanceId);
     if (last && Date.now() - last < 10 * 60 * 1000) return;   // tried in the last 10 minutes: no loops
     healTried.set(d.instanceId, Date.now());
-    if (!healQueue.some((q) => q.instanceId === d.instanceId)) healQueue.push(d);
-    pumpHeal();
+    setTimeout(() => {
+      const cur = usbNow.find((x) => x.instanceId === d.instanceId);
+      if (!cur || cur.driverOk || !AUTO_CODES.has(cur.errorCode) || tools.quiet) return;   // Windows fixed it, or it left
+      if (!healQueue.some((q) => q.instanceId === cur.instanceId)) healQueue.push(cur);
+      pumpHeal();
+    }, HEAL_SETTLE_MS);
   }
   function watchModes(list) {
     const ids = new Set(list.map((d) => d.instanceId));
@@ -259,6 +267,7 @@
   });
 
   function renderUsb(list, again) {
+    usbNow = list || [];
     list = Array.isArray(list) ? list : [];
     lastUsb = list;
     if (!again) watchModes(list);

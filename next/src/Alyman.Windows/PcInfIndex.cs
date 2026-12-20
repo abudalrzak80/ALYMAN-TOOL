@@ -104,8 +104,30 @@ public static class PcInfIndex
     }
 
     /// <summary>Starts the index in the background at app start, so the first broken device does not wait for it.</summary>
-    public static void WarmUp(string stationRoot) =>
-        _ = Task.Run(async () => { try { await GetAsync(stationRoot, CancellationToken.None).ConfigureAwait(false); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { } });
+    /// <summary>
+    /// Builds the index in the background: 20 seconds after start (the window and the first scan come first) and at
+    /// low priority, so reading the tools' folders never slows the PC down.
+    /// </summary>
+    public static void WarmUp(string stationRoot)
+    {
+        var t = new Thread(() =>
+        {
+            try
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(20));
+                Gate.Wait();
+                try
+                {
+                    // built right here, on this lowest-priority thread (not handed to a normal one)
+                    if (_cache is { } c && DateTime.UtcNow - c.At < Fresh) return;
+                    _cache = (DateTime.UtcNow, Build(DefaultRoots(), [stationRoot], Budget, CancellationToken.None));
+                }
+                finally { Gate.Release(); }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { }
+        }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "inf-index" };
+        t.Start();
+    }
 
     public static IReadOnlyList<string> Find(IReadOnlyList<Entry> index, IReadOnlyList<string> keys) =>
         keys.Count == 0 ? [] : index.Where(e => AutoHeal.InfNames(e.Ids, keys)).Select(e => e.Path).ToList();

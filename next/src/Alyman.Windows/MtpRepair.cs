@@ -276,13 +276,20 @@ public static class MtpRepair
         ct.ThrowIfCancellationRequested();
         log.Write(LogKind.Progress, "إعادة تعريف مداخل سامسونج و MTP المعطوبة…");
         int removed = 0;
+        var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in related.Where(d => d.ErrorCode is not (0 or 45)))
         {
+            if (DeviceProps.ParentId(d.InstanceId) is { } parent) parents.Add(parent);    // asked before it is removed
             var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/remove-device", d.InstanceId], TimeSpan.FromSeconds(30), ProcessRunner.Oem, ct).ConfigureAwait(false);
             if (r.ExitCode == 0) removed++;
         }
-        await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/scan-devices"], TimeSpan.FromMinutes(1), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        await Task.Delay(TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+        // only the phone's own ports are looked at again, never the whole PC (that freezes the mouse for seconds)
+        await Task.Run(() =>
+        {
+            foreach (var parent in parents) DeviceProps.Reenumerate(parent);
+            DeviceProps.WaitInstalls(TimeSpan.FromSeconds(30));
+        }, ct).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
         log.Write(LogKind.Ok, "أُعيد تعريف " + N(removed) + " مدخل");
 
         int forced = 0;

@@ -17,10 +17,12 @@ internal sealed class MainForm : Form
     private readonly CancellationTokenSource _closing = new();
     private readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = FrontPoll };
     /// <summary>A device was plugged, unplugged or changed: Windows says so (WM_DEVICECHANGE); a scan follows shortly.</summary>
-    private readonly System.Windows.Forms.Timer _kick = new() { Interval = 400 };
+    /// A phone that plugs in sends a burst of these (each interface, each driver): one scan once the burst has settled.
+    private readonly System.Windows.Forms.Timer _kick = new() { Interval = 1500 };
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _startupItem;
-    private const int FrontPoll = 1200, BackPoll = 4000;
+    // Windows says when a device changes (WM_DEVICECHANGE): the timer is only a safety net, so WMI is not asked every second
+    private const int FrontPoll = 5000, BackPoll = 15000;
     /// <summary>True only for a real exit (the tray menu, an update restart): closing the window otherwise hides it.</summary>
     private bool _exiting;
     private bool _toldTray;
@@ -122,6 +124,9 @@ internal sealed class MainForm : Form
     private void HideToTray(bool quiet = false)
     {
         Hide();
+        // in the background ALYMAN never competes with the tool in front: below-normal priority until it is opened
+        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
         _usbTimer.Interval = BackPoll;      // a plug is still seen at once (WM_DEVICECHANGE); the poll is only a safety net
         try { if (_web.CoreWebView2 is { } c) c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; }
         catch (InvalidOperationException) { }
@@ -138,6 +143,8 @@ internal sealed class MainForm : Form
     private void ShowFromTray()
     {
         if (IsDisposed) return;
+        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
         _usbTimer.Interval = FrontPoll;
         try { if (_web.CoreWebView2 is { } c) c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; }
         catch (InvalidOperationException) { }
@@ -407,7 +414,9 @@ internal sealed class MainForm : Form
         _usbBusy = true;
         try
         {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var list = await Task.Run(UsbScanner.Scan, _closing.Token).ConfigureAwait(true);
+            long tScan = watch.ElapsedMilliseconds;
             var now = DateTime.UtcNow;
             var phones = list.Where(d => d.Phone is not null).ToList();
             _links.Observe(now, phones.Select(d => d.InstanceId));
@@ -418,11 +427,14 @@ internal sealed class MainForm : Form
 
             var (links, swapped, notPhones) = await Task.Run(() =>
             {
+                // while Windows is still installing the phone's drivers, its hub and driver properties are left alone:
+                // reading them in the middle of an install only slows it down
+                DeviceProps.WaitInstalls(TimeSpan.FromSeconds(10));
                 UsbLinkReader.Keep(phones.Select(p => p.InstanceId));
                 // a phone maker's keyboard, mouse, monitor hub or camera is no phone: when any part of a device is a
                 // peripheral (or the device is a hub), none of its parts gets a cable verdict
                 var notPhones = UsbLinkReader.NotPhones(phones.Select(p => p.InstanceId));
-                var l = phones.Where(p => Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId) is { } k && !notPhones.Contains(k)).Select(p =>
+                var l = phones.Where(p => p.DriverOk && Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId) is { } k && !notPhones.Contains(k)).Select(p =>
                 {
                     string? key = Alyman.Core.Devices.UsbLinkAdvice.PhoneKey(p.InstanceId);
                     var v = Alyman.Core.Devices.UsbLinkAdvice.Judge(UsbLinkReader.Read(p.InstanceId),
@@ -434,7 +446,9 @@ internal sealed class MainForm : Form
             // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot.
             // The phone itself is asked only while ALYMAN is in front (see PhoneIdentityReader.ReadAsync)
             bool probe = Visible && WindowState != FormWindowState.Minimized && NativeMethods.GetForegroundWindow() == Handle && !ToolLauncher.IsQuiet;
-            var idents = await PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, probe, _closing.Token).ConfigureAwait(true);
+            long tLinks = watch.ElapsedMilliseconds;
+            var idents = await Task.Run(() => PhoneIdentityReader.ReadAsync(AppContext.BaseDirectory, phones, probe, _closing.Token), _closing.Token).ConfigureAwait(true);
+            long tIdent = watch.ElapsedMilliseconds;
             _needProbe = !probe && idents.Values.Any(i => i.Model.Length == 0);
             // «سجل الزبائن»: each phone's visit follows the scan (model, brand and modes only, nothing personal)
             var seen = phones.Where(p => p.Phone is { Brand: not "UsbDk" })
@@ -453,7 +467,13 @@ internal sealed class MainForm : Form
             int failed = list.Count(d => Alyman.Core.Devices.UsbLinkAdvice.IsFailedLink(d.InstanceId));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "link", data = new { links, failed } }, Bridge.Json));
             Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "guard", data = swapped.Select(Bridge.GuardJson).ToList() }, Bridge.Json));
-            Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "cards", data = Cards(list, phones, notPhones, links.ToDictionary(x => x.InstanceId, x => (x.Level, x.Chip, x.Advice)), swapped, idents) }, Bridge.Json));
+            var linkMap = links.ToDictionary(x => x.InstanceId, x => (x.Level, x.Chip, x.Advice));
+            var cards = await Task.Run(() => Cards(list, phones, notPhones, linkMap, swapped, idents), _closing.Token).ConfigureAwait(true);
+            Post(System.Text.Json.JsonSerializer.Serialize(new { ev = "cards", data = cards }, Bridge.Json));
+            // slow scans are written down with where the time went, so a help report shows it
+            if (watch.ElapsedMilliseconds > 4000)
+                AppLog.Warn("فحص USB بطيء: " + watch.ElapsedMilliseconds + " ms (القائمة " + tScan + "، الكابل والحارس " + (tLinks - tScan) + "، الموديل " + (tIdent - tLinks)
+                            + "، الباقي " + (watch.ElapsedMilliseconds - tIdent) + ")");
         }
         catch (OperationCanceledException) { }
         catch (System.Management.ManagementException) { }
