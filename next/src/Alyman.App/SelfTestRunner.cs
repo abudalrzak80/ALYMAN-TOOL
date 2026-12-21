@@ -118,6 +118,13 @@ internal static class SelfTestRunner
                 + (missing.Count == 0 ? string.Empty : " · الناقص: " + string.Join("، ", missing) + " (من «تعاريف الجوال» ← جهّز كل الأوضاع)"));
         }).ConfigureAwait(false);
 
+        await Do("legacy", "تعاريف الجوال القديمة (ويندوز 11)", async t =>
+        {
+            var list = await LegacyDriverScan.ScanAsync(t).ConfigureAwait(false);
+            int old = list.Count(d => d.Trust is Alyman.Core.Drivers.DriverTrust.CrossSigned or Alyman.Core.Drivers.DriverTrust.NotSigned);
+            return (CheckState.Ok, N(list.Count) + " تعريف جوال · " + N(old) + " قديم (cross-signed أو غير موقّع)" + (old > 0 ? ": التفاصيل بـ «الكمبيوتر ← جاهزية التفليش»" : string.Empty));
+        }).ConfigureAwait(false);
+
         await Do("guard", "حارس التعاريف", _ =>
         {
             var rows = GuardStore.Rows(stationRoot);

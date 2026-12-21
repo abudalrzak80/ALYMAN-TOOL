@@ -149,6 +149,7 @@ internal sealed class Bridge : IDisposable
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
                 "repair.list" => RepairTool.All,
                 "tools.list" => ToolsJson(),
+                "drivers.legacy" => await LegacyJsonAsync(ct).ConfigureAwait(false),
                 "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
                 "jobs.edit" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
                 "jobs.remove" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
@@ -548,6 +549,32 @@ internal sealed class Bridge : IDisposable
     private object Saved(ShopToolFile _) => ToolsJson();
 
     private static object Empty(object _) => new { };
+
+    /// <summary>The phone drivers in the store judged for the Windows 11 kernel trust change (read-only).</summary>
+    private async Task<object> LegacyJsonAsync(CancellationToken ct)
+    {
+        var drivers = await LegacyDriverScan.ScanAsync(ct).ConfigureAwait(false);
+        var win = await Task.Run(WindowsReadiness.Read, ct).ConfigureAwait(false);
+        var policy = Alyman.Core.Drivers.LegacyDrivers.Policy(win.Build);
+        int old = drivers.Count(d => d.Trust is Alyman.Core.Drivers.DriverTrust.CrossSigned or Alyman.Core.Drivers.DriverTrust.NotSigned);
+        return new
+        {
+            windows = FlashReadiness.Name(win), policy.Applies, policy.Words,
+            plan = Alyman.Core.Drivers.LegacyDrivers.Plan(policy.Applies, old),
+            counts = new
+            {
+                microsoft = drivers.Count(d => d.Trust == Alyman.Core.Drivers.DriverTrust.Microsoft),
+                windowsDriver = drivers.Count(d => d.Trust == Alyman.Core.Drivers.DriverTrust.WindowsDriver),
+                old,
+            },
+            drivers = drivers.Select(d =>
+            {
+                string url = d.FirstHardwareId.Length > 0 ? AutoHeal.CatalogUrl(d.FirstHardwareId) : string.Empty;
+                if (url.Length > 0) _openable["url|" + url] = 0;
+                return new { d.Published, d.Provider, d.Version, cls = d.ClassName, d.Files, trust = d.Trust.ToString(), d.Signer, d.Alternative, catalog = url };
+            }).ToList(),
+        };
+    }
 
     private object Launched(ShopTool tool)
     {

@@ -198,6 +198,7 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .blocked details { margin-top: 8px; }
 .blocked summary { cursor: pointer; color: var(--muted); }
 .blocked .b-cost { color: var(--bad); margin-top: 4px; }
+.plan { margin: 10px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; font-size: 13px; }
 .cards { display: grid; gap: 12px; margin-bottom: 18px; }
 .pcard { background: var(--card); border: 1px solid var(--line); border-inline-start: 5px solid var(--ok); border-radius: var(--radius); padding: 16px 18px;
   display: flex; align-items: center; gap: 16px; box-shadow: var(--shadow); }

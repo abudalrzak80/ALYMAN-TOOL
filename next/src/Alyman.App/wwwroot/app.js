@@ -921,6 +921,41 @@
         h('div', null, b.lastResort), h('div', { class: 'b-cost' }, '⚠ ' + b.lastResortCost)) : null);
   }
 
+  // ---------- old (cross-signed) drivers and Windows 11 ----------
+  const TRUST = { CrossSigned: ['warn', 'قديم (cross-signed)'], NotSigned: ['bad', 'غير موقّع'], WindowsDriver: ['ok', 'بيستعمل تعريف ويندوز'], Microsoft: ['ok', 'حديث (مايكروسوفت)'] };
+  async function loadLegacy() {
+    const btn = $('legacy-run'); btn.disabled = true;
+    fill($('legacy'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ مخزن التعاريف…'));
+    try {
+      const r = await call('drivers.legacy');
+      const old = r.drivers.filter((d) => d.trust === 'CrossSigned' || d.trust === 'NotSigned');
+      const rest = r.drivers.filter((d) => !(d.trust === 'CrossSigned' || d.trust === 'NotSigned'));
+      const row = (d) => {
+        const [k, t] = TRUST[d.trust] || TRUST.NotSigned;
+        return h('div', { class: 'row' }, h('span', { class: 'dot ' + k }),
+          h('div', { class: 'body' },
+            h('div', { class: 'title' }, ltr(d.provider || d.published), ' · ', ltr(d.cls)),
+            h('div', { class: 'sub' }, ltr([d.published, d.version ? 'v' + d.version : '', d.files.join(', '), d.signer ? 'موقّع من: ' + d.signer : ''].filter(Boolean).join(' · '))),
+            d.alternative ? h('div', { class: 'hint' }, 'في بديل حديث بالنظام: ', ltr(d.alternative)) : null,
+            !d.alternative && (d.trust === 'CrossSigned' || d.trust === 'NotSigned') && d.catalog ? h('div', { class: 'actions' },
+              h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: d.catalog }).catch((e) => toast(e.message)) } }, 'دوّر على نسخة حديثة بمكتبة مايكروسوفت')) : null),
+          chip(k, t));
+      };
+      fill($('legacy'),
+        h('div', { class: 'card flat' },
+          h('div', { class: 'grid' },
+            h('div', { class: 'kv' }, h('span', null, 'ويندوز'), h('b', null, ltr(r.windows))),
+            h('div', { class: 'kv' }, h('span', null, 'حديث أو تعريف ويندوز'), h('b', null, r.counts.microsoft + r.counts.windowsDriver)),
+            h('div', { class: 'kv' }, h('span', null, 'قديم أو غير موقّع'), h('b', { class: r.counts.old ? 'bad-text' : null }, r.counts.old))),
+          h('div', { class: 'hint' }, r.words),
+          h('ol', { class: 'plan' }, r.plan.map((p) => h('li', null, p)))),
+        old.length ? [h('h3', { class: 'section' }, 'قديمة (' + old.length + ')'), h('div', { class: 'list' }, old.map(row))] : null,
+        rest.length ? h('details', null, h('summary', null, 'الحديثة (' + rest.length + ')'), h('div', { class: 'list' }, rest.map(row))) : null);
+    } catch (e) { fill($('legacy'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message)); }
+    btn.disabled = false;
+  }
+  $('legacy-run').addEventListener('click', loadLegacy);
+
   async function runPc() {
     loadReadiness();
     const btn = $('pc-run'); btn.disabled = true;
@@ -1215,6 +1250,18 @@
           { key: 'appsign', title: 'توقيع ALYMAN', level: 'Warn', detail: 'ALYMAN.exe مو موقّع رقمياً، و Smart App Control بوضع التقييم: ممكن يمنعه هو كمان', fix: 'إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد' },
           { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
         case 'tools.list': return ok(Mock.tools);
+        case 'drivers.legacy': return ok({ windows: 'ويندوز 10 (build 19044.7943)', applies: false,
+          words: 'على هالويندوز السياسة ما بتنطبق. بس بعد الفرمت لويندوز 11 بتنطبق: شوف «وقت الفرمت» تحت',
+          plan: ['التعاريف القديمة تحت: لكل وحدة إلها بديل حديث (موقّع من مايكروسوفت) استعمل البديل، ولغير هيك دوّر بمكتبة مايكروسوفت',
+            'وقت الفرمت: بأول أيام بعد تنصيب ويندوز 11، وصّل الجوالات بالأوضاع يلي بتشتغل عليها (BROM، Preloader، EDL، Download، SPD) حتى تنحمّل تعاريفها، وبعدها شغّل فحص هالصفحة مرة تانية',
+            'إذا تعريف قديم انمنع بعد التفعيل (رمز 48 أو 52): صفحة «الأعطال» بتقلّك مين هو وشو البديل. وما في داعي تطفي حمايات ويندوز كحل عام',
+            'حقيبة نقل المحل بتاخد كل هالتعاريف معك، والبرنامج بيرجّعها بعد الفرمت'],
+          counts: { microsoft: 6, windowsDriver: 3, old: 2 },
+          drivers: [
+            { published: 'oem17.inf', provider: 'MediaTek Inc.', version: '3.0.1512.0', cls: 'Ports (COM)', files: ['usb2ser.sys'], trust: 'CrossSigned', signer: 'MediaTek Inc.', alternative: '', catalog: 'https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_0E8D%26PID_0003' },
+            { published: 'oem31.inf', provider: 'Spreadtrum', version: '4.20.42.134', cls: 'Ports (COM)', files: ['sprdvcom.sys'], trust: 'CrossSigned', signer: 'Spreadtrum Communications Inc.', alternative: 'oem44.inf (UNISOC 4.20.48.1)', catalog: '' },
+            { published: 'oem23.inf', provider: 'Qualcomm Incorporated', version: '2.1.2.2', cls: 'Ports (COM)', files: ['qcusbser.sys'], trust: 'Microsoft', signer: 'Microsoft Windows Hardware Compatibility Publisher', alternative: '', catalog: '' },
+            { published: 'oem9.inf', provider: 'Xiaomi', version: '1.0.0.0', cls: 'Android ADB', files: ['WinUSB.sys'], trust: 'WindowsDriver', signer: 'Xiaomi Inc.', alternative: '', catalog: '' }] });
         case 'jobs.list': return ok({ count: 3, visits: [
           { id: 'v1', start: '2026-12-19T15:42:00', device: 'Samsung SM-A546E', modes: ['MTP / ADB / Modem', 'Download (Odin)'], done: ['فتح Chimera Tool'], open: true, customer: '', work: '', price: '' },
           { id: 'v2', start: '2026-12-19T13:10:00', device: 'Xiaomi', modes: ['MTP / ADB', 'EDL 9008'], done: ['إصلاح تعريف ✔', 'فتح UnlockTool'], open: false, customer: 'أبو محمد', work: 'سوفت + فك حساب', price: '400 TL' },
