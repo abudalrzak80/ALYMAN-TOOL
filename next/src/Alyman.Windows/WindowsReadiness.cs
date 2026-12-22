@@ -9,10 +9,12 @@ public static class WindowsReadiness
     public static WindowsFacts Read()
     {
         int build = 0, ubr = 0;
+        string edition = string.Empty;
         using (var cv = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
         {
             _ = int.TryParse(cv?.GetValue("CurrentBuildNumber") as string, out build);
             if (cv?.GetValue("UBR") is int u) ubr = u;
+            edition = cv?.GetValue("EditionID") as string ?? string.Empty;
         }
         if (build == 0) build = Environment.OSVersion.Version.Build;
 
@@ -36,7 +38,7 @@ public static class WindowsReadiness
             Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control") is { } c
                 ? Using(c, k => (k.GetValue("SystemStartOptions") as string ?? string.Empty).Contains("TESTSIGNING", StringComparison.OrdinalIgnoreCase))
                 : null,
-            left);
+            left, edition);
     }
 
     private static int? Dword(string path, string name)

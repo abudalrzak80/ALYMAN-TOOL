@@ -66,7 +66,7 @@ public static class LegacyDrivers
     /// <param name="build">CurrentBuildNumber.</param>
     public static LegacyPolicy Policy(int build) => build >= FirstBuild
         ? new(true, "هالويندوز من النسخ يلي عم توصلها السياسة الجديدة (من تحديث نيسان 2026): التعاريف القديمة بتضل تشتغل طول ما هو «بوضع التقييم»، وإذا خلصت فترة التقييم وما انحمّل ولا تعريف قديم، الحماية بتتفعّل وهي بتوقف")
-        : new(false, "على هالويندوز السياسة ما بتنطبق. بس بعد الفرمت لويندوز 11 بتنطبق: شوف «وقت الفرمت» تحت");
+        : new(false, "على هالويندوز السياسة ما بتنطبق. التعاريف القديمة بتضل تشتغل. بتنطبق بس إذا انتقلت لويندوز 11");
 
     /// <summary>For each old (cross-signed or unsigned) package: a Microsoft-signed package in the store that names the same device, if one is there.</summary>
     public static string AlternativeFor(LegacyDriver old, IEnumerable<(string Published, string Provider, string Version, IReadOnlyList<string> Ids)> modern)
@@ -84,7 +84,7 @@ public static class LegacyDrivers
         oldCount == 0
             ? "كل تعاريف الجوال هون حديثة أو بتستعمل تعريف ويندوز نفسه: ما في شي يتأثر"
             : "التعاريف القديمة تحت: لكل وحدة إلها بديل حديث (موقّع من مايكروسوفت) استعمل البديل، ولغير هيك دوّر بمكتبة مايكروسوفت",
-        "وقت الفرمت: بأول أيام بعد تنصيب ويندوز 11، وصّل الجوالات بالأوضاع يلي بتشتغل عليها (BROM، Preloader، EDL، Download، SPD) حتى تنحمّل تعاريفها، وبعدها شغّل فحص هالصفحة مرة تانية",
+        "إذا انتقلت لويندوز 11: بأول أيام بعد تنصيب ويندوز 11، وصّل الجوالات بالأوضاع يلي بتشتغل عليها (BROM، Preloader، EDL، Download، SPD) حتى تنحمّل تعاريفها، وبعدها شغّل فحص هالصفحة مرة تانية",
         "إذا تعريف قديم انمنع بعد التفعيل (رمز 48 أو 52): صفحة «الأعطال» بتقلّك مين هو وشو البديل. وما في داعي تطفي حمايات ويندوز كحل عام",
         applies ? "مايكروسوفت عندها قائمة سماح لتعاريف قديمة معروفة: مش كل تعريف قديم رح يوقف" : "حقيبة نقل المحل بتاخد كل هالتعاريف معك، والبرنامج بيرجّعها بعد الفرمت",
     ];

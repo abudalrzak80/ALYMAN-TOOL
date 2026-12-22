@@ -11,6 +11,7 @@ namespace Alyman.Core.Pc;
 /// <param name="VulnerableDriverBlocklist">Microsoft's vulnerable driver blocklist.</param>
 /// <param name="SecureBoot">UEFI Secure Boot.</param>
 /// <param name="TestSigning">Booted with TESTSIGNING (unsigned drivers allowed).</param>
+/// <param name="Edition">EditionID, e.g. "Professional", "IoTEnterpriseS" (IoT Enterprise LTSC), "EnterpriseS" (Enterprise LTSC).</param>
 /// <param name="InsiderLeft">Was enrolled and "Stop getting preview builds" is on: the installed build stays a preview one.</param>
 public sealed record WindowsFacts(
     int Build,
@@ -21,7 +22,8 @@ public sealed record WindowsFacts(
     bool? VulnerableDriverBlocklist,
     bool? SecureBoot,
     bool? TestSigning,
-    bool InsiderLeft = false);
+    bool InsiderLeft = false,
+    string Edition = "");
 
 public enum Readiness { Ok, Info, Warn }
 
@@ -40,6 +42,22 @@ public static class FlashReadiness
     /// <summary>The newest Windows 11 build released to everyone (25H2). A higher build is almost always a preview.</summary>
     public const int LatestRelease = 26200;
 
+    /// <summary>
+    /// The last day of security updates of a long-term (LTSC) Windows 10, from Microsoft's lifecycle pages; null for
+    /// every other edition. The build number alone does not tell: Pro 21H2 and LTSC 2021 are both 19044.
+    /// </summary>
+    public static DateTime? LongTermEnd(int build, string? edition)
+    {
+        bool iot = string.Equals(edition, "IoTEnterpriseS", StringComparison.OrdinalIgnoreCase);
+        bool ltsc = iot || string.Equals(edition, "EnterpriseS", StringComparison.OrdinalIgnoreCase);
+        return (build, ltsc) switch
+        {
+            (19044, true) => iot ? new DateTime(2032, 1, 13) : new DateTime(2027, 1, 12),
+            (17763, true) => new DateTime(2029, 1, 9),
+            _ => null,
+        };
+    }
+
     public static string Name(WindowsFacts f)
     {
         ArgumentNullException.ThrowIfNull(f);
@@ -48,7 +66,7 @@ public static class FlashReadiness
     }
 
     /// <param name="appSigned">Whether Windows trusts ALYMAN.exe's own Authenticode signature; null when not known.</param>
-    public static IReadOnlyList<ReadinessRow> Evaluate(WindowsFacts f, bool? appSigned = null)
+    public static IReadOnlyList<ReadinessRow> Evaluate(WindowsFacts f, bool? appSigned = null, DateTime? today = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         var rows = new List<ReadinessRow>();
@@ -62,8 +80,15 @@ public static class FlashReadiness
         else if (f.Build > LatestRelease)
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Info, Name(f) + ": رقمها أعلى من آخر نسخة عادية (" + LatestRelease.ToString(CultureInfo.InvariantCulture) + ")، غالباً تجريبية",
                 "تأكد من: الإعدادات ← Windows Update ← Windows Insider Program"));
+        else if (LongTermEnd(f.Build, f.Edition) is { } end && (today ?? DateTime.Today) <= end)
+        {
+            string until = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            bool soon = (end - (today ?? DateTime.Today)).TotalDays < 180;
+            rows.Add(new("insider", "نسخة ويندوز", soon ? Readiness.Warn : Readiness.Ok, Name(f) + " LTSC: مدعومة بتحديثات الأمان لحد " + until,
+                soon ? "قرّب ينتهي الدعم: جهّز البديل من هلّق، وجرّبه على قرص تاني قبل ما تنتقل" : string.Empty));
+        }
         else if (f.Build < Windows11)
-            rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": انتهى دعمها في أكتوبر 2025",
+            rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": انتهى دعمها",
                 "ما عاد في تحديثات أمان. الأفضل الترقية لويندوز 11 العادي"));
         else
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Ok, Name(f) + ": نسخة عادية", string.Empty));

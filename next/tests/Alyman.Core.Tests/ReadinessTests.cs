@@ -57,4 +57,21 @@ public sealed class ReadinessTests
         Assert.DoesNotContain(FlashReadiness.Evaluate(Stable() with { VulnerableDriverBlocklist = null, SecureBoot = null }),
             r => r.Key is "blocklist" or "secureboot");
     }
+
+    [Fact]
+    public void A_long_term_windows_10_is_supported_until_its_own_date()
+    {
+        var today = new DateTime(2026, 12, 22);
+        ReadinessRow Of(string edition, DateTime day, int build = 19044) =>
+            FlashReadiness.Evaluate(Stable(build) with { Edition = edition }, today: day).Single(r => r.Key == "insider");
+
+        var iot = Of("IoTEnterpriseS", today);
+        Assert.Equal(Readiness.Ok, iot.Level);
+        Assert.Contains("2032-01-13", iot.Detail, StringComparison.Ordinal);
+        var ltsc = Of("EnterpriseS", today);                                    // three weeks left
+        Assert.Equal(Readiness.Warn, ltsc.Level);
+        Assert.Contains("2027-01-12", ltsc.Detail, StringComparison.Ordinal);
+        Assert.Contains("انتهى دعمها", Of("EnterpriseS", new DateTime(2027, 1, 13)).Detail, StringComparison.Ordinal);
+        Assert.Contains("انتهى دعمها", Of("Professional", today).Detail, StringComparison.Ordinal);   // the same build, not long-term
+    }
 }
