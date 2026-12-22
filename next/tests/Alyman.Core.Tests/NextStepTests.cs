@@ -43,7 +43,7 @@ public class NextStepTests
         var c = NextSteps.Decide(swapped with { GuardKey = "" });
         Assert.Equal((StepLevel.Attention, "cable"), (c.Level, c.Rule));
         Assert.StartsWith("USB 1.1 · بطيئة", c.Sentence, StringComparison.Ordinal);
-        Assert.Equal("connected", NextSteps.Decide(swapped with { GuardKey = "", LinkLevel = "info" }).Rule);   // USB 2 cable on a USB 3 port: just a note
+        Assert.Equal("samsung-usb", NextSteps.Decide(swapped with { GuardKey = "", LinkLevel = "info" }).Rule);   // USB 2 cable on a USB 3 port: just a note
     }
 
     [Fact]
@@ -54,6 +54,25 @@ public class NextStepTests
         Assert.Contains("افتح أداة التفليش", f.Sentence, StringComparison.Ordinal);
         var a = NextSteps.Decide(S(SamsungMtp, Ok()) with { HasAdb = true });
         Assert.Equal(("adb", "page", "phone"), (a.Rule, a.Action, a.Arg));
-        Assert.Equal("connected", NextSteps.Decide(S(SamsungMtp, Ok())).Rule);
+        Assert.Empty(a.Help);                                                    // ADB works: nothing to check
+        Assert.Equal("samsung-usb", NextSteps.Decide(S(SamsungMtp, Ok())).Rule);
+        var xiaomi = PhoneModes.Identify(@"USB\VID_2717&PID_FF48\abc")!;
+        Assert.Equal("connected", NextSteps.Decide(S(xiaomi, Ok())).Rule);
+    }
+
+    [Fact]
+    public void Auto_blocker_is_something_to_check_on_a_samsung_and_is_turned_back_on()
+    {
+        var s = NextSteps.Decide(S(SamsungMtp, Ok()));
+        Assert.Equal((StepLevel.Ready, ""), (s.Level, s.Action));               // the PC cannot see the setting: no alarm, no button
+        Assert.DoesNotContain("Auto Blocker", s.Sentence, StringComparison.Ordinal);
+        Assert.Contains(s.Help, x => x.Contains("Auto Blocker", StringComparison.Ordinal) && x.Contains("إطفاء", StringComparison.Ordinal));
+        Assert.Contains("صاحبه", s.Help[0], StringComparison.Ordinal);          // the owner unlocks it
+        Assert.Contains("رجّع", s.Help[^1], StringComparison.Ordinal);
+
+        var odin = PhoneModes.Identify(@"USB\VID_04E8&PID_685D\x")!;
+        Assert.Same(NextSteps.SamsungFlashHelp, NextSteps.Decide(S(odin, Ok())).Help);
+        Assert.Empty(NextSteps.Decide(S(Edl, Ok())).Help);
+        Assert.Equal("driver", NextSteps.Decide(S(SamsungMtp, new PhonePart(@"USB\VID_04E8&PID_6860\R5CX", "x", 28))).Rule);   // a real fault comes first
     }
 }

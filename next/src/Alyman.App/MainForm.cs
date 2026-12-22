@@ -513,7 +513,7 @@ internal sealed class MainForm : Form
             var step = Alyman.Core.Devices.NextSteps.Decide(sit);
             cards.Add(new
             {
-                key = g.Key, title = sit.Title, mode = mode.Label, family = mode.Family.ToString(), model, level = step.Level.ToString(), step.Rule, step.Sentence, step.Action, step.Arg, step.Label,
+                key = g.Key, title = sit.Title, mode = mode.Label, family = mode.Family.ToString(), model, level = step.Level.ToString(), step.Rule, step.Sentence, step.Action, step.Arg, step.Label, step.HelpTitle, step.Help,
                 first = rows[0].InstanceId,
             });
         }

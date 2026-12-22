@@ -19,7 +19,12 @@ public sealed record PhoneSituation(string Key, string Title, PhoneMode Mode, IR
 /// Action: "heal" (Arg = instance ID: the full repair, the technician clicked), "guard" (Arg = guard key),
 /// "page" (Arg = a page of the program), or "" (nothing to press: the sentence says what to do by hand).
 /// </summary>
-public sealed record NextStep(StepLevel Level, string Rule, string Sentence, string Action, string Arg, string Label);
+public sealed record NextStep(StepLevel Level, string Rule, string Sentence, string Action, string Arg, string Label)
+{
+    /// <summary>A folded "what to try" under the sentence: its title, and the steps done by hand on the phone. Empty when none.</summary>
+    public string HelpTitle { get; init; } = string.Empty;
+    public IReadOnlyList<string> Help { get; init; } = [];
+}
 
 /// <summary>
 /// «الخطوة الجاية»: one fixed, ordered table of rules (the first that matches wins), each with its tests. No guess
@@ -27,6 +32,27 @@ public sealed record NextStep(StepLevel Level, string Rule, string Sentence, str
 /// </summary>
 public static class NextSteps
 {
+    /// <summary>
+    /// Samsung's Auto Blocker («Blocks commands by USB cable», «Blocks software updates by USB cable») can keep a healthy
+    /// phone from answering the PC. The PC cannot see that setting, so it is offered as something to check, never
+    /// stated as the cause. Every step needs the phone unlocked by its owner.
+    /// </summary>
+    public static IReadOnlyList<string> SamsungUsbHelp { get; } =
+    [
+        "افتح قفل الجوال (صاحبه بيفتحه)، واختار «نقل الملفات» من إشعار USB",
+        "الإعدادات ← الأمان والخصوصية ← Auto Blocker (الحظر التلقائي) ← إطفاء. وإذا «أقصى القيود» (Maximum restrictions) شغّالة، اطفيها كمان",
+        "الإعدادات ← خيارات المطوّر ← فعّل «تصحيح USB»، وبعدها افصل الكابل ووصله واقبل رسالة الكمبيوتر على الشاشة",
+        "بعد ما تخلص، رجّع Auto Blocker متل ما كان: هو حماية للزبون. وببعض النسخ ممكن يرجع يشتغل لحاله",
+    ];
+
+    /// <summary>In Download mode: only for a tool that is refused.</summary>
+    public static IReadOnlyList<string> SamsungFlashHelp { get; } =
+    [
+        "Auto Blocker بيمنع تركيب نظام غير معتمد من سامسونج عن طريق الكابل",
+        "إذا الجوال بيقلع: افتحه، وروح على الإعدادات ← الأمان والخصوصية ← Auto Blocker ← إطفاء، وارجع لوضع Download",
+        "تأكد كمان إنو الروم رسمي، ولنفس الموديل، ومو أقدم من حماية الجوال (البت)",
+    ];
+
     /// <summary>Codes that mean the driver is missing or does not load (Device Manager's yellow mark).</summary>
     private static bool DriverTrouble(int code) => code is 1 or 10 or 18 or 28 or 31 or 32 or 37 or 39 or 48 or 52;
 
@@ -61,13 +87,22 @@ public static class NextSteps
 
         // 5) a flash mode with a working driver: the flashing tool takes it from here
         if (s.Mode.Service)
-            return new(StepLevel.Ready, "flash", "جاهز بوضع " + s.Mode.Label + ": افتح أداة التفليش" + (s.Mode.HintAr.Length > 0 ? " (" + s.Mode.HintAr + ")" : string.Empty), "", string.Empty, "");
+            return new(StepLevel.Ready, "flash", "جاهز بوضع " + s.Mode.Label + ": افتح أداة التفليش" + (s.Mode.HintAr.Length > 0 ? " (" + s.Mode.HintAr + ")" : string.Empty), "", string.Empty, "")
+            {
+                HelpTitle = s.Mode.Family == DriverFamily.Samsung ? "إذا الأداة رفضت التفليش" : string.Empty,
+                Help = s.Mode.Family == DriverFamily.Samsung ? SamsungFlashHelp : [],
+            };
 
         // 6) normal mode with ADB: everything can be read
         if (s.HasAdb)
             return new(StepLevel.Ready, "adb", "جاهز: ADB شغّال وبتقدر تقرأ كل معلوماته", "page", "phone", "بطاقة الجوال");
 
-        // 7) normal mode without ADB (MTP, charging with data, locked)
+        // 7) a Samsung without ADB: debugging is off, the phone is locked, or Auto Blocker stops USB commands
+        if (s.Mode.Family == DriverFamily.Samsung)
+            return new(StepLevel.Ready, "samsung-usb", "موصول والتعريف شغّال، بس ADB مو ظاهر. إذا بدك ADB أو الأداة ما عم تشوفه، جرّب الخطوات تحت", "", string.Empty, "")
+            { HelpTitle = "سامسونج: افحص Auto Blocker وتصحيح USB", Help = SamsungUsbHelp };
+
+        // 8) any other phone in normal mode without ADB (MTP, charging with data, locked)
         return new(StepLevel.Ready, "connected", "موصول والتعريف شغّال. لقراءة كل شي: فعّل «تصحيح USB» بالجوال، أو اكبس «كل المعلومات» تحت", "", string.Empty, "");
     }
 }

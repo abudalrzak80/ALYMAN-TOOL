@@ -281,7 +281,8 @@
       h('div', { class: 'stat' }, h('b', null, list.length), h('span', null, 'جهاز USB إجمالاً')));
     if (!phones.length) {
       fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال موصول'),
-        'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية. إذا الجوال مقفول وعم يشحن بس، ما في بيانات أبداً: ادخل وضع التحميل (Download) أو افتح القفل، أو بدّل الكابل بكابل بيانات'));
+        'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية. إذا الجوال مقفول وعم يشحن بس، ما في بيانات أبداً: ادخل وضع التحميل (Download) أو افتح القفل، أو بدّل الكابل بكابل بيانات',
+        h('div', null, h('b', null, 'سامسونج حديث وما عم يبين؟ '), 'ممكن Auto Blocker مانع USB، خصوصي مع «أقصى القيود». إذا الجوال مفتوح: الإعدادات ← الأمان والخصوصية ← Auto Blocker ← إطفاء، وبعدها افصل الكابل ووصله')));
       return;
     }
     fill($('usb-list'), phones.map((d) => {
@@ -417,6 +418,7 @@
         h('div', { class: 'name' }, ltr(c.title)),
         c.model && c.mode ? h('div', { class: 'mode' }, ltr(c.mode)) : null,
         h('div', { class: 'say' }, c.sentence),
+        c.help && c.help.length ? h('details', { class: 'help' }, h('summary', null, c.helpTitle), h('ol', null, c.help.map((x) => h('li', null, x)))) : null,
         c.level !== 'Problem' && toolsFor(c.family).length ? h('div', { class: 'tools' }, toolsFor(c.family).map((t) =>
           h('button', { class: 'link', on: { click: () => launchTool(t) } }, 'افتح ' + t.name))) : null),
       c.action ? h('button', { class: 'primary go', on: { click: () => {
@@ -1378,6 +1380,9 @@
     setTimeout(() => receive({ ev: 'cards', data: [
       { key: 'USB\\VID_04E8&PID_6860', title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Attention', rule: 'cable',
         sentence: 'USB 1.1 · بطيئة: الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان: بدّل الكابل بكابل بيانات أصلي', action: '', arg: '', label: '' },
+      { key: 'USB\\VID_04E8&PID_6861', title: 'SM-S948B', model: 'SM-S948B', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Ready', rule: 'samsung-usb',
+        sentence: 'موصول والتعريف شغّال، بس ADB مو ظاهر. إذا بدك ADB أو الأداة ما عم تشوفه، جرّب الخطوات تحت', action: '', arg: '', label: '',
+        helpTitle: 'سامسونج: افحص Auto Blocker وتصحيح USB', help: ['افتح قفل الجوال (صاحبه بيفتحه)، واختار «نقل الملفات» من إشعار USB', 'الإعدادات ← الأمان والخصوصية ← Auto Blocker (الحظر التلقائي) ← إطفاء. وإذا «أقصى القيود» (Maximum restrictions) شغّالة، اطفيها كمان'] },
       { key: 'USB\\VID_0E8D&PID_0003', title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', family: 'MediaTek', level: 'Problem', rule: 'driver',
         sentence: 'ناقصه تعريف', action: 'heal', arg: 'USB\\VID_0E8D&PID_0003\\5&1', label: 'ركّب التعريف' },
       { key: 'USB\\VID_05C6&PID_9008', title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', family: 'Qualcomm', level: 'Ready', rule: 'flash',

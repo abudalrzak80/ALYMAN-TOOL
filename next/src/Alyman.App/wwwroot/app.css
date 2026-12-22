@@ -211,6 +211,9 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .pcard .name { font-size: 17px; font-weight: 700; }
 .pcard .say { margin-top: 4px; font-size: 14px; color: var(--text); }
 .pcard .mode { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.pcard .help { margin-top: 8px; font-size: 13px; }
+.pcard .help summary { cursor: pointer; color: var(--gold); }
+.pcard .help ol { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 .pcard .go { flex: none; }
 .row .hint { margin-top: 6px; font-size: 12.5px; color: var(--text); background: var(--card-2); border-radius: 8px; padding: 6px 10px; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
