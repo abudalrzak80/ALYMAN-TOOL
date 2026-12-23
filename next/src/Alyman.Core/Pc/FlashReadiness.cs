@@ -85,10 +85,10 @@ public static class FlashReadiness
             string until = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             bool soon = (end - (today ?? DateTime.Today)).TotalDays < 180;
             rows.Add(new("insider", "نسخة ويندوز", soon ? Readiness.Warn : Readiness.Ok, Name(f) + " LTSC: مدعومة بتحديثات الأمان لحد " + until,
-                soon ? "قرّب ينتهي الدعم: جهّز البديل من هلّق، وجرّبه على قرص تاني قبل ما تنتقل" : string.Empty));
+                soon ? "نوع النسخة (" + f.Edition + "). قرّب ينتهي الدعم: جهّز البديل من هلّق، وجرّبه على قرص تاني قبل ما تنتقل" : string.Empty));
         }
         else if (f.Build < Windows11)
-            rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": انتهى دعمها",
+            rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + (f.Edition.Length > 0 ? " · " + f.Edition : string.Empty) + ": انتهى دعمها",
                 "ما عاد في تحديثات أمان. الأفضل الترقية لويندوز 11 العادي"));
         else
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Ok, Name(f) + ": نسخة عادية", string.Empty));

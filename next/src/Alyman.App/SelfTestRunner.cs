@@ -74,8 +74,10 @@ internal static class SelfTestRunner
         {
             var f = WindowsReadiness.Read();
             var rows = FlashReadiness.Evaluate(f, signed);
-            var warns = rows.Where(r => r.Level == Readiness.Warn).Select(r => r.Title).ToList();
-            return R(warns.Count == 0 ? CheckState.Ok : CheckState.Warn, FlashReadiness.Name(f) + (warns.Count == 0 ? " · ما في عوائق" : " · انتبه: " + string.Join("، ", warns)));
+            // the edition by its own name, and each warning with its reason: a title alone does not say what to do
+            var warns = rows.Where(r => r.Level == Readiness.Warn).Select(r => r.Title + " (" + r.Detail + ")").ToList();
+            string edition = f.Edition.Length > 0 ? " · " + f.Edition : string.Empty;
+            return R(warns.Count == 0 ? CheckState.Ok : CheckState.Warn, FlashReadiness.Name(f) + edition + (warns.Count == 0 ? " · ما في عوائق" : " · انتبه: " + string.Join("، ", warns)));
         }).ConfigureAwait(false);
 
         // dism, chkdsk and pnputil answer in the console code page: the repairs read them through this

@@ -58,7 +58,7 @@ public sealed partial class AdbClient
     }
 
     private Task<ProcessResult> Adb(TimeSpan t, CancellationToken ct, params string[] args)
-        => (RunningAdb() ?? AdbPath) is not { } adb ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(adb, args, t, ct);
+        => (RunningAdb(AdbPath) ?? AdbPath) is not { } adb ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(adb, args, t, ct);
 
     private static string? _toldAdb;
 
@@ -67,7 +67,8 @@ public sealed partial class AdbClient
     /// own adb). Talking through that same adb keeps its server: an adb of another version would kill it ("server
     /// version doesn't match this client") and cut that tool off from the phone. Null when no adb server runs.
     /// </summary>
-    private static string? RunningAdb()
+    /// <param name="own">ALYMAN's own adb: when that is the one running, there is nothing to tell.</param>
+    private static string? RunningAdb(string? own)
     {
         string? found = null;
         foreach (var p in System.Diagnostics.Process.GetProcessesByName("adb"))
@@ -79,7 +80,7 @@ public sealed partial class AdbClient
                 catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { }
             }
         }
-        if (found is not null && !string.Equals(found, _toldAdb, StringComparison.OrdinalIgnoreCase))
+        if (found is not null && !string.Equals(found, own, StringComparison.OrdinalIgnoreCase) && !string.Equals(found, _toldAdb, StringComparison.OrdinalIgnoreCase))
         {
             _toldAdb = found;
             AppLog.Info("adb: في سيرفر adb شغّال، رح استعمله هو نفسه حتى ما يتسكّر على الأداة يلي شغّلته: " + found);
