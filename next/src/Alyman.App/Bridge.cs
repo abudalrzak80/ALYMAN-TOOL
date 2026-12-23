@@ -153,6 +153,7 @@ internal sealed class Bridge : IDisposable
                 "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
                 "jobs.edit" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
                 "jobs.remove" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
+                "jobs.report" => await Task.Run(() => JobsReport(args), ct).ConfigureAwait(false),
                 "jobs.export" => await Task.Run(() => ExportJobs(args), ct).ConfigureAwait(false),
                 "tools.pick" => _pickExe?.Invoke() is { } picked && ShopTools.IsExePath(picked)
                     ? new { path = picked, name = ShopToolStore.NameOf(picked) } : (object)new { path = string.Empty, name = string.Empty },
@@ -596,6 +597,23 @@ internal sealed class Bridge : IDisposable
             visits = visits.Select(v => new { v.Id, v.Start, v.Last, device = Alyman.Core.Reports.JobBook.Device(v), v.Model, v.Brand, v.Modes, v.Done, v.Open, v.Customer, v.Work, v.Price }).ToList(),
             count = visits.Count,
         };
+    }
+
+    /// <summary>The printable page of the chosen days, opened in the browser. A copy without names gets its own file.</summary>
+    private object JobsReport(JsonElement args)
+    {
+        var to = Day(args, "to", DateTime.Today);
+        var from = Day(args, "from", DateTime.Today.AddDays(-6));
+        if (from > to) throw new BridgeException("تاريخ «من» لازم يكون قبل «لـ»");
+        bool hide = args.TryGetProperty("hideNames", out var h) && h.ValueKind == JsonValueKind.True;
+        var visits = JobBook.Between(JobBookStore.Read(_stationRoot), from, to.AddDays(1));
+        string dir = HelpReport.Folder(_stationRoot);
+        Directory.CreateDirectory(dir);
+        string name = WeeklyReport.FileName(from, to);
+        string file = Path.Combine(dir, hide ? Path.GetFileNameWithoutExtension(name) + "-no-names.html" : name);
+        File.WriteAllText(file, WeeklyReport.Html(visits, from, to, ShopInfo.Default, DateTime.Now, hide), new System.Text.UTF8Encoding(true));
+        OpenUnelevated(file);
+        return new { file = Path.GetFileName(file), count = visits.Count };
     }
 
     private object ExportJobs(JsonElement args)

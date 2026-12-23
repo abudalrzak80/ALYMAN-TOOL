@@ -218,13 +218,14 @@
       <header class="head">
         <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><div><h1>سجل الزبائن</h1>
           <p class="muted">كل جوال انوصل بينكتب لحاله: الموديل، أوضاعه، وشو انعمل فيه. <b>محفوظ على هالكمبيوتر بس</b>، وما فيه رقم تسلسلي ولا IMEI. الزبون والشغل والسعر بتكتبهم إنت.</p></div></div>
-        <button id="jobs-export" class="primary">صدّر CSV</button>
+        <div class="actions"><button id="jobs-report" class="primary">تقرير للطباعة</button><button id="jobs-export" class="link">صدّر CSV</button></div>
       </header>
       <div class="jobs-bar">
         <label>من <input type="date" id="jobs-from"></label>
         <label>لـ <input type="date" id="jobs-to"></label>
         <button class="link" id="jobs-today">اليوم</button>
         <button class="link" id="jobs-week">آخر 7 أيام</button>
+        <label class="toggle"><input type="checkbox" id="jobs-hide"> التقرير بدون أسماء الزبائن</label>
         <span class="muted" id="jobs-count"></span>
       </div>
       <div id="jobs-list" class="list"></div>

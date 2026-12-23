@@ -349,6 +349,10 @@
   $('jobs-to').addEventListener('change', loadJobs);
   $('jobs-today').addEventListener('click', () => { jobRange(0); loadJobs(); });
   $('jobs-week').addEventListener('click', () => { jobRange(6); loadJobs(); });
+  $('jobs-report').addEventListener('click', async () => {
+    try { const r = await call('jobs.report', { from: $('jobs-from').value, to: $('jobs-to').value, hideNames: $('jobs-hide').checked }); toast('انعمل التقرير (' + r.count + ' جوال): ' + r.file); }
+    catch (e) { toast(e.message); }
+  });
   $('jobs-export').addEventListener('click', async () => {
     try { const r = await call('jobs.export', { from: $('jobs-from').value, to: $('jobs-to').value }); toast('انصدّر ' + r.count + ' جوال: ' + r.file); }
     catch (e) { toast(e.message); }
@@ -1268,6 +1272,7 @@
           { id: 'v1', start: '2026-12-19T15:42:00', device: 'Samsung SM-A546E', modes: ['MTP / ADB / Modem', 'Download (Odin)'], done: ['فتح Chimera Tool'], open: true, customer: '', work: '', price: '' },
           { id: 'v2', start: '2026-12-19T13:10:00', device: 'Xiaomi', modes: ['MTP / ADB', 'EDL 9008'], done: ['إصلاح تعريف ✔', 'فتح UnlockTool'], open: false, customer: 'أبو محمد', work: 'سوفت + فك حساب', price: '400 TL' },
           { id: 'v3', start: '2026-12-18T18:05:00', device: 'MediaTek', modes: ['BROM'], done: ['إصلاح تعريف ✖'], open: false, customer: '', work: '', price: '' }] });
+        case 'jobs.report': return ok({ file: 'zabaen-20261213-20261219.html', count: 3 });
         case 'jobs.export': return ok({ file: 'zabaen-20261213-20261219.csv', count: 3 });
         case 'tools.launch': Mock.tools.quiet = true; Mock.tools.running = ['Chimera Tool']; return ok(Mock.tools);
         case 'tools.pick': return ok({ path: 'C:\\Tools\\Pandora\\Pandora.exe', name: 'Pandora' });
