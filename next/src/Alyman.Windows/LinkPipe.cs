@@ -22,6 +22,9 @@ public sealed class LinkPipe(string name, Func<string, CancellationToken, Task<s
 
     private readonly CancellationTokenSource _stop = new();
 
+    /// <summary>Why the last <see cref="Start"/> gave false.</summary>
+    public string Why { get; private set; } = string.Empty;
+
     /// <summary>Opens the pipe. False when another program already has this name (its answers would be taken for ALYMAN's).</summary>
     public bool Start()
     {
@@ -29,7 +32,7 @@ public sealed class LinkPipe(string name, Func<string, CancellationToken, Task<s
         try { first = Open(PipeOptions.FirstPipeInstance); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            AppLog.Error("الربط مع Claude ما انفتح", e);
+            Why = e.GetType().Name + ": " + e.Message;
             return false;
         }
         _ = Task.Run(() => LoopAsync(first));

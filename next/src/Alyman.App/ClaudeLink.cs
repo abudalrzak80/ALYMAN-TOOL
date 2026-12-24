@@ -97,14 +97,17 @@ internal sealed class ClaudeLink : IDisposable
         {
             if (_disposed || !_on || _pipe is not null) return;
             _why = WriteFiles() ?? string.Empty;
+            string why = string.Empty;
             // right after an update the old copy may still hold the name for a moment
             for (int i = 0; i < 10; i++)
             {
                 var pipe = new LinkPipe(LinkPipe.Name, _server.AnswerAsync);
                 if (pipe.Start()) { _pipe = pipe; return; }
+                why = pipe.Why;
                 pipe.Dispose();
                 Thread.Sleep(300);
             }
+            AppLog.Error("الربط مع Claude ما انفتح: " + why);
             _why = "اسم الوصلة محجوز من برنامج تاني. أعد تشغيل الكمبيوتر وجرّب";
         }
     }

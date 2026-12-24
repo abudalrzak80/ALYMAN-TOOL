@@ -152,7 +152,7 @@ public static class LinkReport
             foreach (var s in f.Swaps.Take(8)) L("- [guard:" + Tag(s.Key) + "] " + Line(s.Label) + ": كان " + Line(s.Kept) + "، صار " + Line(s.Now));
         }
         if (f.MissingModes.Count > 0) L("أوضاع جوال تعريفها مو جاهز [modes]: " + string.Join("، ", f.MissingModes.Take(12).Select(m => Line(m, 50))) + (f.MissingModes.Count > 12 ? "، وكمان " + N(f.MissingModes.Count - 12) : string.Empty));
-        if (f.Families.Count > 0) L("تعاريف شركات مو منصّبة (مو ضروري كلّها): " + string.Join("، ", f.Families.Select(x => Line(x.Title, 50) + (x.CanInstall ? " [driver:" + x.Key + "]" : string.Empty))));
+        if (f.Families.Count > 0) L("تعاريف شركات مو منصّبة (بتلزم بس إذا بدك تشتغل على جوالاتها): " + string.Join("، ", f.Families.Select(x => Line(x.Title, 50) + (x.CanInstall ? " [driver:" + x.Key + "]" : string.Empty))));
         if (!f.AdbReady) L("أدوات ADB و Fastboot مو موجودة [adb]");
 
         L("تعليق الكمبيوتر (آخر 7 أيام): " + (f.Stalls.Count == 0 ? "ولا مرة" : N(f.Stalls.Count) + " مرة، أطولها " + N(f.Stalls.WorstMs) + " ms، منها " + N(f.Stalls.WhileWorking) + " واليمان عم يشتغل"));
@@ -162,8 +162,10 @@ public static class LinkReport
 
         var offers = Offers(f);
         L(string.Empty);
-        L(offers.Count == 0 ? "إصلاحات مقترحة: ما في شي لازم" : "إصلاحات مقترحة:");
-        foreach (var x in offers.Where(x => !x.Id.StartsWith("device:", StringComparison.Ordinal))) L("- " + x.Id + ": " + x.Title);
+        // one device or one maker's package alone: its id stands beside it above
+        var whole = offers.Where(x => !x.Id.StartsWith("device:", StringComparison.Ordinal) && !x.Id.StartsWith("driver:", StringComparison.Ordinal)).ToList();
+        L(whole.Count == 0 ? "إصلاحات مقترحة: ما في شي لازم" : "إصلاحات مقترحة:");
+        foreach (var x in whole) L("- " + x.Id + ": " + x.Title);
         L("إصلاحات عامة (بس إذا المشكلة بتخصّها): " + string.Join("، ", General.Select(g => g.Id + " (" + g.Title + ")")));
         return sb.ToString().TrimEnd('\n');
     }
