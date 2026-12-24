@@ -103,6 +103,20 @@ public class McpServerTests
     [InlineData("""{"jsonrpc":"2.0","result":{}}""")]
     public async Task A_notification_gets_no_answer(string line) => Assert.Null(await Server().AnswerAsync(line, CancellationToken.None));
 
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-ai","version":"1"}}}""", "claude-ai")]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"Claude"}}}}""", "Claude")]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", "")]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":7,"_meta":3}}""", "")]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"ping"}""", null)]
+    [InlineData("""{"jsonrpc":"2.0","method":"notifications/initialized"}""", null)]
+    public async Task It_tells_when_a_client_arrives(string line, string? name)
+    {
+        var met = new List<string>();
+        await new McpServer("1.0.0", (_, _, _) => throw new InvalidOperationException(), met.Add).AnswerAsync(line, CancellationToken.None);
+        Assert.Equal(name is null ? [] : [name], met);
+    }
+
     [Fact]
     public async Task An_older_client_gets_nothing_it_does_not_know()
     {
@@ -383,4 +397,23 @@ public class LinkFilesTests
     [InlineData("[1]")]
     [InlineData("""{ "mcpServers": 5 }""")]
     public void A_file_that_is_not_understood_is_left_alone(string text) => Assert.Null(LinkFiles.AddToMcpJson(text, Ps, Script));
+}
+
+public class ClaudeExeTests
+{
+    [Theory]
+    [InlineData(@"C:\Program Files\WindowsApps\Claude_19.56994.1.0_x64__pzs8sxrjxfjjc\app\claude.exe", true)]
+    [InlineData(@"C:\Users\a\AppData\Local\AnthropicClaude\app-1.0\claude.exe", true)]
+    [InlineData(@"C:\Users\a\.local\bin\claude.exe", false)]                                  // Claude Code
+    [InlineData(@"C:\Users\a\AppData\Roaming\Claude\claude-code\2.1.0\claude.exe", false)]      // the Code part inside the app
+    [InlineData(null, false)]
+    public void The_app_is_told_from_Claude_Code(string? path, bool app) => Assert.Equal(app, ClaudeExe.IsApp(path));
+
+    [Fact]
+    public void The_packages_own_command_comes_first_and_Claude_Code_never()
+    {
+        var all = ClaudeExe.Candidates(@"C:\L\", [@"C:\W\Claude_1", @"C:\W\Claude_2"], [@"C:\Users\a\.local\bin\claude.exe", @"D:\WindowsApps\Claude_3\app\claude.exe"]);
+        Assert.Equal([@"C:\L\Microsoft\WindowsApps\claude-desktop.exe", @"C:\W\Claude_2\app\claude.exe", @"C:\W\Claude_1\app\claude.exe",
+            @"C:\L\AnthropicClaude\claude.exe", @"D:\WindowsApps\Claude_3\app\claude.exe"], all);
+    }
 }

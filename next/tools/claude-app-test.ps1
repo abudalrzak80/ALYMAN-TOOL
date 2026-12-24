@@ -15,9 +15,11 @@ function WaitFor([scriptblock]$ok, [int]$sec) { for ($i = 0; $i -lt $sec * 2; $i
 $msix = Join-Path $env:RUNNER_TEMP 'claude.msix'
 curl.exe -sSfL -o $msix 'https://claude.ai/api/desktop/win32/x64/msix/latest/redirect'
 $sig = Get-AuthenticodeSignature $msix; "signature: $($sig.Status) $($sig.SignerCertificate.Subject.Split(',')[0])"
-Add-AppxPackage $msix
-$p = Get-AppxPackage Claude; "$($p.PackageFullName)"; "$($p.InstallLocation)"
+# PowerShell 7 cannot load the Appx module on every Windows
+powershell.exe -NoProfile -Command "Add-AppxPackage '$msix'"
+$p = powershell.exe -NoProfile -Command 'Get-AppxPackage Claude | Select-Object PackageFullName, InstallLocation, PackageFamilyName | ConvertTo-Json' | ConvertFrom-Json; "$($p.PackageFullName)"; "$($p.InstallLocation)"
 $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\claude-desktop.exe'
+if (-not $p) { throw 'Claude was not installed' }
 "alias: $(Test-Path $alias)   HKCR\.mcpb: $(Test-Path 'Registry::HKEY_CLASSES_ROOT\.mcpb')"
 
 '--- ALYMAN'
@@ -28,13 +30,20 @@ Start-Process (Join-Path $station 'ALYMAN.exe') '--tray'
 "link open: $(WaitFor { Test-Path '\\.\pipe\alyman-mcp' } 40)"
 $file = Join-Path $station 'Claude\ALYMAN.mcpb'
 
-'--- closed app, opened with the file'
-Start-Process $alias "`"$file`""
-Start-Sleep 20; Shot '1-cold'
-Get-Process claude -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { "window: $($_.MainWindowTitle)" }
-'--- running app, opened with the file again'
-Start-Process $alias "`"$file`""
-Start-Sleep 10; Shot '2-warm'
+$tests = Join-Path $PSScriptRoot '../tests/Alyman.Windows.Tests'
+dotnet build $tests -c Release -v q --nologo; if ($LASTEXITCODE) { throw 'build' }
+$env:ALYMAN_REAL_CLAUDE = $file
+$main = "$env:LOCALAPPDATA\Claude\logs\main.log"
+function Taken { if (Test-Path $main) { @(Select-String -Path $main -Pattern 'Handling DXT/MCPB file').Count } else { 0 } }
+$bad = @()
+foreach ($how in 'closed app', 'running app') {
+  "--- $how"
+  $before = Taken
+  dotnet test $tests -c Release --no-build --nologo --filter 'FullyQualifiedName~The_real_app_gets_the_file'; if ($LASTEXITCODE) { $bad += "$how`: the test failed" }
+  $ok = WaitFor { (Taken) -gt $before } 20
+  "the app took the file: $ok"; if (-not $ok) { $bad += "$how`: the app did not take the file" }
+  Shot ($how -replace ' ', '-')
+}
 '--- what the app wrote'
 foreach ($d in "$env:LOCALAPPDATA\Claude\logs", "$env:APPDATA\Claude\logs", "$env:LOCALAPPDATA\Packages\$($p.PackageFamilyName)\LocalCache\Roaming\Claude\logs", "$env:LOCALAPPDATA\Packages\$($p.PackageFamilyName)\LocalCache\Local\Claude\logs") {
   if (Test-Path $d) { "[$d]"; Get-ChildItem $d -File | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Encoding utf8 | Select-String 'mcpb|dxt|extension|argv|open-file|alyman' | Select-Object -First 40 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) } } }
@@ -42,3 +51,5 @@ foreach ($d in "$env:LOCALAPPDATA\Claude\logs", "$env:APPDATA\Claude\logs", "$en
 foreach ($d in "$env:APPDATA\Claude", "$env:LOCALAPPDATA\Claude-Data", "$env:LOCALAPPDATA\Packages\$($p.PackageFamilyName)\LocalCache\Roaming\Claude") { "[$d] $(if (Test-Path $d) { (Get-ChildItem $d).Name -join ' ' } else { 'none' })" }
 '--- ALYMAN heard'
 Get-ChildItem (Join-Path $station 'logs') -Filter *.log | Get-Content -Encoding utf8 | Select-Object -Last 15
+Get-Process ALYMAN, claude -ErrorAction SilentlyContinue | Stop-Process -Force
+if ($bad) { throw ($bad -join "`n") }

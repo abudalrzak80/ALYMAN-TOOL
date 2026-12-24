@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [next/tools/claude-app-test.ps1, .github/workflows/claude-app.yml]
+    paths: [next/tools/claude-app-test.ps1, next/src/Alyman.Windows/ClaudeApp.cs, next/src/Alyman.Core/Link/ClaudeExe.cs, .github/workflows/claude-app.yml]
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
       - name: The published ALYMAN
         shell: pwsh
         run: curl.exe -sSfL -o ALYMAN.exe https://github.com/abudalrzak80/alyman-updates/releases/latest/download/ALYMAN.exe

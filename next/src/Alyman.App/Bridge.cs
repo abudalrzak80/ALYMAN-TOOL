@@ -190,7 +190,7 @@ internal sealed class Bridge : IDisposable
                 "logs.open" => OpenLogs(),
                 "link.status" => TheLink().Status(),
                 "link.set" => await Task.Run(() => TheLink().Set(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True), ct).ConfigureAwait(false),
-                "link.install" => await Task.Run(InstallLink, ct).ConfigureAwait(false),
+                "link.install" => await Task.Run(() => InstallLinkAsync(ct), ct).ConfigureAwait(false),
                 _ => throw new BridgeException("أمر غير معروف: " + cmd),
             };
             return JsonSerializer.Serialize(new { id, ok = true, data }, Json);
@@ -372,12 +372,10 @@ internal sealed class Bridge : IDisposable
 
     private ClaudeLink TheLink() => Link ?? throw new BridgeException("الربط مو جاهز بعد");
 
-    /// <summary>Opens the extension in Claude's app; or its folder, when Windows does not know such files yet.</summary>
-    private object InstallLink()
+    private async Task<object> InstallLinkAsync(CancellationToken ct)
     {
-        var (open, app) = TheLink().Install();
-        OpenUnelevated(open);
-        return new { app, status = TheLink().Status() };
+        var given = await TheLink().InstallAsync(ct).ConfigureAwait(false);
+        return new { given = given == ClaudeGiven.Given, app = given != ClaudeGiven.NoApp, status = TheLink().Status() };
     }
 
     private object StartJob(string task, string arg, string title, bool byItself, IJobLog? also = null, TaskCompletionSource<JobResult>? done = null)

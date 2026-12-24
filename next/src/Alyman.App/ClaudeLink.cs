@@ -39,7 +39,7 @@ internal sealed class ClaudeLink : IDisposable
     private LinkPipe? _pipe;
     private bool _on, _disposed;
     private string _why = string.Empty;
-    private DateTime? _last;
+    private DateTime? _last, _seen;
     private int _count;
     private long _busyUntil;
     private Task<SelfTestReport>? _test;
@@ -49,7 +49,7 @@ internal sealed class ClaudeLink : IDisposable
     {
         _station = station;
         _host = host;
-        _server = new McpServer(AppUpdate.Current.ToString(3), CallAsync);
+        _server = new McpServer(AppUpdate.Current.ToString(3), CallAsync, Met);
         _fixes = new FixRun(AskAsync, RunAsync);
     }
 
@@ -64,21 +64,38 @@ internal sealed class ClaudeLink : IDisposable
     /// <summary>At the program's start: opens the link when it was switched on.</summary>
     public void StartIfOn()
     {
-        if (AppSettings.Read(_station).ClaudeLink != true) return;
-        lock (_gate) _on = true;
+        var settings = AppSettings.Read(_station);
+        if (settings.ClaudeLink != true) return;
+        lock (_gate) { _on = true; _seen ??= settings.ClaudeSeen; }
         Open();
     }
 
     public object Status()
     {
+        bool claude = ClaudeApp.Find() is not null;
         lock (_gate)
-            return new { on = _on, open = _pipe is not null, why = _why, last = _last, count = _count, file = Path.Combine(Folder, LinkFiles.BundleName), claude = ClaudeKnown() };
+            return new { on = _on, open = _pipe is not null, why = _why, seen = _seen, last = _last, count = _count, file = Path.Combine(Folder, LinkFiles.BundleName), claude };
+    }
+
+    /// <summary>Claude's side came through: what tells the technician that the extension is in and works.</summary>
+    private void Met(string client)
+    {
+        var now = DateTime.UtcNow;
+        bool first;
+        lock (_gate)
+        {
+            first = _seen is null || now - _seen > TimeSpan.FromDays(1);
+            _seen = now;
+        }
+        if (!first) return;
+        AppLog.Info("الربط مع Claude وصل" + (client.Length > 0 ? ": " + LinkReport.Line(client, 40) : string.Empty));
+        AppSettings.Change(_station, s => s with { ClaudeSeen = now });
     }
 
     public object Set(bool on)
     {
-        AppSettings.Change(_station, s => s with { ClaudeLink = on });
-        lock (_gate) { _on = on; _why = string.Empty; }
+        AppSettings.Change(_station, s => on ? s with { ClaudeLink = true } : s with { ClaudeLink = false, ClaudeSeen = null });
+        lock (_gate) { _on = on; _why = string.Empty; if (!on) _seen = null; }
         if (on) Open();
         else
         {
@@ -146,7 +163,7 @@ internal sealed class ClaudeLink : IDisposable
     {
         try
         {
-            foreach (string f in new[] { LinkFiles.BundleName, LinkFiles.ScriptName, LinkFiles.OfflineName }) File.Delete(Path.Combine(Folder, f));
+            foreach (string f in new[] { LinkFiles.BundleName, LinkFiles.ScriptName, LinkFiles.OfflineName, ClaudeApp.ShortcutName }) File.Delete(Path.Combine(Folder, f));
             if (Directory.Exists(Folder) && !Directory.EnumerateFileSystemEntries(Folder).Any()) Directory.Delete(Folder);
             if (!File.Exists(McpJson) || LinkFiles.TakeFromMcpJson(File.ReadAllText(McpJson, Encoding.UTF8)) is not { } rest) return;
             if (rest.Length == 0) File.Delete(McpJson);
@@ -155,21 +172,15 @@ internal sealed class ClaudeLink : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("ملفات الربط مع Claude: " + e.Message); }
     }
 
-    /// <summary>Claude's app is installed and opens extension files by itself.</summary>
-    private static bool ClaudeKnown()
-    {
-        try { using var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(".mcpb"); return k is not null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
-    }
-
-    /// <summary>Switches the link on and says what to open: the extension itself, or its folder when Windows does not know such files.</summary>
-    public (string Open, bool App) Install()
+    /// <summary>Switches the link on and hands the extension to Claude's app, which then asks its user to install it.</summary>
+    public async Task<ClaudeGiven> InstallAsync(CancellationToken ct)
     {
         if (!Volatile.Read(ref _on)) Set(true);
         string file = Path.Combine(Folder, LinkFiles.BundleName);
         if (!File.Exists(file)) throw new BridgeException(_why.Length > 0 ? _why : "ملف الربط مو موجود");
-        bool app = ClaudeKnown();
-        return (app ? file : Folder, app);
+        var given = await ClaudeApp.GiveAsync(file, ct).ConfigureAwait(false);
+        AppLog.Info("إضافة Claude: " + given switch { ClaudeGiven.Given => "انبعتت لتطبيق Claude", ClaudeGiven.NoApp => "تطبيق Claude مو موجود على هالكمبيوتر", _ => "ما انبعتت" });
+        return given;
     }
 
     public void Dispose()
@@ -181,7 +192,7 @@ internal sealed class ClaudeLink : IDisposable
 
     private async Task<LinkAnswer> CallAsync(string tool, JsonElement args, CancellationToken ct)
     {
-        lock (_gate) { _last = DateTime.Now; _count++; }
+        lock (_gate) { _last = DateTime.Now; _seen = DateTime.UtcNow; _count++; }
         AppLog.Info("Claude طلب: " + LinkTools.Find(tool)!.Title);
         if (tool == LinkTools.Job) return Clean(await JobAsync(ct).ConfigureAwait(false));
         // one after the other: two apps asking together never make the PC read everything twice at once

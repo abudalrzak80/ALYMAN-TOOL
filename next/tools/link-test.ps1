@@ -104,6 +104,9 @@ try {
   do { $t = Tool $node 'alyman_selftest'; if (-not $first) { Start-Sleep 1 }; $first = $false } while ($t.content[0].text.Contains('لسا عم يمشي'))
   Check ($t.content[0].text.Contains('نجح ')) ('self-test: ' + ($t.content[0].text -split "`n")[-1])
 
+  $s = Get-Content (Join-Path $station 'settings.json') -Raw -Encoding utf8 | ConvertFrom-Json
+  Check ($s.claudeSeen -and $s.claudeLink -and $s.autoHeal -eq $false) 'ALYMAN remembers that Claude came through'
+
   'who is let in'
   $q = Join-Path $station 'q.txt'
   [IO.File]::WriteAllText($q, '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"alyman_log","arguments":{"lines":2}}}' + "`n", $utf8)

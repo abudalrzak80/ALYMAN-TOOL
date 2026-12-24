@@ -14,7 +14,8 @@ public sealed record LinkAnswer(string Text, bool Failed = false);
 /// </summary>
 /// <param name="version">ALYMAN's own version.</param>
 /// <param name="call">Runs a tool: its name, its arguments (checked to be an object or missing).</param>
-public sealed class McpServer(string version, Func<string, JsonElement, CancellationToken, Task<LinkAnswer>> call)
+/// <param name="met">Told the client's own name whenever one says hello or reads the tools.</param>
+public sealed class McpServer(string version, Func<string, JsonElement, CancellationToken, Task<LinkAnswer>> call, Action<string>? met = null)
 {
     public const string Name = "alyman";
 
@@ -57,6 +58,7 @@ public sealed class McpServer(string version, Func<string, JsonElement, Cancella
             if (asked is not null && asked != Modern && !Legacy.Contains(asked))
                 return Error(id, -32022, "Unsupported protocol version", new JsonObject { ["supported"] = Versions(), ["requested"] = asked });
             bool modern = asked == Modern || method == "server/discover";
+            if (method is "initialize" or "server/discover" or "tools/list") met?.Invoke(Client(p));
             return method switch
             {
                 "initialize" => Result(id, Hello(Text(p, "protocolVersion")), modern: false),
@@ -146,6 +148,13 @@ public sealed class McpServer(string version, Func<string, JsonElement, Cancella
         var e = new JsonObject { ["code"] = code, ["message"] = message };
         if (data is not null) e["data"] = data;
         return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":" + Write(e) + "}";
+    }
+
+    private static string Client(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object) return string.Empty;
+        if (p.TryGetProperty("clientInfo", out var c) && Text(c, "name") is { Length: > 0 } name) return name;
+        return p.TryGetProperty("_meta", out var meta) && meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("io.modelcontextprotocol/clientInfo", out c) ? Text(c, "name") : string.Empty;
     }
 
     private static string? AskedVersion(JsonElement p) =>

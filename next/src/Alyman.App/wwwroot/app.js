@@ -1091,23 +1091,42 @@
   function renderLink(s) {
     fill($('link-state'),
       h('div', { class: 'kv' }, h('span', null, 'الحالة'), h('b', null, !s.on ? chip('plain', 'مطفي') : s.open ? chip('ok', 'شغّال') : chip('bad', 'ما انفتح'))),
+      s.on ? h('div', { class: 'kv' }, h('span', null, 'الإضافة بتطبيق Claude'), h('b', null, s.seen ? chip('ok', 'وصلت') : chip('warn', 'لسا ما وصلت'))) : null,
       s.on ? kv('آخر طلب من Claude', s.last ? when(s.last) : 'لسا ما طلب شي') : null,
-      s.on ? kv('عدد الطلبات من وقت ما فتح البرنامج', String(s.count)) : null,
       s.why ? h('div', { class: 'kv' }, h('span', null, 'السبب'), h('b', null, s.why)) : null);
     $('link-go').textContent = s.on ? 'ركّب الإضافة بـ Claude' : 'اربط مع Claude';
     $('link-off').hidden = !s.on;
     $('link-steps').hidden = !s.on;
     fill($('link-step-1'), s.claude
-      ? 'بتطبيق Claude بتطلع نافذة ALYMAN TOOL: اكبس Install (مرة وحدة بس). إذا ما طلعت، اكبس «ركّب الإضافة بـ Claude».'
-      : ['ويندوز ما عرف تطبيق Claude: افتح Claude ← ', ltr('Settings → Extensions → Advanced settings → Install Extension'), ' واختار الملف ', ltr(s.file), '.']);
+      ? ['اكبس «ركّب الإضافة بـ Claude». بيطلع تطبيق Claude ومعه نافذة ', ltr('ALYMAN TOOL'), ': اكبس ', h('b', null, 'Install'), ' (مرة وحدة بس).']
+      : [h('b', null, 'تطبيق Claude مو موجود على هالكمبيوتر، والمتصفح ما بيكفي.'), ' نزّله من ', ltr('claude.ai/download'), '، سجّل دخول، وارجع اكبس «ركّب الإضافة بـ Claude».']);
+    fill($('link-step-help'), 'ما طلعت النافذة؟ بتطبيق Claude: ', ltr('Settings → Extensions → Advanced settings → Install Extension…'), ' واختار الملف ', ltr(s.file),
+      '. (بالنسخ الجديدة: ', ltr('Settings → Desktop app'), ' وبعدها ', ltr('Manage'), ' جنب ', ltr('Extensions'), '.)');
+  }
+  // after the extension went to Claude, the page says by itself that it has arrived; it stops asking after 3 minutes
+  let linkWait = 0;
+  async function awaitLink(before) {
+    const mine = ++linkWait;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (mine !== linkWait || $('link-go').offsetParent === null) return;
+      try {
+        const s = await call('link.status');
+        if (!s.on) return;
+        if (s.seen && s.seen !== before) { renderLink(s); toast('وصل Claude باليمان. اكتبله: شيك على ALYMAN'); return; }
+      } catch { return; }
+    }
   }
   $('link-go').addEventListener('click', async () => {
     const btn = $('link-go'); btn.disabled = true;
+    const old = btn.textContent; btn.replaceChildren(h('span', { class: 'spin' }), ' عم نفتح Claude…');
     try {
       const r = await call('link.install');
+      btn.textContent = old;
       renderLink(r.status);
-      toast(r.app ? 'انفتحت الإضافة بتطبيق Claude: اكبس Install' : 'انفتح مجلد الإضافة: ركّبها من إعدادات Claude');
-    } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+      toast(r.given ? 'بتطبيق Claude: اكبس Install' : r.app ? 'ما قدرنا نفتحها لحالها: اعمل الخطوة 2' : 'تطبيق Claude مو موجود على هالكمبيوتر');
+      if (r.given) awaitLink(r.status.seen);
+    } catch (e) { btn.textContent = old; toast(e.message); } finally { btn.disabled = false; }
   });
   $('link-off').addEventListener('click', async () => {
     try { renderLink(await call('link.set', { on: false })); toast('انفصل الربط: Claude ما عاد يشوف البرنامج'); } catch (e) { toast(e.message); }
@@ -1163,7 +1182,7 @@
       { key: 'USB\\VID_0E8D&PID_2000', label: 'MediaTek Preloader', state: 'absent', instanceId: '',
         kept: 'MediaTek PreLoader USB VCOM (Android)', keptProvider: 'MediaTek Inc.', keptVersion: '3.0.1504.0', now: '', nowProvider: '' },
     ],
-    link: { on: false, open: false, why: '', last: null, count: 0, claude: true, file: 'C:\\ALYMAN\\Claude\\ALYMAN.mcpb' },
+    link: { on: false, open: false, why: '', seen: null, last: null, count: 0, claude: true, file: 'C:\\ALYMAN\\Claude\\ALYMAN.mcpb' },
     upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
@@ -1233,8 +1252,10 @@
             catalog: 'https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_1782%26PID_4D00' }]);
         case 'update.status': return ok(Mock.upd);
         case 'link.status': return ok(Mock.link);
-        case 'link.set': Mock.link = Object.assign({}, Mock.link, { on: !!args.on, open: !!args.on }); return ok(Mock.link);
-        case 'link.install': Mock.link = Object.assign({}, Mock.link, { on: true, open: true }); return ok({ app: Mock.link.claude, status: Mock.link });
+        case 'link.set': Mock.link = Object.assign({}, Mock.link, { on: !!args.on, open: !!args.on, seen: null }); return ok(Mock.link);
+        case 'link.install': Mock.link = Object.assign({}, Mock.link, { on: true, open: true });
+          if (Mock.link.claude) setTimeout(() => { Mock.link = Object.assign({}, Mock.link, { seen: new Date().toISOString() }); }, 2500);
+          return ok({ given: Mock.link.claude, app: Mock.link.claude, status: Mock.link });
         case 'update.check':
           await new Promise((r) => setTimeout(r, 900));
           Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });
