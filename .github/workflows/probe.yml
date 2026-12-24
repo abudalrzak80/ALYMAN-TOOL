@@ -9,9 +9,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
       - shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          New-Item -ItemType Directory C:\ALYMAN, C:\new | Out-Null
+          New-Item -ItemType Directory C:\ALYMAN | Out-Null
           Invoke-WebRequest https://github.com/abudalrzak80/alyman-updates/releases/download/v11.35.1/ALYMAN.exe -OutFile C:\ALYMAN\ALYMAN.exe
-          gh run download 51635468605 -R ${{ github.repository }} -n ALYMAN-next-win-x64 -D C:\new
-          ./probe.ps1 -Old C:\ALYMAN\ALYMAN.exe -New C:\new\ALYMAN.exe
+          ./probe.ps1 -Old C:\ALYMAN\ALYMAN.exe
