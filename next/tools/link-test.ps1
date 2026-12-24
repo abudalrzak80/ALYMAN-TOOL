@@ -26,19 +26,21 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct Label { public IntPtr Sid; public int Attributes; }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Startup { public int cb; public string a, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, i, o, e; }
   [StructLayout(LayoutKind.Sequential)] public struct Info { public IntPtr process, thread; public int pid, tid; }
-  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
-  [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr t);
-  [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, int flags, int a, IntPtr b, int c, IntPtr d, int e, IntPtr f, out IntPtr r);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferCreateLevel(int scope, int level, int flags, out IntPtr h, IntPtr r);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferComputeTokenFromLevel(IntPtr level, IntPtr from, out IntPtr token, int flags, IntPtr r);
+  [DllImport("kernel32.dll")] static extern int WaitForSingleObject(IntPtr h, int ms);
+  [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out int code);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
   [DllImport("advapi32.dll")] static extern int GetLengthSid(IntPtr sid);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int cls, ref Label l, int n);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUser(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr env, string dir, ref Startup s, out Info i);
   static void Must(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
-  /// The token every ordinary program of an administrator gets: administrators for deny only, medium integrity.
-  public static void RunPlain(string cmd) {
-    IntPtr t, r, sid; Must(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)); Must(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out r));
+  /// Runs it with what every ordinary program of an administrator gets: administrators for deny only, medium integrity.
+  public static int RunPlain(string cmd, int ms) {
+    IntPtr level, r, sid; Must(SaferCreateLevel(2, 0x20000, 1, out level, IntPtr.Zero)); Must(SaferComputeTokenFromLevel(level, IntPtr.Zero, out r, 0, IntPtr.Zero));
     Must(ConvertStringSidToSid("S-1-16-8192", out sid)); var l = new Label { Sid = sid, Attributes = 0x20 }; Must(SetTokenInformation(r, 25, ref l, Marshal.SizeOf(l) + GetLengthSid(sid)));
-    var s = new Startup(); s.cb = Marshal.SizeOf(s); Info i; Must(CreateProcessAsUser(r, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, null, ref s, out i)); }
+    var s = new Startup(); s.cb = Marshal.SizeOf(s); Info i; Must(CreateProcessAsUser(r, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, null, ref s, out i));
+    int code = -1; if (WaitForSingleObject(i.process, ms) == 0) GetExitCodeProcess(i.process, out code); return code; }
   public static IntPtr Child(IntPtr h, string text) { IntPtr found = IntPtr.Zero;
     EnumChildWindows(h, (c, l) => { var s = new StringBuilder(200); GetWindowText(c, s, 200); if (s.ToString() == text) { found = c; return false; } return true; }, IntPtr.Zero); return found; }
 }
@@ -109,9 +111,8 @@ try {
   $cmd = Join-Path $station 'ask.cmd'; [IO.File]::WriteAllText($cmd, $run, $utf8)
   $out1 = Join-Path $station 'plain.txt'; $out2 = Join-Path $env:PUBLIC 'alyman-other.txt'
   # as Claude's app: the same user without administrator rights
-  [Win]::RunPlain("cmd.exe /c $cmd $out1")
-  $null = WaitFor { (Test-Path $out1) -and (Get-Content $out1 -Raw -ErrorAction SilentlyContinue) -match '(?m)^end' } 30
-  $a = Get-Content $out1 -Raw -Encoding utf8; "    $a"
+  $code = [Win]::RunPlain("cmd.exe /c $cmd $out1", 30000)
+  $a = if (Test-Path $out1) { Get-Content $out1 -Raw -Encoding utf8 } else { 'wrote nothing, exit code 0x{0:X8}' -f $code }; "    $a"
   Check ($a.Contains('"isError":false')) 'the same user without administrator rights is answered'
   Check (($a -match 'deny only' -or -not $a.Contains('S-1-5-32-544')) -and $a.Contains('S-1-16-8192')) '…and really had none (medium integrity)'
   # another user of this PC
