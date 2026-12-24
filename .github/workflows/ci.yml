@@ -146,6 +146,18 @@ jobs:
           if (-not (Test-Path $report)) { throw "no self-test report (exit $($p.ExitCode))" }
           if ($p.ExitCode -ne 0) { throw "self-test failed (exit $($p.ExitCode))" }
 
+      # it runs all day beside flashing tools: open, hidden and started beside the clock, it must cost nothing at rest
+      - name: What the exe costs at rest
+        shell: pwsh
+        run: ./tools/idle-cost.ps1 -Exe (Resolve-Path out/win-x64/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: window
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ALYMAN-next-win-x64

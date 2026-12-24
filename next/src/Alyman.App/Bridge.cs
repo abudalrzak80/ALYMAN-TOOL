@@ -35,6 +35,16 @@ internal sealed class Bridge : IDisposable
     private CancellationTokenSource? _job;
     private int _jobId;
     private readonly Func<string?>? _pickExe;
+    private readonly JobPanel _panel = new();
+
+    /// <summary>The page has loaded and listens: the host sends it the last state of everything.</summary>
+    public event Action? PageReady;
+
+    /// <summary>A job ended (the engine may have another one waiting).</summary>
+    public event Action? JobEnded;
+
+    /// <summary>The technician switched «تعريف تلقائي».</summary>
+    public event Action<bool>? AutoHealChanged;
 
     /// <summary>A job (driver install, repair…) is running now.</summary>
     public bool Busy { get { lock (_jobGate) return _job is not null; } }
@@ -50,7 +60,6 @@ internal sealed class Bridge : IDisposable
         _stationRoot = stationRoot;
         _push = push;
         _restart = restart;
-        PcInfIndex.WarmUp(stationRoot);   // drivers that came with the tools on this PC: ready before the first phone is plugged in
     }
 
     public void Dispose()
@@ -85,6 +94,8 @@ internal sealed class Bridge : IDisposable
             root.TryGetProperty("args", out var args);
             object? data = cmd switch
             {
+                "page.ready" => Ready(),
+                "settings.set" => SetSettings(args),
                 "app.info" => new
                 {
                     version = typeof(Bridge).Assembly.GetName().Version?.ToString(3),
@@ -105,6 +116,7 @@ internal sealed class Bridge : IDisposable
                 }).ToList(),
                 "pc.info" => await Task.Run(() =>
                 {
+                    using var activity = Doing.Begin("قراءة العتاد والأقراص");
                     var i = PcInfo.Read();
                     var links = PcDrivers.VendorLinks(i);
                     foreach (var l in links) _openable["url|" + l.Url] = 0;
@@ -265,6 +277,7 @@ internal sealed class Bridge : IDisposable
     /// <summary>Defender's alerts explained, its state, its exclusions and the remote-control programs. Read-only.</summary>
     private static object SecurityJson()
     {
+        using var activity = Doing.Begin("مراجعة Defender");
         var status = DefenderReader.Status();
         // one row per threat (a file infector is detected once per file), standing where its newest detection says
         var detections = SecurityReview.Summaries(DefenderReader.Detections(), status.FullScanEnded).Select(t =>
@@ -303,10 +316,41 @@ internal sealed class Bridge : IDisposable
         return DriverGuard.Key(k + "\\x") == k ? k : null;
     }
 
-    private object StartJob(JsonElement args)
+    /// <summary>The page's first question: the choices kept by the program, and the job that runs (or ended while no page was open).</summary>
+    private object Ready()
     {
-        string task = Str(args, "task");
-        string arg = Str(args, "arg");
+        object reply = new { autoHeal = AppSettings.Read(_stationRoot).AutoHeal, job = _panel.ForPage() };
+        PageReady?.Invoke();
+        return reply;
+    }
+
+    private object SetSettings(JsonElement args)
+    {
+        if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("autoHeal", out var a) && a.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            AutoHealChanged?.Invoke(a.ValueKind == JsonValueKind.True);
+        return new { };
+    }
+
+    private object StartJob(JsonElement args) => StartJob(Str(args, "task"), Str(args, "arg"), Str(args, "title"), byItself: false);
+
+    /// <summary>
+    /// Starts one of ALYMAN's own jobs (see AutoPilot). False when another job runs: it is tried again later. Any other
+    /// refusal is written down and dropped, never tried for ever.
+    /// </summary>
+    public bool TryStart(PilotJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        try { StartJob(job.Task, job.Arg, job.Title, byItself: true); return true; }
+        catch (BridgeException e)
+        {
+            if (Busy) return false;
+            AppLog.Warn("مهمة تلقائية انرفضت: " + job.Task + " " + job.Arg + ": " + e.Message);
+            return true;
+        }
+    }
+
+    private object StartJob(string task, string arg, string title, bool byItself)
+    {
         Func<IJobLog, CancellationToken, Task<JobResult>> work = task switch
         {
             "driver.install" => DriverInstallPlan.For(arg) is { } plan
@@ -376,9 +420,13 @@ internal sealed class Bridge : IDisposable
             cts = _job = new CancellationTokenSource();
             id = ++_jobId;
         }
-        var log = new PushLog(id, _push);
+        _panel.Start(id, title.Length > 0 ? title : task);
+        // told before its first line, so a page that did not ask for it opens its panel
+        if (byItself) _push(JsonSerializer.Serialize(new { ev = "jobstart", data = new { id, title } }, Json));
+        var log = new PushLog(id, _push, _panel);
         _ = Task.Run(async () =>
         {
+            using var activity = Doing.Begin("مهمة " + task);
             JobResult result;
             try { result = await work(log, cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { log.Write(LogKind.Warn, "أُوقفت المهمة"); result = JobResult.Done(false); }
@@ -406,7 +454,9 @@ internal sealed class Bridge : IDisposable
             }
             lock (_jobGate) { if (ReferenceEquals(_job, cts)) _job = null; }
             cts.Dispose();
+            _panel.End(id, result);
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
+            JobEnded?.Invoke();
         });
         return new { id };
     }
@@ -532,10 +582,66 @@ internal sealed class Bridge : IDisposable
         Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
     }
 
-    private sealed class PushLog(int id, Action<string> push) : IJobLog
+    private sealed class PushLog(int id, Action<string> push, JobPanel panel) : IJobLog
     {
-        public void Write(LogKind kind, string text) =>
-            push(JsonSerializer.Serialize(new { ev = "job", data = new { id, kind, text } }, Json));
+        public void Write(LogKind kind, string text)
+        {
+            int n = panel.Add(id, kind, text);
+            push(JsonSerializer.Serialize(new { ev = "job", data = new { id, n, kind, text } }, Json));
+        }
+    }
+
+    /// <summary>
+    /// The running job (or the last one) as its panel shows it, kept by the program: a page that opens in the middle
+    /// of a job, or after one that ran beside the clock, shows it from its first line.
+    /// </summary>
+    private sealed class JobPanel
+    {
+        private const int MaxLines = 600;
+        private readonly object _gate = new();
+        private readonly List<(int N, LogKind Kind, string Text)> _lines = [];
+        private int _id, _n;
+        private string _title = string.Empty;
+        private JobResult? _result;
+        private bool _shown = true;
+        private DateTime _ended;
+
+        public void Start(int id, string title)
+        {
+            lock (_gate) { _id = id; _title = title; _lines.Clear(); _n = 0; _result = null; _shown = false; }
+        }
+
+        public int Add(int id, LogKind kind, string text)
+        {
+            lock (_gate)
+            {
+                if (id != _id) return 0;
+                _lines.Add((++_n, kind, text));
+                if (_lines.Count > MaxLines) _lines.RemoveRange(0, _lines.Count - MaxLines);
+                return _n;
+            }
+        }
+
+        public void End(int id, JobResult result)
+        {
+            lock (_gate) { if (id == _id) { _result = result; _ended = DateTime.UtcNow; } }
+        }
+
+        /// <summary>Null when nothing runs and the last job was seen already or is an hour old.</summary>
+        public object? ForPage()
+        {
+            lock (_gate)
+            {
+                bool running = _id > 0 && _result is null;
+                if (!running && (_shown || DateTime.UtcNow - _ended > TimeSpan.FromHours(1))) return null;
+                if (!running) _shown = true;
+                return new
+                {
+                    id = _id, title = _title, running, ok = _result?.Ok, restartNeeded = _result?.RestartNeeded, links = _result?.Links,
+                    lines = _lines.Select(l => new { n = l.N, kind = l.Kind, text = l.Text }).ToList(),
+                };
+            }
+        }
     }
 
     /// <summary>The technician's tools, the families to choose from, and whether ALYMAN is quiet now.</summary>

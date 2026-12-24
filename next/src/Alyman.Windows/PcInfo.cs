@@ -50,17 +50,17 @@ public static class PcInfo
     /// <summary>Every device with a yellow mark, explained; unplugged ghosts (code 45) are left out.</summary>
     public static IReadOnlyList<DeviceProblem> Problems()
     {
-        var bad = Query("SELECT Name, DeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0")
-            .Select(o => DeviceProblem.From(S(o, "Name"), S(o, "DeviceID"), o["ConfigManagerErrorCode"] is uint u ? (int)u : 0))
-            .Where(p => p.IsReal)
-            .ToList();
+        var bad = new List<DeviceProblem>();
+        var working = new List<string>();
+        foreach (string id in DeviceProps.PresentIds())
+        {
+            if (DeviceProps.Look(id) is not { } d) continue;
+            if (d.Code == 0) { working.Add(id); continue; }
+            var p = DeviceProblem.From(d.Name, id, d.Code);
+            if (p.IsReal) bad.Add(p);
+        }
         if (bad.Count == 0) return bad;
-        // asked apart, so the list itself never depends on them: what each broken device is, and what works now
-        var compat = Query("SELECT DeviceID, CompatibleID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0")
-            .GroupBy(o => S(o, "DeviceID"), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First()["CompatibleID"] as string[] ?? [], StringComparer.OrdinalIgnoreCase);
-        var working = Query("SELECT DeviceID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 0").Select(o => S(o, "DeviceID")).ToList();
-        var rows = bad.Select(p => p with { Minor = DeviceProblem.Triage(p.InstanceId, p.Name, compat.GetValueOrDefault(p.InstanceId, []), working) }).ToList();
+        var rows = bad.Select(p => p with { Minor = DeviceProblem.Triage(p.InstanceId, p.Name, DeviceProps.CompatibleIds(p.InstanceId), working) }).ToList();
         // a refused driver (48, 52): which one, by name and file, and why on this PC
         if (rows.Any(p => p.Code is 48 or 52 && p.Minor is null))
         {
@@ -80,7 +80,7 @@ public static class PcInfo
 
     /// <summary>Why this device's mark does not matter, or null (it is a real problem). See <see cref="DeviceProblem.Triage"/>.</summary>
     public static string? MinorFor(string instanceId, string name, IReadOnlyList<string> ids) =>
-        DeviceProblem.Triage(instanceId, name, ids, Query("SELECT DeviceID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 0").Select(o => S(o, "DeviceID")).ToList());
+        DeviceProblem.Triage(instanceId, name, ids, DeviceProps.PresentIds().Where(id => DeviceProps.Look(id) is { Code: 0 }).ToList());
 
     private static List<ManagementBaseObject> Query(string wql, string ns = @"root\cimv2")
     {

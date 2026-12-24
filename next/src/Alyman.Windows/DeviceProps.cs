@@ -40,6 +40,46 @@ public static class DeviceProps
             ClassGuid(dev));
     }
 
+    /// <summary>A present device as Device Manager shows it: its name and its problem code (0 = working).</summary>
+    public readonly record struct NameAndCode(string Name, int Code);
+
+    /// <summary>
+    /// The instance IDs of every device that is plugged in now, in one call to the Plug and Play manager. A few
+    /// milliseconds, against the hundred and more that WMI (Win32_PnPEntity) spends reading every property of every
+    /// device each time it is asked: this is what the live list runs on.
+    /// </summary>
+    public static IReadOnlyList<string> PresentIds()
+    {
+        if (!OperatingSystem.IsWindows()) return [];
+        // the list can grow between the two calls (a phone plugged in right now): asked again with the new size
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (Native.CM_Get_Device_ID_List_SizeW(out uint length, null, Native.IdListPresent) != 0 || length <= 1) return [];
+            var buf = new char[length + 512];
+            int cr = Native.CM_Get_Device_ID_ListW(null, buf, (uint)buf.Length, Native.IdListPresent);
+            if (cr == 0) return new string(buf).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            if (cr != Native.CrBufferSmall) return [];
+        }
+        return [];
+    }
+
+    /// <summary>The device's shown name (friendly name, else its description) and problem code; null when it just left.</summary>
+    public static NameAndCode? Look(string instanceId)
+    {
+        if (!Locate(instanceId, out uint dev) || Native.CM_Get_DevNode_Status(out uint status, out uint problem, dev, 0) != 0) return null;
+        string name = String(dev, Key(DeviceBase, 14)) is { Length: > 0 } friendly ? friendly : String(dev, Key(DeviceBase, 2)) ?? string.Empty;
+        return new NameAndCode(name, (status & Native.DnHasProblem) != 0 ? (int)problem : 0);
+    }
+
+    /// <summary>The device's compatible IDs (DEVPKEY_Device_CompatibleIds). Empty when not present.</summary>
+    public static IReadOnlyList<string> CompatibleIds(string instanceId) => Locate(instanceId, out uint dev) ? Strings(dev, Key(DeviceBase, 4)) : [];
+
+    private static string[] Strings(uint dev, Native.PropKey key)
+    {
+        var raw = Raw(dev, key, Native.DevPropTypeStringList);
+        return raw is null ? [] : Encoding.Unicode.GetString(raw).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     /// <summary>The device's driver service (DEVPKEY_Device_Service), e.g. "qcusbser"; empty when none or not present.</summary>
     public static string Service(string instanceId) => Locate(instanceId, out uint dev) ? String(dev, Key(DeviceBase, 6)) ?? string.Empty : string.Empty;
 
@@ -109,9 +149,7 @@ public static class DeviceProps
     /// <summary>The device's hardware IDs, most specific first (DEVPKEY_Device_HardwareIds). Empty when not present.</summary>
     public static IReadOnlyList<string> HardwareIds(string instanceId)
     {
-        if (!Locate(instanceId, out uint dev)) return [];
-        var raw = Raw(dev, Key(DeviceBase, 3), Native.DevPropTypeStringList);
-        return raw is null ? [] : Encoding.Unicode.GetString(raw).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        return Locate(instanceId, out uint dev) ? Strings(dev, Key(DeviceBase, 3)) : [];
     }
 
     /// <summary>
@@ -216,6 +254,24 @@ public static class DeviceProps
         [DllImport("cfgmgr32.dll", ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         internal static extern int CM_Get_Parent(out uint parent, uint devInst, uint flags);
+
+        /// <summary>CM_GETIDLIST_FILTER_PRESENT: only devices that are plugged in now.</summary>
+        public const uint IdListPresent = 0x100;
+
+        /// <summary>DN_HAS_PROBLEM: the problem number is valid (Device Manager's yellow mark).</summary>
+        public const uint DnHasProblem = 0x400;
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int CM_Get_Device_ID_List_SizeW(out uint length, string? filter, uint flags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int CM_Get_Device_ID_ListW(string? filter, [Out] char[] buffer, uint length, uint flags);
+
+        [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int CM_Get_DevNode_Status(out uint status, out uint problem, uint devInst, uint flags);
 
         /// <summary>CM_REENUMERATE_RETRY_INSTALLATION: asynchronous, and a device whose install failed is tried again.</summary>
         public const uint ReenumerateRetryInstallation = 0x2;

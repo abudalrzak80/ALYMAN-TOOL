@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Management;
 using System.Text;
 using System.Text.Json;
 using Alyman.Core;
@@ -22,29 +21,10 @@ public static class AutoHealer
     /// <summary>The device as Device Manager sees it now; null when it is not connected.</summary>
     private static Dev? Get(string id)
     {
-        string wql = "SELECT Name, DeviceID, ClassGuid, ConfigManagerErrorCode, HardwareID, CompatibleID FROM Win32_PnPEntity WHERE DeviceID = '"
-            + id.Replace(@"\", @"\\", StringComparison.Ordinal).Replace("'", @"\'", StringComparison.Ordinal) + "'";
-        try
-        {
-            using var s = new ManagementObjectSearcher(wql);
-            using var all = s.Get();
-            foreach (ManagementBaseObject o in all)
-            {
-                using (o)
-                {
-                    var ids = new List<string>();
-                    if (o["HardwareID"] is string[] hw) ids.AddRange(hw);
-                    if (o["CompatibleID"] is string[] c) ids.AddRange(c);
-                    return new Dev((o["DeviceID"] as string ?? id).Trim(), (o["Name"] as string ?? string.Empty).Trim(), (o["ClassGuid"] as string ?? string.Empty).Trim(),
-                        o["ConfigManagerErrorCode"] is uint u ? (int)u : 0, AutoHeal.Ids(ids, id));
-                }
-            }
-        }
-        catch (Exception e) when (e is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
-        return null;
+        if (DeviceProps.Look(id) is not { } d) return null;
+        return new Dev(id, d.Name, DeviceProps.ClassGuid(id), d.Code, AutoHeal.Ids([.. DeviceProps.HardwareIds(id), .. DeviceProps.CompatibleIds(id)], id));
     }
 
-    /// <summary>Asks Windows to look at its devices again, then reads the device back.</summary>
     /// <summary>
     /// After a change: Windows looks again at this device's port only, then the result is read once its install is
     /// done. Never a whole-PC rescan (it froze the mouse for seconds at every phone, see DeviceProps.Reenumerate).

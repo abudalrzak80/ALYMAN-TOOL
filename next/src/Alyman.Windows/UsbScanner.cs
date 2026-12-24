@@ -1,4 +1,3 @@
-using System.Management;
 using System.Text.RegularExpressions;
 using Alyman.Core.Devices;
 
@@ -13,7 +12,10 @@ public sealed record UsbDevice(string InstanceId, string Name, int ErrorCode, st
     public bool DriverOk => ErrorCode == 0;
 }
 
-/// <summary>Lists USB devices through WMI. Cheap enough to poll about once a second.</summary>
+/// <summary>
+/// Lists USB devices straight from the Plug and Play manager (a few milliseconds). It used to ask WMI every few
+/// seconds, and WMI reads every property of every device of the PC each time: that is what made the whole PC hitch.
+/// </summary>
 public static partial class UsbScanner
 {
     [GeneratedRegex(@"\((COM\d+)\)", RegexOptions.CultureInvariant)]
@@ -22,25 +24,20 @@ public static partial class UsbScanner
     public static IReadOnlyList<UsbDevice> Scan()
     {
         var list = new List<UsbDevice>();
-        // WQL LIKE: one filter on the WMI side instead of reading every PnP device
-        using var q = new ManagementObjectSearcher("SELECT DeviceID, Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE DeviceID LIKE 'USB%'");
-        using var all = q.Get();
-        foreach (ManagementBaseObject o in all)
+        foreach (string id in DeviceProps.PresentIds())
         {
-            using (o)
-            {
-                string id = o["DeviceID"] as string ?? string.Empty;
-                string name = o["Name"] as string ?? string.Empty;
-                int err = o["ConfigManagerErrorCode"] is uint u ? (int)u : 0;
-                var com = ComPort().Match(name);
-                var phone = PhoneModes.Identify(id);
-                string model = phone is null ? string.Empty : PhoneNames.Model(DeviceProps.BusReportedName(id), name);
-                // a modem (Samsung's "SAMSUNG Mobile USB Modem", also in Download mode) has no "(COMx)" in its name:
-                // its port is only in the registry
-                string port = com.Success ? com.Groups[1].Value : phone is null ? string.Empty : PortName(id);
-                list.Add(new UsbDevice(id, name, err, port, phone, model));
-            }
+            if (!id.StartsWith("USB", StringComparison.OrdinalIgnoreCase)) continue;
+            if (DeviceProps.Look(id) is not { } d) continue;                   // left between the two calls
+            var com = ComPort().Match(d.Name);
+            var phone = PhoneModes.Identify(id);
+            string model = phone is null ? string.Empty : PhoneNames.Model(DeviceProps.BusReportedName(id), d.Name);
+            // a modem (Samsung's "SAMSUNG Mobile USB Modem", also in Download mode) has no "(COMx)" in its name:
+            // its port is only in the registry
+            string port = com.Success ? com.Groups[1].Value : phone is null ? string.Empty : PortName(id);
+            list.Add(new UsbDevice(id, d.Name, d.Code, port, phone, model));
         }
+        // always in the same order, so "nothing changed" is seen as such
+        list.Sort((a, b) => string.CompareOrdinal(a.InstanceId, b.InstanceId));
         return list;
     }
 

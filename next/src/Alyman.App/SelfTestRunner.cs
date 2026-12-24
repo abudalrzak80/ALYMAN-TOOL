@@ -89,9 +89,19 @@ internal static class SelfTestRunner
 
         await Do("usb", "قراءة أجهزة USB", _ =>
         {
+            // the look that runs by itself: its own time is written, and a slow one is worth knowing
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var list = UsbScanner.Scan();
+            long ms = clock.ElapsedMilliseconds;
             int phones = list.Count(d => d.Phone is not null);
-            return R(CheckState.Ok, N(list.Count) + " جهاز USB، منهم " + N(phones) + " جوال أو وضع جوال");
+            return R(ms < 1000 ? CheckState.Ok : CheckState.Warn, N(list.Count) + " جهاز USB، منهم " + N(phones) + " جوال أو وضع جوال · القراءة " + N((int)ms) + " ms");
+        }).ConfigureAwait(false);
+
+        await Do("devices", "قائمة الأجهزة مقارنة مع ويندوز", _ =>
+        {
+            var (count, differences) = DeviceListCheck.Compare();
+            return differences.Count == 0 && count > 0 ? R(CheckState.Ok, N(count) + " جهاز، متل مدير الأجهزة بالضبط")
+                : R(count == 0 ? CheckState.Fail : CheckState.Warn, N(count) + " جهاز · فرق: " + string.Join(" ؛ ", differences));
         }).ConfigureAwait(false);
 
         await Do("problems", "مدير الأجهزة (العلامات الصفرا)", _ =>
