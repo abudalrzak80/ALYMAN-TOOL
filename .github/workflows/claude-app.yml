@@ -1,0 +1,34 @@
+# By hand, or when its script changes: does Claude's real app still take ALYMAN's extension?
+name: Claude app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [next/tools/claude-app-test.ps1, .github/workflows/claude-app.yml]
+permissions:
+  contents: read
+jobs:
+  claude:
+    name: Real Claude app on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The published ALYMAN
+        shell: pwsh
+        run: curl.exe -sSfL -o ALYMAN.exe https://github.com/abudalrzak80/alyman-updates/releases/latest/download/ALYMAN.exe
+      - name: Try it
+        shell: pwsh
+        run: ./next/tools/claude-app-test.ps1 -Exe (Resolve-Path ALYMAN.exe) -Out "$env:RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
