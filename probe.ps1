@@ -5,8 +5,10 @@ $dir = Split-Path $Old
 function WaitFor([scriptblock]$ok, [int]$sec) { for ($i = 0; $i -lt $sec * 2; $i++) { if (& $ok) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
 Start-Process $Old
 "staged: $(WaitFor { Test-Path "$Old.next" } 90)"; Start-Sleep 5
-$h = (Get-Process ALYMAN)[0].MainWindowHandle
-$null = [Win]::PostMessage($h, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero)
+# a bare machine is still busy with its first driver preparation, and 11.35.1 does not replace itself during a job:
+# closed and started again beside the clock, as after a restart of the PC
+Stop-Process -Name ALYMAN -Force; Start-Sleep 2
+Start-Process $Old '--tray'
 "replaced: $(WaitFor { (Get-Item $Old).VersionInfo.FileVersion -like '11.36.0*' } 60)"
 "proved itself: $(WaitFor { -not (Test-Path "$Old.pending") -and -not (Test-Path "$Old.old") } 90)"
 "browser gone: $(WaitFor { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count -eq 0 } 90)"
