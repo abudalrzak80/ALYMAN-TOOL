@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
     private readonly Bridge _bridge;
     private readonly Engine _engine;
     private readonly UpdateService _updates;
+    private readonly ClaudeLink _link;
     private readonly CancellationTokenSource _closing = new();
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _startupItem;
@@ -84,6 +85,9 @@ internal sealed class MainForm : Form
             PostEvent, () => _onScreen, () => _onScreen && NativeMethods.GetForegroundWindow() == _handle,
             (title, text, ok) => OnUi(() => _tray.ShowBalloonTip(6000, title, text, ok ? ToolTipIcon.Info : ToolTipIcon.Warning)),
             _bridge.TryStart, () => _bridge.Busy));
+        _link = new ClaudeLink(AppContext.BaseDirectory, new LinkHost(AskOnScreenAsync, _bridge.RunAsync, () => _bridge.RunningTitle,
+            () => OnUi(Restart), () => OnUi(RestartIfIdleInBackground), _updates));
+        _bridge.Link = _link;
         _bridge.JobEnded += () =>
         {
             _engine.Refresh();                     // a repair changes what the phone's card says, not always the list itself
@@ -109,6 +113,7 @@ internal sealed class MainForm : Form
             if (!_exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideToTray(); return; }
             _exiting = true;
             _letGo.Stop();
+            _link.Dispose();
             _closing.Cancel();
             _tray.Visible = false;
             AdbServer.StopIfIdle(wait: false);
@@ -171,7 +176,7 @@ internal sealed class MainForm : Form
     /// <summary>A new version is ready and nobody is looking: start it now, in the background again, when no job runs.</summary>
     private void RestartIfIdleInBackground()
     {
-        if (Visible || _exiting || !_updates.Ready || _bridge.Busy) return;
+        if (Visible || _exiting || !_updates.Ready || _bridge.Busy || _link.Engaged) return;
         AppLog.Info("نسخة جديدة جاهزة والبرنامج بالخلفية: إعادة تشغيل هادية");
         Restart();
     }
@@ -248,6 +253,7 @@ internal sealed class MainForm : Form
         _stalls = new StallWatch();
         _engine.Start();
         _ = Task.Run(() => _updates.RunAsync(_closing.Token));
+        _ = Task.Run(_link.StartIfOn);
         // a new version on trial proves itself by its page, also when it starts beside the clock
         if (_mayShow || _confirmed == 0) _ = OpenPageAsync();
         else SetPriority(System.Diagnostics.ProcessPriorityClass.BelowNormal);
@@ -314,6 +320,21 @@ internal sealed class MainForm : Form
             RestoreDirectory = true,
         };
         return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+    }
+
+    /// <summary>«Claude بده يصلّح»: asked on this window's thread, also while the window itself is beside the clock.</summary>
+    private Task<Alyman.Core.Link.Consent> AskOnScreenAsync(IReadOnlyList<Alyman.Core.Link.LinkFix> fixes)
+    {
+        var answer = new TaskCompletionSource<Alyman.Core.Link.Consent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (IsDisposed || !IsHandleCreated || _exiting) return Task.FromResult(Alyman.Core.Link.Consent.NoAnswer);
+        BeginInvoke(async () =>
+        {
+            try { answer.TrySetResult(await ApproveForm.AskAsync(fixes, Icon).ConfigureAwait(true)); }
+#pragma warning disable CA1031 // a question that cannot be shown is not approved; the reason goes to the log
+            catch (Exception e) { AppLog.Error("نافذة الموافقة", e); answer.TrySetResult(Alyman.Core.Link.Consent.NoAnswer); }
+#pragma warning restore CA1031
+        });
+        return answer.Task;
     }
 
     private void OnUi(Action a)
@@ -516,6 +537,7 @@ internal sealed class MainForm : Form
         {
             ToolLauncher.Changed -= SendQuiet;
             _letGo.Dispose();
+            _link.Dispose();
             _engine.Dispose();
             _stalls?.Dispose();
             _web?.Dispose();

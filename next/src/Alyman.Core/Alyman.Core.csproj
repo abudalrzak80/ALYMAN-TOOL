@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\usb.ids.txt" LogicalName="Alyman.usb.ids" />
+    <!-- the helper Claude starts on its side (see Link/LinkFiles.cs) -->
+    <EmbeddedResource Include="Link\relay.js;Link\relay.ps1;Link\icon.png" LogicalName="Alyman.link.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

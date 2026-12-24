@@ -243,6 +243,7 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .kv > span { display: block; color: var(--muted); font-size: 12px; }
 .kv b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .kv.wide { margin-top: 10px; }
+.steps { margin: 12px 0 0; padding-inline-start: 22px; display: grid; gap: 6px; }
 .advice { margin: 0; padding-inline-start: 18px; }
 .advice li { margin: 4px 0; }
 

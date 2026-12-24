@@ -28,6 +28,12 @@ internal sealed class UpdateService : IDisposable
     /// <summary>A new version is in place and starts with the next start.</summary>
     public bool Ready { get { lock (_state) return _ready is not null; } }
 
+    /// <summary>The version that waits for a restart, or null.</summary>
+    public string? ReadyVersion { get { lock (_state) return _ready?.Version; } }
+
+    /// <summary>What the last check found, in one sentence.</summary>
+    public string LastWords { get { lock (_state) return _updater is null ? "مطفي بهالنسخة (نسخة تجريبية)" : _lastResult; } }
+
     public object Status()
     {
         lock (_state)

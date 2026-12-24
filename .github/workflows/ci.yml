@@ -154,14 +154,14 @@ jobs:
 
   # it runs all day beside flashing tools: open, hidden and started beside the clock, it must cost nothing at rest
   rest:
-    name: What the exe costs at rest (${{ matrix.part }})
+    name: The exe on a real Windows (${{ matrix.part }})
     needs: dotnet
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, trial]
+        part: [rest, trial, link]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -172,13 +172,19 @@ jobs:
           name: ALYMAN-next-win-x64
           path: exe
 
+      - name: The link with Claude
+        if: matrix.part == 'link'
+        shell: pwsh
+        run: ./next/tools/link-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
+
       - name: Measure
+        if: matrix.part != 'link'
         shell: pwsh
         run: ./next/tools/idle-cost.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Part ${{ matrix.part }} -Shot "$env:RUNNER_TEMP/window.png"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && matrix.part == 'rest'
+        if: always() && matrix.part != 'trial'
         with:
-          name: window
+          name: window-${{ matrix.part }}
           path: ${{ runner.temp }}/window.png
           if-no-files-found: ignore

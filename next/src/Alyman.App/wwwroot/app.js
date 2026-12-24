@@ -1084,7 +1084,34 @@
       kv('النسخة', info.version ? 'v' + info.version : '', true), kv('الكمبيوتر', info.machine, true),
       kv('ويندوز', info.os, true), kv('مجلد البرنامج', info.station, true))));
     try { renderUpdate(await call('update.status')); } catch (e) { toast(e.message); }
+    try { renderLink(await call('link.status')); } catch (e) { toast(e.message); }
   }
+
+  // ---------- the link with Claude's app on this PC ----------
+  function renderLink(s) {
+    fill($('link-state'),
+      h('div', { class: 'kv' }, h('span', null, 'الحالة'), h('b', null, !s.on ? chip('plain', 'مطفي') : s.open ? chip('ok', 'شغّال') : chip('bad', 'ما انفتح'))),
+      s.on ? kv('آخر طلب من Claude', s.last ? when(s.last) : 'لسا ما طلب شي') : null,
+      s.on ? kv('عدد الطلبات من وقت ما فتح البرنامج', String(s.count)) : null,
+      s.why ? h('div', { class: 'kv' }, h('span', null, 'السبب'), h('b', null, s.why)) : null);
+    $('link-go').textContent = s.on ? 'ركّب الإضافة بـ Claude' : 'اربط مع Claude';
+    $('link-off').hidden = !s.on;
+    $('link-steps').hidden = !s.on;
+    fill($('link-step-1'), s.claude
+      ? 'بتطبيق Claude بتطلع نافذة ALYMAN TOOL: اكبس Install (مرة وحدة بس). إذا ما طلعت، اكبس «ركّب الإضافة بـ Claude».'
+      : ['ويندوز ما عرف تطبيق Claude: افتح Claude ← ', ltr('Settings → Extensions → Advanced settings → Install Extension'), ' واختار الملف ', ltr(s.file), '.']);
+  }
+  $('link-go').addEventListener('click', async () => {
+    const btn = $('link-go'); btn.disabled = true;
+    try {
+      const r = await call('link.install');
+      renderLink(r.status);
+      toast(r.app ? 'انفتحت الإضافة بتطبيق Claude: اكبس Install' : 'انفتح مجلد الإضافة: ركّبها من إعدادات Claude');
+    } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+  });
+  $('link-off').addEventListener('click', async () => {
+    try { renderLink(await call('link.set', { on: false })); toast('انفصل الربط: Claude ما عاد يشوف البرنامج'); } catch (e) { toast(e.message); }
+  });
   $('upd-check').addEventListener('click', async () => {
     const btn = $('upd-check'); btn.disabled = true;
     const old = btn.textContent; btn.replaceChildren(h('span', { class: 'spin' }), ' جاري الفحص…');
@@ -1136,6 +1163,7 @@
       { key: 'USB\\VID_0E8D&PID_2000', label: 'MediaTek Preloader', state: 'absent', instanceId: '',
         kept: 'MediaTek PreLoader USB VCOM (Android)', keptProvider: 'MediaTek Inc.', keptVersion: '3.0.1504.0', now: '', nowProvider: '' },
     ],
+    link: { on: false, open: false, why: '', last: null, count: 0, claude: true, file: 'C:\\ALYMAN\\Claude\\ALYMAN.mcpb' },
     upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
@@ -1204,6 +1232,9 @@
             hw: ['USB\\VID_1782&PID_4D00&REV_0100', 'USB\\VID_1782&PID_4D00'], maker: 'Spreadtrum Communications Inc.',
             catalog: 'https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_1782%26PID_4D00' }]);
         case 'update.status': return ok(Mock.upd);
+        case 'link.status': return ok(Mock.link);
+        case 'link.set': Mock.link = Object.assign({}, Mock.link, { on: !!args.on, open: !!args.on }); return ok(Mock.link);
+        case 'link.install': Mock.link = Object.assign({}, Mock.link, { on: true, open: true }); return ok({ app: Mock.link.claude, status: Mock.link });
         case 'update.check':
           await new Promise((r) => setTimeout(r, 900));
           Mock.upd = Object.assign({}, Mock.upd, { lastCheck: new Date().toISOString(), lastResult: 'عندك آخر نسخة' });

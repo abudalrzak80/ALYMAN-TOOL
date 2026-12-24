@@ -6,7 +6,8 @@ namespace Alyman.Windows;
 /// <summary>The few choices ALYMAN itself needs without its page: settings.json at the station.</summary>
 /// <param name="AutoHeal">«تعريف تلقائي»; null until it was ever chosen (then it is on).</param>
 /// <param name="PreparedAt">When the phone modes were last looked over by themselves (UTC).</param>
-public sealed record AppSettings(bool? AutoHeal = null, DateTime? PreparedAt = null)
+/// <param name="ClaudeLink">«الربط مع Claude»; off until it is switched on.</param>
+public sealed record AppSettings(bool? AutoHeal = null, DateTime? PreparedAt = null, bool? ClaudeLink = null)
 {
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };

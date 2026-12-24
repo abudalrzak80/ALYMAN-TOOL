@@ -42,6 +42,9 @@ public sealed class StallMeter(int periodMs, int limitMs)
 
     private const string Mark = "الكمبيوتر علّق ", Working = "اليمان كان: ";
 
+    /// <summary>This log text says that the PC hung.</summary>
+    public static bool IsStall(string text) => text.Contains(Mark, StringComparison.Ordinal);
+
     /// <summary>The stalls written in a log: how many, the longest, and during how many of them ALYMAN was doing something.</summary>
     public static (int Count, long WorstMs, int WhileWorking) Count(IEnumerable<string> logLines)
     {

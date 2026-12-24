@@ -34,6 +34,7 @@ internal sealed class Bridge : IDisposable
     private AdbClient? _adb;
     private CancellationTokenSource? _job;
     private int _jobId;
+    private string _jobTitle = string.Empty;
     private readonly Func<string?>? _pickExe;
     private readonly JobPanel _panel = new();
 
@@ -45,6 +46,9 @@ internal sealed class Bridge : IDisposable
 
     /// <summary>The technician switched «تعريف تلقائي».</summary>
     public event Action<bool>? AutoHealChanged;
+
+    /// <summary>«الربط مع Claude», given by the window once both exist.</summary>
+    public ClaudeLink? Link { get; set; }
 
     /// <summary>A job (driver install, repair…) is running now.</summary>
     public bool Busy { get { lock (_jobGate) return _job is not null; } }
@@ -184,6 +188,9 @@ internal sealed class Bridge : IDisposable
                 "update.status" => _updates.Status(),
                 "update.check" => await _updates.CheckNowAsync(ct).ConfigureAwait(false),
                 "logs.open" => OpenLogs(),
+                "link.status" => TheLink().Status(),
+                "link.set" => await Task.Run(() => TheLink().Set(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True), ct).ConfigureAwait(false),
+                "link.install" => await Task.Run(InstallLink, ct).ConfigureAwait(false),
                 _ => throw new BridgeException("أمر غير معروف: " + cmd),
             };
             return JsonSerializer.Serialize(new { id, ok = true, data }, Json);
@@ -349,7 +356,31 @@ internal sealed class Bridge : IDisposable
         }
     }
 
-    private object StartJob(string task, string arg, string title, bool byItself)
+    /// <summary>The title of the job that runs now, or null.</summary>
+    public string? RunningTitle { get { lock (_jobGate) return _job is null ? null : _jobTitle; } }
+
+    /// <summary>
+    /// A repair asked for through the link and allowed on the screen: the same jobs as the page's buttons, followed to
+    /// their end. Throws <see cref="JobRunsException"/> while another one runs.
+    /// </summary>
+    public Task<JobResult> RunAsync(string task, string arg, string title, IJobLog log)
+    {
+        var done = new TaskCompletionSource<JobResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartJob(task, arg, title, byItself: true, log, done);
+        return done.Task;
+    }
+
+    private ClaudeLink TheLink() => Link ?? throw new BridgeException("الربط مو جاهز بعد");
+
+    /// <summary>Opens the extension in Claude's app; or its folder, when Windows does not know such files yet.</summary>
+    private object InstallLink()
+    {
+        var (open, app) = TheLink().Install();
+        OpenUnelevated(open);
+        return new { app, status = TheLink().Status() };
+    }
+
+    private object StartJob(string task, string arg, string title, bool byItself, IJobLog? also = null, TaskCompletionSource<JobResult>? done = null)
     {
         Func<IJobLog, CancellationToken, Task<JobResult>> work = task switch
         {
@@ -419,11 +450,12 @@ internal sealed class Bridge : IDisposable
             if (_job is not null) throw new JobRunsException();
             cts = _job = new CancellationTokenSource();
             id = ++_jobId;
+            _jobTitle = title.Length > 0 ? title : task;
         }
         _panel.Start(id, title.Length > 0 ? title : task);
         // told before its first line, so a page that did not ask for it opens its panel
         if (byItself) _push(JsonSerializer.Serialize(new { ev = "jobstart", data = new { id, title } }, Json));
-        var log = new PushLog(id, _push, _panel);
+        var log = new PushLog(id, _push, _panel, also);
         _ = Task.Run(async () =>
         {
             using var activity = Doing.Begin("مهمة " + task);
@@ -456,6 +488,7 @@ internal sealed class Bridge : IDisposable
             cts.Dispose();
             _panel.End(id, result);
             _push(JsonSerializer.Serialize(new { ev = "jobdone", data = new { id, result.Ok, result.RestartNeeded, result.Links } }, Json));
+            done?.TrySetResult(result);
             JobEnded?.Invoke();
         });
         return new { id };
@@ -582,10 +615,11 @@ internal sealed class Bridge : IDisposable
         Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
     }
 
-    private sealed class PushLog(int id, Action<string> push, JobPanel panel) : IJobLog
+    private sealed class PushLog(int id, Action<string> push, JobPanel panel, IJobLog? also) : IJobLog
     {
         public void Write(LogKind kind, string text)
         {
+            also?.Write(kind, text);
             int n = panel.Add(id, kind, text);
             push(JsonSerializer.Serialize(new { ev = "job", data = new { id, n, kind, text } }, Json));
         }

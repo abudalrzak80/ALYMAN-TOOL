@@ -233,12 +233,23 @@
 
     <section class="page" id="page-about" hidden>
       <header class="head">
-        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><div><h1>حول البرنامج</h1><p class="muted">رقم النسخة، التحديث التلقائي، وسجل الأعطال</p></div></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><div><h1>حول البرنامج</h1><p class="muted">رقم النسخة، التحديث التلقائي، الربط مع Claude، وسجل الأعطال</p></div></div>
       </header>
       <div id="about-info"></div>
       <div class="card">
         <div class="card-head"><h2>التحديث التلقائي</h2><div class="actions"><button id="upd-check" class="primary">افحص الآن</button><button id="upd-restart" class="link" hidden>أعد التشغيل الآن</button></div></div>
         <div id="upd-state" class="grid"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>الربط مع Claude</h2><div class="actions"><button id="link-go" class="primary">اربط مع Claude</button><button id="link-off" class="link" hidden>افصل الربط</button></div></div>
+        <p class="muted">بيخلّي تطبيق Claude <b>على هالكمبيوتر</b> يشوف التعاريف الناقصة ومشاكل البرنامج لما تسأله، ويصلّحها لما تطلب منه.
+          ما بيقدر يعمل غير إصلاحات البرنامج نفسه، و<b>كل إصلاح بيستنّى كبستك «موافق»</b> على الشاشة. أسماء الزباين و IMEI ما بيوصلوله.</p>
+        <div id="link-state" class="grid"></div>
+        <ol class="muted steps" id="link-steps" hidden>
+          <li id="link-step-1"></li>
+          <li>بتطبيق Claude اكتبله مثلاً: <b>«شيك على ALYMAN»</b> أو <b>«صلّح التعاريف الناقصة»</b>.</li>
+          <li>إذا بتشتغل من قسم <span class="mono">Code</span> على مجلد البرنامج: افتح جلسة جديدة ووافق على <span class="mono">alyman</span>، وما بدك تركّب شي.</li>
+        </ol>
       </div>
       <div class="card">
         <div class="card-head"><h2>تقرير للمساعدة</h2><button id="report-make" class="primary">اعمل تقرير</button></div>
