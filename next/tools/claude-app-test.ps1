@@ -33,8 +33,9 @@ $file = Join-Path $station 'Claude\ALYMAN.mcpb'
 $tests = Join-Path $PSScriptRoot '../tests/Alyman.Windows.Tests'
 dotnet build $tests -c Release -v q --nologo; if ($LASTEXITCODE) { throw 'build' }
 $env:ALYMAN_REAL_CLAUDE = $file
-$main = "$env:LOCALAPPDATA\Claude\logs\main.log"
-function Taken { if (Test-Path $main) { @(Select-String -Path $main -Pattern 'Handling DXT/MCPB file').Count } else { 0 } }
+# Windows 11 and later leave the app's log where it writes it; before that it stays inside the package's own folder
+$logs = "$env:LOCALAPPDATA\Claude\logs\main.log", "$env:LOCALAPPDATA\Packages\$($p.PackageFamilyName)\LocalCache\Local\Claude\logs\main.log"
+function Taken { @($logs | Where-Object { Test-Path $_ } | ForEach-Object { Select-String -Path $_ -Pattern 'Handling DXT/MCPB file' }).Count }
 $bad = @()
 foreach ($how in 'closed app', 'running app') {
   "--- $how"
