@@ -168,6 +168,7 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .row .title { font-weight: 600; }
 .row .sub { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .banner.quiet { background: var(--info-soft); color: var(--info); border-color: rgba(98, 160, 234, .35); font-weight: 600; }
+.tools-card { margin-bottom: 18px; }
 .tools-card .muted { margin: 0 0 10px; }
 .tool-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .mytool { display: inline-flex; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 8px 5px 12px; font-size: 13px; }

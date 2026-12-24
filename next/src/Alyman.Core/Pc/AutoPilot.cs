@@ -13,7 +13,7 @@ public sealed record PilotJob(string Task, string Arg, string Title);
 
 /// <summary>
 /// What ALYMAN does by itself, decided in one place with an explicit clock: give a phone that arrives without a
-/// driver one, put a swapped driver back, and once a day prepare the phone modes. It lived in the page's script,
+/// driver one, put a swapped driver back, and once a week prepare the phone modes. It lived in the page's script,
 /// which kept a whole browser alive in the background just for this; now the background needs no page at all.
 /// Nothing runs while a flashing tool opened from ALYMAN runs (quiet), and only one job runs at a time.
 /// </summary>
@@ -28,7 +28,11 @@ public sealed class AutoPilot
     /// <summary>The same device is not tried again within this time: no loops.</summary>
     public static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
 
-    public static readonly TimeSpan PrepareEvery = TimeSpan.FromHours(24);
+    /// <summary>
+    /// What is missing then comes with a flash tool, not from the network: once a week is enough. A phone that needs one
+    /// of them is repaired on arrival anyway.
+    /// </summary>
+    public static readonly TimeSpan PrepareEvery = TimeSpan.FromDays(7);
 
     /// <summary>Driver problems; never 22 (disabled by hand) or 43 (hardware).</summary>
     private static readonly HashSet<int> Codes = [1, 10, 18, 28, 31, 32, 37, 39, 48, 52];
@@ -87,12 +91,12 @@ public sealed class AutoPilot
         }
     }
 
-    /// <summary>The daily preparation of the phone modes is wanted from then on.</summary>
+    /// <summary>The weekly preparation of the phone modes is wanted from then on.</summary>
     public void PrepareAt(DateTime due) => _prepareDue = Enabled ? due : null;
 
     /// <summary>
     /// The next job to start now, taken off the queue; null when there is none, when one runs (<paramref name="busy"/>)
-    /// or when a flashing tool runs. Swapped drivers first, then arrivals whose mark is still there, then the daily one.
+    /// or when a flashing tool runs. Swapped drivers first, then arrivals whose mark is still there, then the weekly one.
     /// </summary>
     public PilotJob? Next(DateTime now, bool busy, bool quiet)
     {

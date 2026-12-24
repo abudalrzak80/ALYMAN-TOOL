@@ -393,7 +393,7 @@ internal sealed class Bridge : IDisposable
             "pcdrivers.install" => ChosenUpdates(arg) is { Count: > 0 } updates
                 ? (log, ct) => PcDriverUpdates.InstallAsync(_stationRoot, updates, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: افحص من جديد"),
-            // started by the page itself when a device arrives without a driver: never cuts off another flashing tool
+            // started by the engine itself when a device arrives without a driver: never cuts off another flashing tool
             "pc.autoheal" => Mtp.IsValidInstanceId(arg)
                 ? ToolLauncher.IsQuiet
                     ? (log, ct) => { log.Write(LogKind.Info, "وضع الهدوء: " + string.Join("، ", ToolLauncher.Names) + " شغّالة، فما بلمس شي لحالي"); return Task.FromResult(JobResult.Done(true)); }

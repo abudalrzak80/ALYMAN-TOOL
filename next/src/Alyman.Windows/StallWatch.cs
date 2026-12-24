@@ -11,14 +11,16 @@ namespace Alyman.Windows;
 /// </summary>
 public sealed class StallWatch : IDisposable
 {
-    private const int PeriodMs = 250, LimitMs = 700, MaxLines = 60;
+    private const int PeriodMs = 250, LimitMs = 400, MaxLines = 60;
     private readonly ManualResetEvent _stop = new(false);
     private readonly Thread? _thread;
 
     public StallWatch()
     {
         if (!OperatingSystem.IsWindows()) return;
-        _thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "stall-watch" };
+        // the program itself runs below normal beside the clock: at "highest" this one thread is then on a par with every
+        // other program, so what holds it up holds them up too (and not merely a busy tool)
+        _thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "stall-watch" };
         _thread.Start();
     }
 

@@ -31,7 +31,7 @@ internal sealed class Engine : IDisposable
     private static readonly TimeSpan SettleMax = TimeSpan.FromSeconds(4);
     /// <summary>One look now and then even without a signal, in case one was missed. It costs a few milliseconds.</summary>
     private static readonly TimeSpan Safety = TimeSpan.FromSeconds(60);
-    /// <summary>The daily look at the phone modes' drivers starts well after the program did.</summary>
+    /// <summary>The weekly look at the phone modes' drivers starts well after the program did.</summary>
     private static readonly TimeSpan PrepareAfterStart = TimeSpan.FromMinutes(3);
 
     private readonly string _station;
@@ -44,7 +44,7 @@ internal sealed class Engine : IDisposable
     private readonly Dictionary<string, string> _last = new(StringComparer.Ordinal);
     private Thread? _thread;
     private DateTime? _firstSignal, _due;
-    private bool _force, _needProbe;
+    private bool _force, _unfinished;
     private string _lastUsb = string.Empty;
     private IReadOnlyList<UsbDevice>? _before;
     private HashSet<string>? _seenPhones;
@@ -96,10 +96,10 @@ internal sealed class Engine : IDisposable
         Wake();
     }
 
-    /// <summary>ALYMAN came to the front: a phone that could not be asked in the background is asked now.</summary>
+    /// <summary>ALYMAN came to the front: what was not read in the background (a phone's model, its cable) is read now.</summary>
     public void CameToFront()
     {
-        if (Volatile.Read(ref _needProbe)) Refresh();
+        if (Volatile.Read(ref _unfinished)) Refresh();
     }
 
     /// <summary>A job ended, a tool closed…: the pilot may have something to start.</summary>
@@ -219,7 +219,7 @@ internal sealed class Engine : IDisposable
             foreach (var p in phones)
             {
                 if (!p.DriverOk || UsbLinkAdvice.PhoneKey(p.InstanceId) is not { } key || notPhones.Contains(key)) continue;
-                links.Add((p.InstanceId, UsbLinkAdvice.Judge(UsbLinkReader.Read(p.InstanceId), UsbLinkAdvice.ExpectsHighSpeed(p.Phone), _links.Drops(key, now))));
+                links.Add((p.InstanceId, UsbLinkAdvice.Judge(UsbLinkReader.Read(p.InstanceId, ask: !quiet), UsbLinkAdvice.ExpectsHighSpeed(p.Phone), _links.Drops(key, now))));
             }
         var swapped = GuardStore.Observe(_station, list);
         lock (_pilot)
@@ -232,7 +232,7 @@ internal sealed class Engine : IDisposable
         bool probe = _host.InFront() && !quiet;
         var idents = PhoneIdentityReader.ReadAsync(_station, phones, probe, _stop.Token).GetAwaiter().GetResult();
         long tIdent = watch.ElapsedMilliseconds;
-        Volatile.Write(ref _needProbe, !probe && idents.Values.Any(i => i.Model.Length == 0));
+        Volatile.Write(ref _unfinished, phones.Count > 0 && (!open || !probe && idents.Values.Any(i => i.Model.Length == 0)));
 
         // «سجل الزبائن»: each phone's visit follows the list (model, brand and modes only, nothing personal)
         var seen = phones.Where(p => p.Phone is { Brand: not "UsbDk" })

@@ -30,9 +30,15 @@ internal sealed class MainForm : Form
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _startupItem;
     /// <summary>Runs only after the window was hidden: lets the page go once nothing needs it.</summary>
-    private readonly System.Windows.Forms.Timer _letGo = new() { Interval = 30_000 };
+    private readonly System.Windows.Forms.Timer _letGo = new() { Interval = 60_000 };
     private StallWatch? _stalls;
 
+    /// <summary>In the page's place for the second it takes to open.</summary>
+    private readonly Label _opens = new()
+    {
+        Text = "لحظة…", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
+        BackColor = Color.FromArgb(0x0B, 0x0D, 0x12), ForeColor = Color.FromArgb(0xE0, 0xB9, 0x4A), Font = new Font("Segoe UI", 15F),
+    };
     private WebView2? _web;
     private bool _opening, _begun;
     /// <summary>The page listens (its script ran to the end). Before that, events are not sent: it asks for the state itself.</summary>
@@ -66,6 +72,7 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(0x0B, 0x0D, 0x12);    // the page's dark background: no white flash before it loads
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Controls.Add(_opens);
         _updates = new UpdateService(s =>
         {
             PostEvent(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json));
@@ -77,11 +84,16 @@ internal sealed class MainForm : Form
             PostEvent, () => _onScreen, () => _onScreen && NativeMethods.GetForegroundWindow() == _handle,
             (title, text, ok) => OnUi(() => _tray.ShowBalloonTip(6000, title, text, ok ? ToolTipIcon.Info : ToolTipIcon.Warning)),
             _bridge.TryStart, () => _bridge.Busy));
-        _bridge.JobEnded += _engine.Wake;
+        _bridge.JobEnded += () =>
+        {
+            _engine.Wake();
+            OnUi(RestartIfIdleInBackground);       // an update that waited for the job
+        };
         _bridge.AutoHealChanged += _engine.SetAutoHeal;
         _bridge.PageReady += () =>
         {
             _pageReady = true;
+            OnUi(() => _opens.Visible = false);
             _engine.Replay();        // at once what was last seen, then a fresh look with the cable check
             _engine.Refresh();
         };
@@ -367,6 +379,8 @@ internal sealed class MainForm : Form
             var web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
             _web = web;
             Controls.Add(web);
+            _opens.Visible = true;
+            _opens.BringToFront();
             _ = web.Handle;                // also in a window that was never shown (a trial beside the clock)
             try
             {
@@ -421,7 +435,7 @@ internal sealed class MainForm : Form
     private void LetPageGo()
     {
         if (Visible) { _letGo.Stop(); return; }
-        if (_opening || _bridge.Busy || Volatile.Read(ref _confirmed) == 0 || OwnedForms.Length > 0) return;      // asked again in 30 seconds
+        if (_opening || _bridge.Busy || Volatile.Read(ref _confirmed) == 0 || OwnedForms.Length > 0) return;      // asked again in a minute
         _letGo.Stop();
         DropPage();
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);

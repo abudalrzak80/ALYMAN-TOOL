@@ -31,6 +31,8 @@ public static class AutoStart
             var r = await ProcessRunner.RunAsync(Schtasks, ["/Create", "/TN", StartupTask.Name, "/XML", file, "/F"], TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
             return r.Ok ? null : string.Join(" ", r.Lines);
         }
+        // a full disk or a locked temp folder is an answer for the menu, not a crash
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
         finally
         {
             try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
