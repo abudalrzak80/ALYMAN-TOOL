@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); loadSecurity(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
     if (page === 'jobs') loadJobs();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
@@ -89,6 +89,7 @@
     if (!bar.querySelector(`[data-tab="${key}"]`)) return;
     for (const b of bar.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
     for (const p of page.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
+    if (key === 'security' && loaded.pc) openSecurity();
     try { localStorage.setItem('tab-' + bar.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
   }
   for (const bar of document.querySelectorAll('.tabs')) {
@@ -127,76 +128,22 @@
       setTimeout(() => a.close(), 800);
     } catch (_) { /* no sound device: the message is enough */ }
   }
-  // auto-heal on connect: a device that arrives without a working driver is queued, one job at a time
-  const AUTO_CODES = new Set([1, 10, 18, 28, 31, 32, 37, 39, 48, 52]);   // driver problems; never 22 (disabled by hand) or 43 (hardware)
-  const healTried = new Map();
-  const healQueue = [];
-  const guardQueue = [];   // phones whose kept driver Windows swapped: put back before anything else
+  // «تعريف تلقائي»: the repairs themselves run in the program (AutoPilot), with or without this page; the switch is kept there too
   let autoHeal = true;
   try { autoHeal = localStorage.getItem('autoHeal') !== 'off'; } catch (_) { /* default on */ }
-  const autoBox = document.getElementById('auto-heal');
-  if (autoBox) {
-    autoBox.checked = autoHeal;
-    autoBox.addEventListener('change', () => {
-      autoHeal = autoBox.checked;
-      try { localStorage.setItem('autoHeal', autoHeal ? 'on' : 'off'); } catch (_) { /* ignore */ }
-      if (!autoHeal) healQueue.length = 0;
-    });
+  const autoBox = $('auto-heal');
+  function setAutoHeal(on, tell) {
+    autoHeal = on; autoBox.checked = on;
+    try { localStorage.setItem('autoHeal', on ? 'on' : 'off'); } catch (_) { /* the program remembers it */ }
+    if (tell) call('settings.set', { autoHeal: on }).catch((e) => toast(e.message));
   }
+  autoBox.checked = autoHeal;
+  autoBox.addEventListener('change', () => setAutoHeal(autoBox.checked, true));
   const jobBusy = () => !$('job').hidden && !$('job-stop').hidden;
-  // once a day, in the background: every phone mode gets its driver before the phone is even plugged in
-  let prepPending = false;
-  function pumpHeal() {
-    if (!autoHeal || tools.quiet || jobBusy()) return;
-    if (guardQueue.length) {
-      const g = guardQueue.shift();
-      startJob('guard.restore', g.key, 'الحارس: إرجاع تعريف ' + g.label, () => { if (loaded.drivers) loadGuard(); })
-        .then((started) => { if (!started) guardQueue.unshift(g); });
-      return;
-    }
-    if (!healQueue.length) {
-      if (prepPending) { prepPending = false; startJob('modes.prepare', '', 'تجهيز تلقائي لتعاريف أوضاع الجوال', null); }
-      return;
-    }
-    const d = healQueue.shift();
-    // refused (another job won the race): the device goes back to the front of the queue, not lost
-    // pc.autoheal: a phone that has a driver is never touched by itself (another flashing tool may be using it)
-    startJob('pc.autoheal', d.instanceId, 'إصلاح تلقائي: ' + (d.model || (d.phone ? d.phone.label : '') || d.name || d.instanceId), null)
-      .then((started) => { if (!started) healQueue.unshift(d); });
-  }
-  async function autoPrepare() {
-    if (!autoHeal || preview) return;
-    let last = 0;
-    try { last = Number(localStorage.getItem('autoPrepAt')) || 0; } catch (_) { /* first time */ }
-    if (Date.now() - last < 24 * 3600 * 1000) return;
-    try {
-      const rows = await call('modes.status');
-      try { localStorage.setItem('autoPrepAt', String(Date.now())); } catch (_) { /* ignore */ }
-      if (rows.some((r) => !r.ready)) { prepPending = true; pumpHeal(); }
-    } catch (_) { /* try again next start */ }
-  }
-  setTimeout(autoPrepare, 8000);
-  // a phone that was just plugged shows "no driver" for a few seconds while Windows installs one by itself:
-  // the repair waits, looks again, and starts only if the mark is still there (never beside Windows' own install)
-  let usbNow = [];
-  const HEAL_SETTLE_MS = 10000;
-  function queueHeal(d) {
-    if (!autoHeal || tools.quiet || d.driverOk || !AUTO_CODES.has(d.errorCode)) return;
-    const last = healTried.get(d.instanceId);
-    if (last && Date.now() - last < 10 * 60 * 1000) return;   // tried in the last 10 minutes: no loops
-    healTried.set(d.instanceId, Date.now());
-    setTimeout(() => {
-      const cur = usbNow.find((x) => x.instanceId === d.instanceId);
-      if (!cur || cur.driverOk || !AUTO_CODES.has(cur.errorCode) || tools.quiet) return;   // Windows fixed it, or it left
-      if (!healQueue.some((q) => q.instanceId === cur.instanceId)) healQueue.push(cur);
-      pumpHeal();
-    }, HEAL_SETTLE_MS);
-  }
   function watchModes(list) {
     const ids = new Set(list.map((d) => d.instanceId));
     if (seenUsb) {
       for (const d of list) {
-        if (!seenUsb.has(d.instanceId)) queueHeal(d);
         if (seenUsb.has(d.instanceId) || !d.phone) continue;
         fresh.add(d.instanceId);
         setTimeout(() => { fresh.delete(d.instanceId); }, 15000);
@@ -267,7 +214,6 @@
   });
 
   function renderUsb(list, again) {
-    usbNow = list || [];
     list = Array.isArray(list) ? list : [];
     lastUsb = list;
     if (!again) watchModes(list);
@@ -367,7 +313,7 @@
     tools = t || tools;
     $('quiet').hidden = !tools.quiet;
     $('quiet').textContent = tools.quiet ? 'وضع الهدوء: ' + tools.running.join('، ') + ' شغّالة. اليمان ما بيصلّح ولا بيرجّع تعاريف ولا بيسأل الجوال لحاله لحد ما تتسكّر' : '';
-    fill($('tool-list'), tools.tools.length ? tools.tools.map((x) => h('span', { class: 'tool' + (x.present ? '' : ' missing'), title: x.path },
+    fill($('tool-list'), tools.tools.length ? tools.tools.map((x) => h('span', { class: 'mytool' + (x.present ? '' : ' missing'), title: x.path },
       h('b', null, ltr(x.name)), h('span', { class: 'fam' }, x.families.map(famWord).join('، ') + (x.present ? '' : ' · الملف مش موجود')),
       x.present ? h('button', { title: 'افتح', on: { click: () => launchTool(x) } }, '▶') : null,
       h('button', { title: 'لأي جوالات', on: { click: () => editTool(x) } }, '✎'),
@@ -470,16 +416,12 @@
       fresh = true;
       // never by itself on a phone in a flash mode whose driver works now: a flashing tool may have chosen it
       if (r.state === 'replaced' && autoHeal && !tools.quiet && r.autoRestore !== false) {
-        // the guard knows the exact driver: it goes before the general repair of the same device
-        const i = healQueue.findIndex((q) => q.instanceId === r.instanceId);
-        if (i >= 0) healQueue.splice(i, 1);
-        if (!guardQueue.some((g) => g.key === r.key)) guardQueue.push(r);
         toast('ويندوز بدّل تعريف ' + r.label + '، والحارس رح يرجّعه');
       } else {
         toast((r.state === 'other' ? 'انركّب تعريف تاني لـ ' : 'ويندوز بدّل تعريف ') + r.label + '. لترجّع المحفوظ: تعاريف الجوال ← الحارس');
       }
     }
-    if (fresh) { if (loaded.drivers) loadGuard(); pumpHeal(); }
+    if (fresh && loaded.drivers) loadGuard();
   });
 
   // ---------- phone card ----------
@@ -804,29 +746,48 @@
     $('job-title').textContent = title;
     fill($('job-log')); fill($('job-links'));
     $('job-stop').hidden = false; $('job-close').hidden = true;
-    jobId = null; jobAfter = after || null;
+    jobId = null; jobAfter = after || null; jobLast = 0;
     $('job').scrollIntoView({ block: 'nearest' });
-    try { const r = await call('job.start', { task, arg }); if (jobId === null) jobId = r.id; return true; }
-    catch (e) { jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; return false; }
+    try { const r = await call('job.start', { task, arg, title }); if (jobId === null) jobId = r.id; return true; }
+    catch (e) {
+      // one of the program's own jobs started in the same moment: its panel is the one that is open now
+      if (jobId !== null) { toast(e.message); return false; }
+      jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; return false;
+    }
   }
+  // the panel of a job this page did not start: one the program started by itself, or one that ran before the page opened
+  function openJob(d) {
+    jobId = d.id; jobAfter = null; jobLast = 0;
+    $('job').hidden = false;
+    $('job-title').textContent = d.title;
+    fill($('job-log')); fill($('job-links'));
+    $('job-stop').hidden = false; $('job-close').hidden = true;
+    for (const l of d.lines || []) jobLine(l);
+    if (d.lines && !d.running) endJob(d);
+  }
+  onEvent('jobstart', (d) => { openJob(d); jobAfter = () => { if (loaded.drivers) loadGuard(); }; });
   const startInstall = (key, title) => startJob('driver.install', key, 'تثبيت: ' + title, runDrivers);
   const mine = (id) => { if (jobId === null) jobId = id; return id === jobId; };
+  let jobLast = 0;     // the number of the last line shown: a line that came with the state is not shown twice
   function jobLine(d) {
+    if (d.n) { if (d.n <= jobLast) return; jobLast = d.n; }
     const log = $('job-log');
     log.append(h('div', { class: 'k-' + d.kind }, d.text));
     log.scrollTop = log.scrollHeight;
   }
-  onEvent('job', (d) => { if (mine(d.id)) jobLine(d); });
-  onEvent('jobdone', (d) => {
-    if (!mine(d.id)) return;
+  // until the program told which job runs, its lines wait: they belong to a panel that is not open yet
+  let early = [];
+  onEvent('job', (d) => { if (early) early.push(['job', d]); else if (mine(d.id)) jobLine(d); });
+  onEvent('jobdone', (d) => { if (early) early.push(['jobdone', d]); else if (mine(d.id)) endJob(d); });
+  function endJob(d) {
+    if (!$('job-close').hidden) return;      // already shown as ended
     $('job-stop').hidden = true; $('job-close').hidden = false;
     jobLine({ kind: d.ok ? 'Ok' : 'Warn', text: d.ok ? 'انتهت المهمة بنجاح' : 'انتهت المهمة' });
     if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
     if (d.ok && jobAfter) jobAfter();
-    setTimeout(pumpHeal, 1500);
-  });
+  }
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
   $('job-close').addEventListener('click', () => { $('job').hidden = true; });
 
@@ -834,6 +795,9 @@
   const THREAT = { Danger: ['bad', 'فيروس حقيقي'], Remote: ['bad', 'تحكّم عن بعد'], Suspect: ['warn', 'مشكوك فيه'],
     ShopTool: ['info', 'أداة محل'], Unwanted: ['plain', 'غير مرغوب'] };
   const detectedAt = (x) => (x ? new Date(x).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  // reading Defender's history takes it seconds of work: only when its tab is really opened, and once
+  let securityRead = false;
+  function openSecurity() { if (!securityRead) { securityRead = true; loadSecurity(); } }
   async function loadSecurity() {
     const btn = $('sec-run'); btn.disabled = true;
     fill($('sec-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ من Defender…'));
@@ -1255,6 +1219,8 @@
           { key: 'sac', title: 'التحكم الذكي بالتطبيقات (Smart App Control)', level: 'Info', detail: 'بوضع التقييم: ممكن يتفعّل لحاله', fix: 'إذا انمنعت أداة تفليش، أطفئه من أمان ويندوز' },
           { key: 'appsign', title: 'توقيع ALYMAN', level: 'Warn', detail: 'ALYMAN.exe مو موقّع رقمياً، و Smart App Control بوضع التقييم: ممكن يمنعه هو كمان', fix: 'إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد' },
           { key: 'secureboot', title: 'الإقلاع الآمن (Secure Boot)', level: 'Ok', detail: 'مفعّل', fix: 'وضع الاختبار للتعاريف غير الموقّعة بيحتاج إطفاءه من البيوس' }] });
+        case 'page.ready': return ok({ autoHeal: null, job: null });
+        case 'settings.set': return ok({});
         case 'tools.list': return ok(Mock.tools);
         case 'drivers.legacy': return ok({ windows: 'ويندوز 10 (build 19044.7943)', applies: false,
           words: 'على هالويندوز السياسة ما بتنطبق. التعاريف القديمة بتضل تشتغل. بتنطبق بس إذا انتقلت لويندوز 11',
@@ -1396,4 +1362,14 @@
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);
   if (location.hash === '#tools') { show('phone'); setTimeout(() => readCard('R58M12ABCDE'), 500); }
   if (location.hash === '#install') { show('drivers'); runDrivers().then(() => startInstall('mtk', 'ميدياتك')); }
+
+  // everything above listens now: the program sends the last state of the devices, and the job that runs, if any
+  call('page.ready').then((r) => {
+    if (r.autoHeal === null || r.autoHeal === undefined) call('settings.set', { autoHeal }).catch(() => {});      // chosen before the program kept it
+    else setAutoHeal(r.autoHeal, false);
+    if (r.job && !(jobId > r.job.id)) openJob(r.job);      // a newer one may have started while this answer was on its way
+  }).catch((e) => toast(e.message)).finally(() => {
+    const waiting = early; early = null;
+    for (const [ev, d] of waiting) listeners[ev](d);
+  });
 }());

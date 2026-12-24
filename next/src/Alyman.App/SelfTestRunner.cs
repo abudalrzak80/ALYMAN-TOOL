@@ -89,9 +89,19 @@ internal static class SelfTestRunner
 
         await Do("usb", "قراءة أجهزة USB", _ =>
         {
+            // the look that runs by itself: its own time is written, and a slow one is worth knowing
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var list = UsbScanner.Scan();
+            long ms = clock.ElapsedMilliseconds;
             int phones = list.Count(d => d.Phone is not null);
-            return R(CheckState.Ok, N(list.Count) + " جهاز USB، منهم " + N(phones) + " جوال أو وضع جوال");
+            return R(ms < 1000 ? CheckState.Ok : CheckState.Warn, N(list.Count) + " جهاز USB، منهم " + N(phones) + " جوال أو وضع جوال · القراءة " + N((int)ms) + " ms");
+        }).ConfigureAwait(false);
+
+        await Do("devices", "قائمة الأجهزة مقارنة مع ويندوز", _ =>
+        {
+            var (count, differences) = DeviceListCheck.Compare();
+            return differences.Count == 0 && count > 0 ? R(CheckState.Ok, N(count) + " جهاز، متل مدير الأجهزة بالضبط")
+                : R(count == 0 ? CheckState.Fail : CheckState.Warn, N(count) + " جهاز · فرق: " + string.Join(" ؛ ", differences));
         }).ConfigureAwait(false);
 
         await Do("problems", "مدير الأجهزة (العلامات الصفرا)", _ =>
@@ -149,6 +159,25 @@ internal static class SelfTestRunner
 
         await Do("autostart", "الإقلاع مع ويندوز", async t =>
             (CheckState.Ok, await AutoStart.IsOnAsync(t).ConfigureAwait(false) ? "مفعّل" : "مطفي (من أيقونة الساعة ← يقلع مع ويندوز)")).ConfigureAwait(false);
+
+        // written by StallWatch while the program runs: whether the PC hangs, and whether ALYMAN had a part in it
+        await Do("stalls", "تعليق الكمبيوتر (آخر 7 أيام)", _ =>
+        {
+            string dir = AppLog.Folder ?? Path.Combine(stationRoot, "logs");
+            var lines = new List<string>();
+            var since = DateTime.Now.AddDays(-7);
+            if (Directory.Exists(dir))
+                foreach (string f in Directory.EnumerateFiles(dir, "alyman-*.log").Where(f => File.GetLastWriteTime(f) >= since))
+                {
+                    // shared: today's file is being written
+                    using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var r = new StreamReader(s);
+                    while (r.ReadLine() is { } line) lines.Add(line);
+                }
+            var (count, worst, working) = StallMeter.Count(lines);
+            return count == 0 ? R(CheckState.Ok, "ما انكتب ولا مرة")
+                : R(CheckState.Warn, N(count) + " مرة مكتوبة بالسجل · أطولها " + N((int)Math.Min(worst, int.MaxValue)) + " ms · منها " + N(working) + " واليمان عم يشتغل");
+        }).ConfigureAwait(false);
 
         await Do("logs", "مجلد السجلات", _ =>
         {

@@ -57,8 +57,12 @@ public sealed partial class AdbClient
         return new AdbClient(best, fb is not null && File.Exists(fb) ? fb : null);
     }
 
-    private Task<ProcessResult> Adb(TimeSpan t, CancellationToken ct, params string[] args)
-        => (RunningAdb(AdbPath) ?? AdbPath) is not { } adb ? Task.FromResult(ProcessResult.NotStarted("adb not found")) : ProcessRunner.RunAsync(adb, args, t, ct);
+    private async Task<ProcessResult> Adb(TimeSpan t, CancellationToken ct, params string[] args)
+    {
+        if ((RunningAdb(AdbPath) ?? AdbPath) is not { } adb) return ProcessResult.NotStarted("adb not found");
+        using var _ = AdbServer.Use(adb);
+        return await ProcessRunner.RunAsync(adb, args, t, ct).ConfigureAwait(false);
+    }
 
     private static string? _toldAdb;
 
@@ -133,9 +137,10 @@ public sealed partial class AdbClient
     {
         ArgumentException.ThrowIfNullOrEmpty(serial);
         ArgumentNullException.ThrowIfNull(words);
-        string? exe = fastboot ? FastbootPath : AdbPath;
-        if (exe is null) return ProcessResult.NotStarted(fastboot ? "fastboot not found" : "adb not found");
-        return await ProcessRunner.RunAsync(exe, ["-s", serial, .. words], Short, ct).ConfigureAwait(false);
+        // adb goes through the server that already runs, like every other command: ours would kill another tool's
+        if (!fastboot) return await Adb(Short, ct, ["-s", serial, .. words]).ConfigureAwait(false);
+        if (FastbootPath is null) return ProcessResult.NotStarted("fastboot not found");
+        return await ProcessRunner.RunAsync(FastbootPath, ["-s", serial, .. words], Short, ct).ConfigureAwait(false);
     }
 
     /// <summary>One shell command line typed by the technician; adb passes it to the phone's shell as is.</summary>

@@ -6,7 +6,7 @@ namespace Alyman.Windows;
 
 /// <summary>
 /// Driver INFs that came with the tools installed on this PC (SPD/Research, HiSuite, QFIL, box software, folders on
-/// the desktop…). Built once in the background, kept for 30 minutes; only each INF's hardware IDs are kept.
+/// the desktop…). Built only when a repair needs it, then kept on disk; only each INF's hardware IDs are kept.
 /// Cloud-only files (OneDrive placeholders) are never opened, so nothing is downloaded.
 /// </summary>
 public static class PcInfIndex
@@ -15,9 +15,9 @@ public static class PcInfIndex
 
     private const long MaxInfBytes = 2 * 1024 * 1024;
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(25);
-    private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan Fresh = TimeSpan.FromHours(12);
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private static (DateTime At, IReadOnlyList<Entry> List)? _cache;
+    private static Saved? _cache;
 
     // Offline | RecallOnOpen | RecallOnDataAccess: not on this disk yet
     private const FileAttributes NotHere = FileAttributes.Offline | (FileAttributes)0x00040000 | (FileAttributes)0x00400000;
@@ -88,45 +88,56 @@ public static class PcInfIndex
         return list;
     }
 
-    /// <summary>The index for this PC; built on first use (or after 30 minutes), at most one build at a time.</summary>
-    public static async Task<IReadOnlyList<Entry>> GetAsync(string stationRoot, CancellationToken ct)
+    /// <summary>
+    /// The index for this PC, to look <paramref name="keys"/> up in. It is kept on disk: walking every tool folder of
+    /// every drive is the heaviest thing ALYMAN can do to a PC, so it is never done just because the program started,
+    /// only when a broken device is not answered by the kept index and that is older than <see cref="Fresh"/>.
+    /// </summary>
+    /// <param name="rebuild">Walk the folders now whatever is kept (the shop kit takes every tool's drivers along).</param>
+    public static async Task<IReadOnlyList<Entry>> GetAsync(string stationRoot, IReadOnlyList<string> keys, CancellationToken ct, bool rebuild = false)
     {
-        if (_cache is { } c && DateTime.UtcNow - c.At < Fresh) return c.List;
+        ArgumentNullException.ThrowIfNull(keys);
         await Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_cache is { } again && DateTime.UtcNow - again.At < Fresh) return again.List;
-            var list = await Task.Run(() => Build(DefaultRoots(), [stationRoot], Budget, ct), ct).ConfigureAwait(false);
-            _cache = (DateTime.UtcNow, list);
+            _cache ??= await Task.Run(() => Load(stationRoot), ct).ConfigureAwait(false);
+            if (!rebuild && _cache is { } c && (DateTime.UtcNow - c.At < Fresh || Find(c.List, keys).Any(File.Exists))) return c.List;
+            var list = await BackgroundWork.RunAsync("فهرسة تعاريف الأدوات", () => Build(DefaultRoots(), [stationRoot], Budget, ct), ct).ConfigureAwait(false);
+            var made = new Saved(DateTime.UtcNow, list);
+            _cache = made;
+            Save(stationRoot, made);
             return list;
         }
         finally { Gate.Release(); }
     }
 
-    /// <summary>Starts the index in the background at app start, so the first broken device does not wait for it.</summary>
-    /// <summary>
-    /// Builds the index in the background: 20 seconds after start (the window and the first scan come first) and at
-    /// low priority, so reading the tools' folders never slows the PC down.
-    /// </summary>
-    public static void WarmUp(string stationRoot)
+    internal sealed record Saved(DateTime At, IReadOnlyList<Entry> List);
+
+    private static string FilePath(string stationRoot) => Path.Combine(stationRoot, "logs", "pc-infs.json");
+
+    internal static Saved? Load(string stationRoot)
     {
-        var t = new Thread(() =>
+        try
         {
-            try
-            {
-                Thread.Sleep(TimeSpan.FromSeconds(20));
-                Gate.Wait();
-                try
-                {
-                    // built right here, on this lowest-priority thread (not handed to a normal one)
-                    if (_cache is { } c && DateTime.UtcNow - c.At < Fresh) return;
-                    _cache = (DateTime.UtcNow, Build(DefaultRoots(), [stationRoot], Budget, CancellationToken.None));
-                }
-                finally { Gate.Release(); }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { }
-        }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "inf-index" };
-        t.Start();
+            string p = FilePath(stationRoot);
+            if (!File.Exists(p) || new FileInfo(p).Length > 64L * 1024 * 1024) return null;
+            var s = System.Text.Json.JsonSerializer.Deserialize<Saved>(File.ReadAllText(p));
+            // the clock can have been wrong when it was made: a date in the future is no fresh index
+            return s?.List is null || s.List.Any(e => e?.Path is null || e.Ids is null) || s.At > DateTime.UtcNow.AddMinutes(5) ? null : s;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    internal static void Save(string stationRoot, Saved index)
+    {
+        try
+        {
+            string p = FilePath(stationRoot);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.WriteAllText(p + ".tmp", System.Text.Json.JsonSerializer.Serialize(index));
+            File.Move(p + ".tmp", p, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }     // built again next time, that is all
     }
 
     public static IReadOnlyList<string> Find(IReadOnlyList<Entry> index, IReadOnlyList<string> keys) =>

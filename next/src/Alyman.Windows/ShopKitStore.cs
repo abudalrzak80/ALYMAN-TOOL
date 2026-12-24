@@ -192,7 +192,7 @@ public static class ShopKitStore
         // 1. drivers that came with the flash tools on this PC go into the vault first, so they travel with it
         log.Write(LogKind.Head, "١. تعاريف الجوالات يلي على هالكمبيوتر ← خزنة اليمان");
         int before = VaultStore.Read(stationRoot).Packages.Count;
-        var index = await PcInfIndex.GetAsync(stationRoot, ct).ConfigureAwait(false);
+        var index = await PcInfIndex.GetAsync(stationRoot, [], ct, rebuild: true).ConfigureAwait(false);
         var keys = AutoHeal.Keys(ModeDrivers.All.Select(m => m.HardwareId));
         var folders = PcInfIndex.Find(index, keys).Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var folder in folders)

@@ -20,18 +20,25 @@ public static class UsbLinkReader
     /// <summary>A link does not change while the phone stays plugged in: read once per connection.</summary>
     private static readonly ConcurrentDictionary<string, UsbLinkFacts> Cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>How often a device that is still plugged in gave no answer: after three times its hub is left alone.</summary>
+    private static readonly ConcurrentDictionary<string, int> Failed = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Forgets the links of devices that are gone, so the next plug-in is read again.</summary>
     public static void Keep(IEnumerable<string> present)
     {
         var keep = new HashSet<string>(present, StringComparer.OrdinalIgnoreCase);
         foreach (var k in Cache.Keys) if (!keep.Contains(k)) Cache.TryRemove(k, out _);
+        foreach (var k in Failed.Keys) if (!keep.Contains(k)) Failed.TryRemove(k, out _);
     }
 
-    public static UsbLinkFacts Read(string instanceId)
+    /// <param name="ask">False: only what is known already, the hub is not asked (a flashing tool is at work).</param>
+    public static UsbLinkFacts Read(string instanceId, bool ask = true)
     {
         if (Cache.TryGetValue(instanceId, out var known)) return known;
+        if (!ask || Failed.GetValueOrDefault(instanceId) >= 3) return new UsbLinkFacts(UsbSpeed.Unknown, null, null, null);
         var facts = ReadNow(instanceId);
-        if (facts.Speed != UsbSpeed.Unknown) Cache[instanceId] = facts;   // a failed read is tried again next time
+        if (facts.Speed != UsbSpeed.Unknown) Cache[instanceId] = facts;
+        else Failed.AddOrUpdate(instanceId, 1, (_, n) => n + 1);
         return facts;
     }
 

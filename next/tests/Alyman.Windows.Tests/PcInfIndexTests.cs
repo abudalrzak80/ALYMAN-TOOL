@@ -51,6 +51,20 @@ public sealed class PcInfIndexTests : IDisposable
     }
 
     [Fact]
+    public void The_index_is_kept_on_disk_and_a_broken_file_is_no_index()
+    {
+        Assert.Null(PcInfIndex.Load(_root));
+        PcInfIndex.Save(_root, new(DateTime.UtcNow, [new(@"C:\SPD\a.inf", @"usb\vid_1782&pid_4d00")]));
+        Assert.Equal(@"C:\SPD\a.inf", Assert.Single(PcInfIndex.Load(_root)!.List).Path);
+        PcInfIndex.Save(_root, new(DateTime.UtcNow.AddDays(3), []));                  // made while the clock was wrong
+        Assert.Null(PcInfIndex.Load(_root));
+        Put(Path.Combine("logs", "pc-infs.json"), "{\"List\":[null]}");
+        Assert.Null(PcInfIndex.Load(_root));
+        Put(Path.Combine("logs", "pc-infs.json"), "not json");
+        Assert.Null(PcInfIndex.Load(_root));
+    }
+
+    [Fact]
     public void A_driver_that_worked_is_kept_in_the_vault_once()
     {
         string station = Path.Combine(_root, "station");

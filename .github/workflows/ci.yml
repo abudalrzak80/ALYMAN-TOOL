@@ -151,3 +151,34 @@ jobs:
           name: ALYMAN-next-win-x64
           path: next/out/win-x64/ALYMAN.exe
           if-no-files-found: error
+
+  # it runs all day beside flashing tools: open, hidden and started beside the clock, it must cost nothing at rest
+  rest:
+    name: What the exe costs at rest (${{ matrix.part }})
+    needs: dotnet
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, trial]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ALYMAN-next-win-x64
+          path: exe
+
+      - name: Measure
+        shell: pwsh
+        run: ./next/tools/idle-cost.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Part ${{ matrix.part }} -Shot "$env:RUNNER_TEMP/window.png"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && matrix.part == 'rest'
+        with:
+          name: window
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
