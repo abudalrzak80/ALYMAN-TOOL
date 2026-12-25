@@ -74,6 +74,25 @@ public static class DeviceProps
     /// <summary>The device's compatible IDs (DEVPKEY_Device_CompatibleIds). Empty when not present.</summary>
     public static IReadOnlyList<string> CompatibleIds(string instanceId) => Locate(instanceId, out uint dev) ? Strings(dev, Key(DeviceBase, 4)) : [];
 
+    /// <summary>A present device with its IDs, its problem code and the driver it has now; null when it just left.</summary>
+    public static Alyman.Core.Pc.PcPart? Part(string instanceId)
+    {
+        if (!Locate(instanceId, out uint dev) || Native.CM_Get_DevNode_Status(out uint status, out uint problem, dev, 0) != 0) return null;
+        string name = String(dev, Key(DeviceBase, 14)) is { Length: > 0 } friendly ? friendly : String(dev, Key(DeviceBase, 2)) ?? string.Empty;
+        DateTime? date = null;
+        if (Raw(dev, Key(DriverProps, 2), Native.DevPropTypeFileTime) is { Length: 8 } raw && BitConverter.ToInt64(raw) is > 0 and < 2650467743990000000 and var ticks)
+            date = DateTime.FromFileTimeUtc(ticks).Date;
+        return new Alyman.Core.Pc.PcPart(instanceId, name,
+            String(dev, Key(DeviceBase, 9)) ?? string.Empty, ClassGuid(dev),
+            [.. Strings(dev, Key(DeviceBase, 3)), .. Strings(dev, Key(DeviceBase, 4))],
+            (status & Native.DnHasProblem) != 0 ? (int)problem : 0,
+            String(dev, Key(DriverProps, 5)) ?? string.Empty,
+            String(dev, Key(DriverProps, 9)) ?? string.Empty,
+            String(dev, Key(DriverProps, 3)) ?? string.Empty,
+            date,
+            String(dev, Key(DriverProps, 8)) ?? string.Empty);
+    }
+
     private static string[] Strings(uint dev, Native.PropKey key)
     {
         var raw = Raw(dev, key, Native.DevPropTypeStringList);
@@ -223,6 +242,7 @@ public static class DeviceProps
         public const uint DevPropTypeUInt32 = 0x07;
         public const uint DevPropTypeStringList = 0x2012;
         public const uint DevPropTypeGuid = 0x0D;
+        public const uint DevPropTypeFileTime = 0x10;
         public const int DevObjectTypeDeviceContainer = 2;
 
         [StructLayout(LayoutKind.Sequential)]

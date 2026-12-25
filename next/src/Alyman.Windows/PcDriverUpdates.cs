@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Management;
 using System.Text;
 using System.Text.RegularExpressions;
 using Alyman.Core;
@@ -8,14 +7,16 @@ using Alyman.Core.Pc;
 namespace Alyman.Windows;
 
 /// <summary>
-/// The whole PC's drivers: asks Windows Update for every driver it has for this PC, compares each with the installed
-/// one, and installs only what the technician ticks, after a restore point and a backup of the drivers being replaced.
+/// The whole PC's drivers, on any PC: asks Windows Update what it has for this PC and looks every part up in Microsoft's
+/// drivers library (<see cref="PcCatalog"/>), compares each with the installed one, and installs only what the technician
+/// ticks, after a restore point and a backup of the drivers being replaced.
 /// </summary>
 public static partial class PcDriverUpdates
 {
-    private sealed record Device(string InstanceId, string Name, IReadOnlyList<string> Ids, string Version, DateTime? Date, string Inf);
-
     private static IReadOnlyList<PcDriverUpdate> _last = [];
+
+    /// <summary>True when the last scan went to its end: only then does an empty list mean that every driver is up to date.</summary>
+    public static bool Scanned { get; private set; }
 
     /// <summary>The result of the last scan; the page picks from these by Id.</summary>
     public static IReadOnlyList<PcDriverUpdate> Last => Volatile.Read(ref _last);
@@ -26,44 +27,7 @@ public static partial class PcDriverUpdates
     [GeneratedRegex(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", RegexOptions.CultureInvariant)]
     private static partial Regex Guid();
 
-    private static List<Device> ReadDevices()
-    {
-        var drivers = new Dictionary<string, (string Version, DateTime? Date, string Inf)>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<Device>();
-        try
-        {
-            using (var s = new ManagementObjectSearcher("SELECT DeviceID, DriverVersion, DriverDate, InfName FROM Win32_PnPSignedDriver"))
-            using (var all = s.Get())
-            {
-                foreach (ManagementBaseObject o in all)
-                {
-                    using (o)
-                    {
-                        if (o["DeviceID"] is string id)
-                            drivers[id] = ((o["DriverVersion"] as string ?? string.Empty).Trim(), PcDrivers.WmiDate(o["DriverDate"] as string), (o["InfName"] as string ?? string.Empty).Trim());
-                    }
-                }
-            }
-            using var e = new ManagementObjectSearcher("SELECT DeviceID, Name, HardwareID, CompatibleID FROM Win32_PnPEntity");
-            using var ents = e.Get();
-            foreach (ManagementBaseObject o in ents)
-            {
-                using (o)
-                {
-                    if (o["DeviceID"] is not string id) continue;
-                    var ids = new List<string>();
-                    if (o["HardwareID"] is string[] hw) ids.AddRange(hw);
-                    if (o["CompatibleID"] is string[] c) ids.AddRange(c);
-                    var d = drivers.TryGetValue(id, out var x) ? x : (string.Empty, null, string.Empty);
-                    list.Add(new Device(id, (o["Name"] as string ?? string.Empty).Trim(), ids, d.Item1, d.Item2, d.Item3));
-                }
-            }
-        }
-        catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
-        return list;
-    }
-
-    private static List<PcDriverUpdate> Search(List<Device> devices, IJobLog log)
+    private static List<PcDriverUpdate> Search(IReadOnlyList<PcPart> parts, IJobLog log)
     {
         var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session") ?? throw new IOException("Windows Update Agent غير موجود");
         dynamic session = Activator.CreateInstance(sessionType)!;
@@ -81,30 +45,40 @@ public static partial class PcDriverUpdates
             object? when = u.DriverVerDate;
             long bytes = 0;
             try { bytes = Convert.ToInt64(u.MaxDownloadSize, CultureInfo.InvariantCulture); } catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { }
-            var dev = devices.FirstOrDefault(d => AutoHeal.WuMatches(hw, d.Ids));
+            var its = parts.Where(d => AutoHeal.WuMatches(hw, d.Ids)).ToList();
+            var dev = its.OrderByDescending(d => d.Code != 0).FirstOrDefault();
             list.Add(new PcDriverUpdate("u" + N(list.Count + 1), updateId, title,
                 Convert.ToString(u.DriverClass, CultureInfo.InvariantCulture) ?? string.Empty,
                 Convert.ToString(u.DriverManufacturer, CultureInfo.InvariantCulture) ?? string.Empty,
                 hw, when is DateTime t ? t : (DateTime?)null, PcDrivers.VersionFromTitle(title), bytes,
-                dev?.Name ?? string.Empty, dev?.Version ?? string.Empty, dev?.Date, dev?.Inf ?? string.Empty));
+                dev is null ? string.Empty : dev.Name.Length > 0 ? dev.Name : title, dev?.Version ?? string.Empty, dev?.Date, dev?.Inf ?? string.Empty,
+                DriverSource.WindowsUpdate, dev?.Code ?? 0, dev is not null && PcParts.Need(dev) == PartNeed.Generic, its.Select(d => d.InstanceId).ToList()));
         }
         log.Write(LogKind.Info, "ويندوز أبديت عنده " + N(list.Count) + " تعريف لهالكمبيوتر");
-        return list.OrderBy(u => u.Advice).ThenBy(u => u.ClassName, StringComparer.Ordinal).ToList();
+        return list;
     }
 
     public static async Task<JobResult> ScanAsync(IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "فحص تعاريف الكمبيوتر كاملة");
-        log.Write(LogKind.Progress, "قراءة الأجهزة والتعاريف المثبّتة…");
-        var devices = await Task.Run(ReadDevices, ct).ConfigureAwait(false);
-        log.Write(LogKind.Info, N(devices.Count) + " جهاز بالكمبيوتر");
-        log.Write(LogKind.Progress, "سؤال ويندوز أبديت عن كل تعاريف هالكمبيوتر (ممكن ياخد دقيقة أو دقيقتين)…");
+        Scanned = false;
+        Volatile.Write(ref _last, []);
+        var parts = await Task.Run(PcCatalog.ReadParts, ct).ConfigureAwait(false);
+        log.Write(LogKind.Info, N(parts.Count) + " جهاز بالكمبيوتر");
+        log.Write(LogKind.Progress, "سؤال مكتبة تعاريف مايكروسوفت عن كل قطعة، وويندوز أبديت سوا (ممكن ياخد دقيقة أو دقيقتين)…");
         // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
-        var found = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Search(devices, log), null, log), log, ct)
-            .ConfigureAwait(false);
-        if (found is null) { log.Write(LogKind.Bad, "ما قدرت أسأل ويندوز أبديت: تأكد من الإنترنت ومن خدمة Windows Update"); return JobResult.Done(false); }
+        var updates = WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch<List<PcDriverUpdate>?>(() => Search(parts, log), null, log), log, ct);
+        var library = PcCatalog.ScanAsync(parts, log, ct);
+        await Task.WhenAll(updates, library).ConfigureAwait(false);
+        var fromUpdate = await updates.ConfigureAwait(false);
+        var fromLibrary = await library.ConfigureAwait(false);
+        if (fromUpdate is null && fromLibrary is null) { log.Write(LogKind.Bad, "ما قدرت أوصل لويندوز أبديت ولا لمكتبة مايكروسوفت: تأكد من الإنترنت"); return JobResult.Done(false); }
+        if (fromUpdate is null) log.Write(LogKind.Warn, "ويندوز أبديت ما ردّ (يمكن خدمته مطفية). النتيجة من مكتبة مايكروسوفت بس");
+        if (fromLibrary is null) log.Write(LogKind.Warn, "مكتبة مايكروسوفت ما ردّت. النتيجة من ويندوز أبديت بس");
+        var found = PcDrivers.Merge(fromUpdate ?? [], fromLibrary?.Found ?? []);
         Volatile.Write(ref _last, found);
+        Scanned = fromUpdate is not null && fromLibrary is { Unanswered: 0 };
 
         foreach (var u in found)
         {
@@ -112,14 +86,15 @@ public static partial class PcDriverUpdates
             log.Write(kind, (u.Device.Length > 0 ? u.Device : u.Title) + "  ·  " + u.ClassName + "  ·  " + u.Why);
         }
         int rec = found.Count(u => u.Advice == UpdateAdvice.Recommended);
-        log.Write(found.Count == 0 ? LogKind.Ok : LogKind.Note, found.Count == 0
-            ? "كل تعاريف الكمبيوتر محدّثة حسب ويندوز أبديت"
+        if (found.Count == 0 && !Scanned) log.Write(LogKind.Warn, "ما لقيت شي أحدث لحد هلّق، بس الفحص ما كمل: جرّب مرة تانية");
+        else log.Write(found.Count == 0 ? LogKind.Ok : LogKind.Note, found.Count == 0
+            ? "كل تعاريف الكمبيوتر محدّثة حسب ويندوز أبديت ومكتبة مايكروسوفت"
             : "مستحسن " + N(rec) + " · اختياري " + N(found.Count(u => u.Advice == UpdateAdvice.Optional)) + " · بحذر " + N(found.Count(u => u.Advice == UpdateAdvice.Risky)) + ". اختار من القائمة واكبس «ثبّت المحدد»");
         var links = PcDrivers.VendorLinks(PcInfo.Read()).Select(l => new JobLink("url", l.Url, l.Label)).ToList();
         return new JobResult(true, false, links);
     }
 
-    /// <summary>Restore point, backup of each driver being replaced, then download and install through Windows Update.</summary>
+    /// <summary>Restore point, backup of each driver being replaced, then download and install, each from its own source.</summary>
     public static async Task<JobResult> InstallAsync(string stationRoot, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(chosen);
@@ -134,7 +109,10 @@ public static partial class PcDriverUpdates
         string backup = Path.Combine(stationRoot, "Backups", "Drivers", "_BeforeUpdate_" + DateTime.Now.ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture));
         var readme = new List<string> { "ALYMAN - التعاريف القديمة قبل التحديث  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             "للإرجاع: مدير الأجهزة ← الجهاز ← Roll Back Driver، أو كبسة يمين على ملف .inf ← Install", string.Empty };
-        foreach (var inf in chosen.Select(u => u.CurrentInf).Where(i => i.StartsWith("oem", StringComparison.OrdinalIgnoreCase) && i.EndsWith(".inf", StringComparison.OrdinalIgnoreCase))
+        // one package can replace the drivers of several devices
+        var olds = await Task.Run(() => chosen.Select(u => (Update: u, Infs: (u.Parts ?? []).Select(p => DeviceProps.Part(p)?.Inf ?? string.Empty).Append(u.CurrentInf)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList())).ToList(), ct).ConfigureAwait(false);
+        foreach (var inf in olds.SelectMany(o => o.Infs).Where(i => i.StartsWith("oem", StringComparison.OrdinalIgnoreCase) && i.EndsWith(".inf", StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
@@ -142,16 +120,33 @@ public static partial class PcDriverUpdates
             Directory.CreateDirectory(to);
             await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/export-driver", inf, to], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
             bool saved = Directory.EnumerateFiles(to, "*.inf", SearchOption.AllDirectories).Any();
-            readme.Add((saved ? "SAVED    " : "FAILED   ") + inf + "  " + string.Join(" / ", chosen.Where(u => u.CurrentInf.Equals(inf, StringComparison.OrdinalIgnoreCase)).Select(u => u.Device)));
+            readme.Add((saved ? "SAVED    " : "FAILED   ") + inf + "  " + string.Join(" / ", olds.Where(o => o.Infs.Contains(inf, StringComparer.OrdinalIgnoreCase)).Select(o => o.Update.Device)));
             log.Write(saved ? LogKind.Ok : LogKind.Warn, (saved ? "نسخة احتياطية: " : "ما انحفظت نسخة من: ") + inf);
         }
         if (Directory.Exists(backup)) await File.WriteAllLinesAsync(Path.Combine(backup, "READ-ME.txt"), readme, new UTF8Encoding(true), ct).ConfigureAwait(false);
 
-        var ids = chosen.Select(u => u.UpdateId).Where(i => Guid().IsMatch(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        log.Write(LogKind.Progress, "تنزيل وتثبيت من ويندوز أبديت (حسب الحجم والإنترنت)…");
-        var r = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, chosen, log), ((int, int, bool)?)null, log), log, ct)
-            .ConfigureAwait(false);
-        if (r is not var (ok, bad, reboot)) { log.Write(LogKind.Bad, "ويندوز أبديت ما قبل الطلب"); return JobResult.Done(false); }
+        int ok = 0, bad = 0;
+        bool reboot = false;
+        var fromUpdate = chosen.Where(u => u.Source == DriverSource.WindowsUpdate).ToList();
+        if (fromUpdate.Count > 0)
+        {
+            var ids = fromUpdate.Select(u => u.UpdateId).Where(i => Guid().IsMatch(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            log.Write(LogKind.Head, "من ويندوز أبديت: " + N(fromUpdate.Count));
+            log.Write(LogKind.Progress, "تنزيل وتثبيت من ويندوز أبديت (حسب الحجم والإنترنت)…");
+            var r = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, fromUpdate, log), ((int, int, bool)?)null, log), log, ct)
+                .ConfigureAwait(false);
+            if (r is var (good, not, again)) { ok += good; bad += not; reboot |= again; }
+            else { bad += fromUpdate.Count; log.Write(LogKind.Bad, "ويندوز أبديت ما قبل الطلب"); }
+        }
+        var fromLibrary = chosen.Where(u => u.Source == DriverSource.Catalog).ToList();
+        if (fromLibrary.Count > 0)
+        {
+            log.Write(LogKind.Head, "من مكتبة مايكروسوفت: " + N(fromLibrary.Count));
+            // a network driver that was just installed cuts the internet for some seconds
+            if (fromUpdate.Any(u => u.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))) await CatalogFetcher.WaitOnlineAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            var (good, not, again) = await PcCatalog.InstallAsync(stationRoot, fromLibrary, log, ct).ConfigureAwait(false);
+            ok += good; bad += not; reboot |= again;
+        }
 
         log.Write(bad == 0 ? LogKind.Ok : LogKind.Warn, "انثبّت " + N(ok) + " · ما انثبّت " + N(bad));
         if (reboot) log.Write(LogKind.Note, "يلزم إعادة تشغيل الكمبيوتر لإكمال التثبيت");
@@ -160,7 +155,7 @@ public static partial class PcDriverUpdates
         return new JobResult(bad == 0 && ok > 0, reboot, links);
     }
 
-    private static (int Ok, int Bad, bool Reboot) Install(List<string> ids, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log)
+    private static (int Ok, int Bad, bool Reboot) Install(List<string> ids, List<PcDriverUpdate> chosen, IJobLog log)
     {
         if (ids.Count == 0) return (0, chosen.Count, false);
         var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session") ?? throw new IOException("Windows Update Agent غير موجود");

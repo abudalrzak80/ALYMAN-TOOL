@@ -69,7 +69,20 @@ public static partial class DriverCatalog
     [GeneratedRegex(@"Windows 1[01]|Windows - Client|Windows 8\.1 and later", RegexOptions.CultureInvariant)]
     private static partial Regex ModernWindows();
 
-    public static Uri SearchUrl(string query) => new(Base + "Search.aspx?q=" + Uri.EscapeDataString(query));
+    public static Uri SearchUrl(string query, int page = 0) =>
+        new(Base + "Search.aspx?q=" + Uri.EscapeDataString(query) + (page > 0 ? "&p=" + page.ToString(CultureInfo.InvariantCulture) : string.Empty));
+
+    [GeneratedRegex(@"searchDuration""[^>]*>[^<]*?\bof\s+([\d.,]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex TotalRows();
+
+    /// <summary>How many rows the whole search has ("1 - 25 of 601 (page 1 of 25)"); the page's own number when it does not say.</summary>
+    public static int Total(string html, int onPage)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        return TotalRows().Match(html) is { Success: true } m
+            && int.TryParse(m.Groups[1].Value.Replace(",", string.Empty, StringComparison.Ordinal).Replace(".", string.Empty, StringComparison.Ordinal), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
+            ? Math.Max(n, onPage) : onPage;
+    }
 
     /// <summary>The form body DownloadDialog.aspx takes for one update.</summary>
     public static string DownloadForm(string updateId)

@@ -126,11 +126,15 @@ internal sealed class Bridge : IDisposable
                     foreach (var l in links) _openable["url|" + l.Url] = 0;
                     return new { info = i, advice = i.Advice(), links };
                 }, ct).ConfigureAwait(false),
-                "pcdrivers.list" => PcDriverUpdates.Last.Select(u => new
+                "pcdrivers.list" => new
                 {
-                    u.Id, u.Title, cls = u.ClassName, u.Manufacturer, u.Device, u.CurrentVersion, u.CurrentDate, u.NewVersion, u.NewDate, u.Bytes,
-                    advice = u.Advice.ToString(), u.Why,
-                }).ToList(),
+                    scanned = PcDriverUpdates.Scanned,
+                    rows = PcDriverUpdates.Last.Select(u => new
+                    {
+                        u.Id, u.Title, cls = u.ClassName, u.Manufacturer, u.Device, u.CurrentVersion, u.CurrentDate, u.NewVersion, u.NewDate, u.Bytes,
+                        advice = u.Advice.ToString(), u.Why, source = u.Source.ToString(),
+                    }).ToList(),
+                },
                 "clean.scan" => await CleanScanAsync(ct).ConfigureAwait(false),
                 "pc.readiness" => await Task.Run(() =>
                 {

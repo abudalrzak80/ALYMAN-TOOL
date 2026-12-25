@@ -1016,9 +1016,11 @@
   }
   async function loadPcDrivers() {
     try {
-      const rows = await call('pcdrivers.list');
+      const { rows, scanned } = await call('pcdrivers.list');
       if (!rows.length) {
-        fill($('pcd-list'), h('div', { class: 'empty' }, h('b', null, 'كل التعاريف محدّثة'), 'ويندوز أبديت ما عنده شي أحدث لهالكمبيوتر'));
+        fill($('pcd-list'), scanned
+          ? h('div', { class: 'empty' }, h('b', null, 'كل التعاريف محدّثة'), 'لا ويندوز أبديت ولا مكتبة مايكروسوفت عندهم شي أحدث لهالكمبيوتر')
+          : h('div', { class: 'empty' }, h('b', null, 'الفحص ما كمل'), 'ما لقينا شي أحدث لحد هلّق، بس واحد من المصدرين ما جاوب عن كل القطع. تأكد من الإنترنت واكبس «افحص التعاريف» مرة تانية'));
         $('pcd-actions').hidden = true; return;
       }
       fill($('pcd-list'), rows.map((u) => {
@@ -1029,7 +1031,7 @@
           h('input', { type: 'checkbox', checked: u.advice === 'Recommended', 'data-id': u.id, on: { change: pcdCount } }),
           h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(u.device || u.title)),
             h('div', { class: 'sub' }, u.cls, '  ·  المثبّت: ', ltr(now), '  ←  الجديد: ', ltr(next || '—'), u.bytes ? ['  ·  ', ltr(MB(u.bytes))] : ''),
-            h('div', { class: 'hint' }, u.why)),
+            h('div', { class: 'hint' }, u.why, '  ·  المصدر: ', u.source === 'Catalog' ? 'مكتبة مايكروسوفت' : 'ويندوز أبديت')),
           chip(kind, label));
       }));
       $('pcd-actions').hidden = false; pcdCount();
@@ -1037,15 +1039,15 @@
   }
   $('pcd-scan').addEventListener('click', () => {
     $('pcd-actions').hidden = true;
-    fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت (دقيقة أو دقيقتين). تابع بالسجل فوق، والنتيجة بتطلع هون'));
+    fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت ومكتبة مايكروسوفت عن كل قطعة (دقيقة لتلات دقايق). تابع بالسجل فوق، والنتيجة بتطلع هون'));
     startJob('pcdrivers.scan', '', 'فحص تعاريف الكمبيوتر', loadPcDrivers);
   });
   $('pcd-apply').addEventListener('click', () => {
     const ids = [...document.querySelectorAll('#pcd-list input:checked')].map((i) => i.getAttribute('data-id'));
     if (!ids.length) return;
     const risky = [...document.querySelectorAll('#pcd-list input:checked')].some((i) => i.closest('.row').querySelector('.chip.warn'));
-    if (!window.confirm('رح يتثبّت ' + ids.length + ' تعريف من ويندوز أبديت.\n\nقبلها: نقطة استعادة، ونسخة احتياطية من كل تعريف قديم بينبدّل.'
-      + (risky ? '\n\n⚠ اخترت تحديث فيرموير: لا تطفي الكمبيوتر أثناءه.' : '') + '\n\nمتابعة؟')) return;
+    if (!window.confirm('رح يتثبّت ' + ids.length + ' تعريف رسمي موقّع من مايكروسوفت.\n\nقبلها: نقطة استعادة، ونسخة احتياطية من كل تعريف قديم بينبدّل.'
+      + (risky ? '\n\n⚠ في شي من يلي اخترته عليه «بحذر»: اقرا الملاحظة يلي تحته. وإذا فيرموير، لا تطفي الكمبيوتر أثناءه.' : '') + '\n\nمتابعة؟')) return;
     startJob('pcdrivers.install', ids.join(','), 'تحديث تعاريف الكمبيوتر', loadPcDrivers);
   });
   function renderVendorLinks(links) {
@@ -1254,11 +1256,12 @@
           Mock.fakeJob(1);
           return ok({ id: 1 });
         case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': case 'vault.inbox': case 'needs.forget': return ok({});
-        case 'pcdrivers.list': return ok([
-          { id: 'u1', title: 'Realtek - Net - 10.68.815.2023', cls: 'الشبكة', manufacturer: 'Realtek', device: 'Realtek PCIe GbE Family Controller', currentVersion: '10.38.1118.2019', currentDate: '2019-11-18T00:00:00', newVersion: '10.68.815.2023', newDate: '2023-08-15T00:00:00', bytes: 2210000, advice: 'Recommended', why: 'أحدث من المثبّت' },
-          { id: 'u2', title: 'Advanced Micro Devices, Inc. - System - 3.0.1.0', cls: 'النظام والشيبست', manufacturer: 'AMD', device: 'AMD SMBus', currentVersion: '', currentDate: null, newVersion: '3.0.1.0', newDate: '2022-05-02T00:00:00', bytes: 120000, advice: 'Recommended', why: 'الجهاز ما عليه تعريف' },
-          { id: 'u3', title: 'Advanced Micro Devices, Inc. - Display - 31.0.21921.1000', cls: 'كرت الشاشة', manufacturer: 'AMD', device: 'Radeon RX 580 Series', currentVersion: '31.0.21910.5', currentDate: '2023-09-12T00:00:00', newVersion: '31.0.21921.1000', newDate: '2024-03-20T00:00:00', bytes: 512000000, advice: 'Optional', why: 'كرت الشاشة: تعريف الشركة من موقعها عادة أكمل من نسخة ويندوز أبديت (الرابط تحت)' },
-          { id: 'u4', title: 'Gigabyte - Firmware - 1.0.0.62', cls: 'فيرموير / بيوس', manufacturer: 'Gigabyte', device: 'System Firmware', currentVersion: '1.0.0.61', currentDate: '2022-01-01T00:00:00', newVersion: '1.0.0.62', newDate: '2024-01-01T00:00:00', bytes: 16000000, advice: 'Risky', why: 'تحديث فيرموير: بيكتب على العتاد نفسه، وانقطاع الكهربا أثناءه ممكن يعطّل الجهاز. لا تثبّته إلا لسبب واضح' }]);
+        case 'pcdrivers.list': return ok({ scanned: true, rows: [
+          { id: 'u1', title: 'Realtek - Net - 10.68.815.2023', cls: 'الشبكة', manufacturer: 'Realtek', device: 'Realtek PCIe GbE Family Controller', currentVersion: '10.38.1118.2019', currentDate: '2019-11-18T00:00:00', newVersion: '10.68.815.2023', newDate: '2023-08-15T00:00:00', bytes: 2210000, advice: 'Recommended', why: 'أحدث من المثبّت', source: 'WindowsUpdate' },
+          { id: 'u2', title: 'Advanced Micro Devices, Inc. - System - 3.0.1.0', cls: 'النظام والشيبست', manufacturer: 'AMD', device: 'AMD SMBus', currentVersion: '', currentDate: null, newVersion: '3.0.1.0', newDate: '2022-05-02T00:00:00', bytes: 120000, advice: 'Recommended', why: 'الجهاز ما عليه تعريف', source: 'Catalog' },
+          { id: 'u3', title: 'Advanced Micro Devices, Inc. - Display - 31.0.21921.1000', cls: 'كرت الشاشة', manufacturer: 'AMD', device: 'Radeon RX 580 Series', currentVersion: '10.0.19041.1', currentDate: '2006-06-21T00:00:00', newVersion: '31.0.21921.1000', newDate: '2024-03-20T00:00:00', bytes: 512000000, advice: 'Recommended', why: 'كرت الشاشة شغّال بتعريف ويندوز العام: بلا تسريع. هاد تعريف الشركة', source: 'Catalog' },
+          { id: 'u5', title: 'Prolific - Ports - 3.8.43.0', cls: 'منافذ COM', manufacturer: 'Prolific', device: 'Prolific USB-to-Serial Comm Port (COM5)', currentVersion: '3.3.2.102', currentDate: '2008-09-24T00:00:00', newVersion: '3.8.43.0', newDate: '2024-05-29T00:00:00', bytes: 98000, advice: 'Risky', why: 'محوّل USB-COM من Prolific: التعريف الجديد بيوقّف القطع التقليد. إذا الكابل أو البوكس شغّال معك، اتركه', source: 'Catalog' },
+          { id: 'u4', title: 'Gigabyte - Firmware - 1.0.0.62', cls: 'فيرموير / بيوس', manufacturer: 'Gigabyte', device: 'System Firmware', currentVersion: '1.0.0.61', currentDate: '2022-01-01T00:00:00', newVersion: '1.0.0.62', newDate: '2024-01-01T00:00:00', bytes: 16000000, advice: 'Risky', why: 'تحديث فيرموير: بيكتب على العتاد نفسه، وانقطاع الكهربا أثناءه ممكن يعطّل الجهاز. لا تثبّته إلا لسبب واضح' }] });
         case 'vault.list': return ok([
           { name: 'SP Flash Tool MTK', signature: 'Vendor', words: 'موقّع', ids: 9, files: 14, addedAt: '2026-12-05T21:10:00', sample: 'USB\\VID_0E8D&PID_0003' },
           { name: 'Huawei Kirin Testpoint', signature: 'NotSigned', words: 'غير موقّع (بيحتاج وضع الاختبار)', ids: 2, files: 5, addedAt: '2026-12-06T10:02:00', sample: 'USB\\VID_12D1&PID_3609' },

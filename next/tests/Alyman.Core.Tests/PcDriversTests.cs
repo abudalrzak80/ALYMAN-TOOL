@@ -37,13 +37,13 @@ public sealed class PcDriversTests
     }
 
     [Fact]
-    public void Firmware_is_never_picked_by_default_and_display_points_to_the_vendor()
+    public void Firmware_is_never_picked_by_default_and_a_working_display_is_left_to_choose()
     {
         Assert.Equal(UpdateAdvice.Risky, U(cls: "Firmware").Advice);
         Assert.Equal(UpdateAdvice.Risky, U(cls: "firmware", nextDate: new DateTime(2010, 1, 1)).Advice);   // risky wins over everything
         var gpu = U(cls: "Display");
         Assert.Equal(UpdateAdvice.Optional, gpu.Advice);
-        Assert.Contains("موقعها", gpu.Why, StringComparison.Ordinal);
+        Assert.Contains("على راحتك", gpu.Why, StringComparison.Ordinal);
         Assert.Equal(UpdateAdvice.Optional, U(device: "").Advice);   // not plugged in now
     }
 

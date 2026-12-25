@@ -304,7 +304,15 @@ public static class AutoHealer
             if (!fixedIt && now is not null && dev.Ids.Count > 0)
             {
                 log.Write(LogKind.Progress, "الخطوة 4: مكتبة تعاريف مايكروسوفت على الإنترنت…");
-                var web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                // a part of the PC: the exact driver Windows itself would choose for it, however deep it is in the library
+                var part = mode is null ? await Task.Run(() => DeviceProps.Part(id), ct).ConfigureAwait(false) : null;
+                WebOutcome web;
+                if (part is not null && PcParts.Need(part) == PartNeed.Missing)
+                {
+                    (web, bool again) = await PcCatalog.FixAsync(stationRoot, part, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                    restart |= again;
+                }
+                else web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
                 if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
                 else if (web == WebOutcome.Gone) now = null;
                 offline = web == WebOutcome.Offline;

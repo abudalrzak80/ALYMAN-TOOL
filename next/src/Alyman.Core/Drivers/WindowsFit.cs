@@ -42,6 +42,12 @@ public static partial class WindowsFit
         >= 19041 => "Vibranium", >= 18362 => "1903", >= 17763 => "1809", _ => string.Empty,
     };
 
+    private static readonly int[] Releases = [28000, 26200, 26100, 22621, 22000, 19041, 18362, 17763];
+
+    /// <summary>The words of every Windows whose drivers fit this build ("…and later"), this Windows' own first.</summary>
+    public static IReadOnlyList<string> Words(int build) => Releases
+        .Where(b => b <= build).Select(Word).Distinct(StringComparer.Ordinal).ToList();
+
     [GeneratedRegex(@"^NT(?<arch>[a-z0-9]*)(?:\.(?<major>\d*))?(?:\.(?<minor>\d*))?(?:\.(?<type>(?:0x)?[0-9a-f]*))?(?:\.(?<suite>(?:0x)?[0-9a-f]*))?(?:\.(?<build>\d*))?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Decoration();

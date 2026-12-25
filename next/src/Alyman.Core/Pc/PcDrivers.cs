@@ -6,10 +6,16 @@ namespace Alyman.Core.Pc;
 /// <summary>How a driver update is offered: picked by default, left for the technician, or only on purpose.</summary>
 public enum UpdateAdvice { Recommended, Optional, Risky }
 
+/// <summary>Where a driver is offered: both are Microsoft's.</summary>
+public enum DriverSource { WindowsUpdate, Catalog }
+
 /// <summary>
-/// One driver Windows Update offers this PC, next to what the device has now.
-/// <paramref name="Id"/> is the page's handle ("u1"…); <paramref name="UpdateId"/> is Windows Update's own.
+/// One driver offered for this PC, next to what the device has now.
+/// <paramref name="Id"/> is the page's handle ("u1"…); <paramref name="UpdateId"/> is Microsoft's own.
 /// </summary>
+/// <param name="Code">The device's problem code now; 0 = working.</param>
+/// <param name="Generic">The device runs on Windows' general driver, not its maker's.</param>
+/// <param name="Parts">The instance IDs of the devices it is for.</param>
 public sealed record PcDriverUpdate(
     string Id,
     string UpdateId,
@@ -23,7 +29,11 @@ public sealed record PcDriverUpdate(
     string Device,
     string CurrentVersion,
     DateTime? CurrentDate,
-    string CurrentInf)
+    string CurrentInf,
+    DriverSource Source = DriverSource.WindowsUpdate,
+    int Code = 0,
+    bool Generic = false,
+    IReadOnlyList<string>? Parts = null)
 {
     public UpdateAdvice Advice => PcDrivers.Assess(this).Advice;
     public string Why => PcDrivers.Assess(this).Why;
@@ -72,6 +82,12 @@ public static partial class PcDrivers
     public static string ClassName(string? cls) =>
         cls is not null && Classes.TryGetValue(cls.Trim(), out var n) ? n : string.IsNullOrWhiteSpace(cls) ? "أخرى" : cls.Trim();
 
+    /// <summary>The setup class for the library's coarse kind, for a device that has no driver and so no class yet.</summary>
+    public static string ClassOf(string? catalogKind) => catalogKind?.Trim().ToUpperInvariant() switch
+    {
+        "NETWORKING" => "Net", "VIDEO" => "Display", "SOUND" => "MEDIA", "BLUETOOTH" => "Bluetooth", "CAMERA" => "Camera", _ => string.Empty,
+    };
+
     /// <summary>The driver version at the end of a Windows Update title ("… - Display - 31.0.21921.1000").</summary>
     public static string VersionFromTitle(string? title)
     {
@@ -91,11 +107,30 @@ public static partial class PcDrivers
     public static bool IsNewer(PcDriverUpdate u)
     {
         ArgumentNullException.ThrowIfNull(u);
-        if (u.CurrentDate is null && u.CurrentVersion.Length == 0) return true;
-        if (u.NewDate is { } nd && u.CurrentDate is { } cd && nd.Date != cd.Date) return nd.Date > cd.Date;
-        if (Version.TryParse(u.NewVersion, out var nv) && Version.TryParse(u.CurrentVersion, out var cv)) return nv > cv;
-        return u.NewDate is { } d && u.CurrentDate is null && d > DateTime.MinValue;
+        return Newer(u.NewVersion, u.NewDate, u.CurrentVersion, u.CurrentDate);
     }
+
+    /// <summary>The date Windows gives all its own general drivers, so that any maker's driver counts as newer.</summary>
+    private static readonly DateTime Inbox = new(2006, 6, 21);
+
+    public static bool Newer(string version, DateTime? date, string currentVersion, DateTime? currentDate)
+    {
+        ArgumentNullException.ThrowIfNull(currentVersion);
+        if (currentDate is null && currentVersion.Length == 0) return true;
+        if (date is { } nd && currentDate is { } cd)
+        {
+            if (cd.Date == Inbox && nd.Date > Inbox) return true;
+            // the library and Windows write one driver's date a day apart (time zones): that is the same driver
+            if (Math.Abs((nd.Date - cd.Date).TotalDays) > 1) return nd.Date > cd.Date;
+        }
+        if (Version.TryParse(version, out var nv) && Version.TryParse(currentVersion, out var cv)) return nv > cv;
+        return date is { } d && (currentDate is null || d.Date > currentDate.Value.Date);
+    }
+
+    [GeneratedRegex(@"VID_(067B|0403)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex SerialChip();
+
+    private static bool Is(string cls, params string[] names) => names.Contains(cls.Trim(), StringComparer.OrdinalIgnoreCase);
 
     public static (UpdateAdvice Advice, string Why) Assess(PcDriverUpdate u)
     {
@@ -106,11 +141,45 @@ public static partial class PcDrivers
             return (UpdateAdvice.Optional, "ما لقيت الجهاز موصول هلّق");
         if (u.CurrentDate is null && u.CurrentVersion.Length == 0)
             return (UpdateAdvice.Recommended, "الجهاز ما عليه تعريف");
+        if (u.Code != 0 && u.Source == DriverSource.Catalog)
+            return (UpdateAdvice.Recommended, "التعريف المثبّت مو شغّال (رمز " + u.Code.ToString(CultureInfo.InvariantCulture) + ")، وهاد تعريف تاني إله");
         if (!IsNewer(u))
             return (UpdateAdvice.Optional, "المثبّت أحدث أو بنفس العمر");
-        if (u.Class.Equals("Display", StringComparison.OrdinalIgnoreCase))
-            return (UpdateAdvice.Optional, "كرت الشاشة: تعريف الشركة من موقعها عادة أكمل من نسخة ويندوز أبديت (الرابط تحت)");
+        // a newer driver from these two makers refuses copied chips (code 10), and most repair cables and boxes have one
+        if (SerialChip().Match(u.HardwareId) is { Success: true } chip)
+            return (UpdateAdvice.Risky, "محوّل USB-COM من " + (chip.Groups[1].Value == "0403" ? "FTDI" : "Prolific") + ": التعريف الجديد بيوقّف القطع التقليد. إذا الكابل أو البوكس شغّال معك، اتركه");
+        if (Is(u.Class, "SCSIAdapter", "HDC"))
+            return (UpdateAdvice.Risky, "متحكّم الأقراص شغّال: تعريف غلط هون ممكن يمنع ويندوز يقلع. حدّثه بس إذا في مشكلة بالأقراص");
+        if (Is(u.Class, "Display"))
+            return u.Generic
+                ? (UpdateAdvice.Recommended, "كرت الشاشة شغّال بتعريف ويندوز العام: بلا تسريع. هاد تعريف الشركة")
+                : (UpdateAdvice.Optional, "كرت الشاشة: في أحدث من المثبّت. إذا الشاشة شغّالة تمام، التحديث على راحتك");
+        if (u.Generic)
+            return (UpdateAdvice.Optional, "شغّال بتعريف ويندوز العام، وهاد تعريف الشركة (ميزات أكتر)");
         return (UpdateAdvice.Recommended, "أحدث من المثبّت");
+    }
+
+    /// <summary>
+    /// One list from both of Microsoft's sources: of two offers for the same device only the newer one stays, and Windows
+    /// Update's when they are the same driver. What is worth doing comes first.
+    /// </summary>
+    public static IReadOnlyList<PcDriverUpdate> Merge(IEnumerable<PcDriverUpdate> windowsUpdate, IEnumerable<PcDriverUpdate> catalog)
+    {
+        ArgumentNullException.ThrowIfNull(windowsUpdate);
+        ArgumentNullException.ThrowIfNull(catalog);
+        var list = windowsUpdate.ToList();
+        foreach (var c in catalog)
+        {
+            // an add-on or firmware for the same device is another thing than its driver
+            bool Rival(PcDriverUpdate w) => w.Parts is { } a && c.Parts is { } b && a.Intersect(b, StringComparer.OrdinalIgnoreCase).Any()
+                && !Is(w.Class, "Extension", "SoftwareComponent", "Firmware");
+            var rivals = list.Where(Rival).ToList();
+            if (rivals.Any(w => !Newer(c.NewVersion, c.NewDate, w.NewVersion, w.NewDate))) continue;
+            foreach (var w in rivals) list.Remove(w);
+            list.Add(c);
+        }
+        return list.OrderBy(u => u.Advice).ThenBy(u => u.ClassName, StringComparer.Ordinal).ThenBy(u => u.Device, StringComparer.Ordinal)
+            .Select((u, i) => u with { Id = "u" + (i + 1).ToString(CultureInfo.InvariantCulture) }).ToList();
     }
 
     /// <summary>Official driver pages for the GPU, CPU/chipset and board maker of this PC.</summary>

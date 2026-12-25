@@ -23,7 +23,7 @@ public static class CatalogFetcher
     internal static int Build => Environment.OSVersion.Version.Build;
 
     /// <summary>Packages tried on the device at most, and packages downloaded at most (one that turns out to be for another Windows is not a try).</summary>
-    private const int MaxTries = 3, MaxDownloads = 6;
+    private const int MaxTries = 3, MaxDownloads = 6, MaxLooks = 15;
 
     private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
     private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
@@ -44,30 +44,64 @@ public static class CatalogFetcher
         return await r.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
     }
 
-    /// <summary>A search page. The catalog answers with an error page now and then: asked again before it is given up.</summary>
-    internal static async Task<string> SearchAsync(string query, CancellationToken ct)
+    /// <summary>One page. The catalog answers with an error page now and then, and connections break: asked again before it is given up.</summary>
+    private static async Task<string> GetAsync(Uri url, CancellationToken ct)
     {
         for (int i = 0; ; i++)
         {
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, DriverCatalog.SearchUrl(query));
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 return await PageAsync(req, ct).ConfigureAwait(false);
             }
-            catch (HttpRequestException e) when (e.StatusCode is not null && i < 2) { await Task.Delay(TimeSpan.FromSeconds(1.5 * (i + 1)), ct).ConfigureAwait(false); }
+            // a connection that broke is no "no internet"; only a name that cannot be found is
+            catch (HttpRequestException e) when (e.HttpRequestError != HttpRequestError.NameResolutionError && i < 2) { await Task.Delay(TimeSpan.FromSeconds(1.5 * (i + 1)), ct).ConfigureAwait(false); }
         }
     }
 
-    /// <summary>What the catalog has for one hardware ID, best first for this Windows. A full page is searched again with this Windows' own word.</summary>
-    internal static async Task<IReadOnlyList<CatalogRow>> RowsAsync(string query, long maxBytes, CancellationToken ct)
+    internal static Task<string> SearchAsync(string query, CancellationToken ct) => GetAsync(DriverCatalog.SearchUrl(query), ct);
+
+    /// <summary>Waits until the catalog answers again, at most this long.</summary>
+    internal static async Task WaitOnlineAsync(TimeSpan most, CancellationToken ct)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed < most;)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Head, DriverCatalog.SearchUrl("USB"));
+                using var r = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false); }
+        }
+    }
+
+    /// <summary>An update's own page: its driver's date and the exact devices it is for.</summary>
+    internal static async Task<CatalogDetail?> DetailAsync(string updateId, CancellationToken ct) =>
+        DriverCatalog.ParseDetail(await GetAsync(DriverCatalog.DetailUrl(updateId), ct).ConfigureAwait(false));
+
+    /// <summary>One page of a search, from 0.</summary>
+    internal static async Task<Alyman.Core.Pc.CatalogPage> SearchPageAsync(string query, int page, CancellationToken ct)
+    {
+        string html = await GetAsync(DriverCatalog.SearchUrl(query, page), ct).ConfigureAwait(false);
+        var rows = DriverCatalog.ParseSearch(html);
+        return new(rows, DriverCatalog.Total(html, rows.Count));
+    }
+
+    /// <summary>The rows of a search as the catalog gives them; a full page is searched again with this Windows' own word.</summary>
+    internal static async Task<IReadOnlyList<CatalogRow>> AllRowsAsync(string query, CancellationToken ct)
     {
         var rows = DriverCatalog.ParseSearch(await SearchAsync(query, ct).ConfigureAwait(false));
         if (rows.Count >= DriverCatalog.PageRows && WindowsFit.Word(Build) is { Length: > 0 } word)
             rows = [.. DriverCatalog.ParseSearch(await SearchAsync(query + " " + word, ct).ConfigureAwait(false)), .. rows];
-        return DriverCatalog.Rank(rows.DistinctBy(r => r.Id), query, Build, maxBytes);
+        return rows.DistinctBy(r => r.Id).ToList();
     }
 
-    private static async Task<IReadOnlyList<CatalogFile>> FilesAsync(string updateId, CancellationToken ct)
+    /// <summary>What the catalog has for one hardware ID, best first for this Windows.</summary>
+    internal static async Task<IReadOnlyList<CatalogRow>> RowsAsync(string query, long maxBytes, CancellationToken ct) =>
+        DriverCatalog.Rank(await AllRowsAsync(query, ct).ConfigureAwait(false), query, Build, maxBytes);
+
+    internal static async Task<IReadOnlyList<CatalogFile>> FilesAsync(string updateId, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(DriverCatalog.Base + "DownloadDialog.aspx"))
         {
@@ -76,33 +110,52 @@ public static class CatalogFetcher
         return DriverCatalog.ParseDownload(await PageAsync(req, ct).ConfigureAwait(false));
     }
 
+    /// <summary>A download that brings nothing for this long is given up; one that is only slow is not.</summary>
+    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
+
     /// <summary>Downloads to <paramref name="to"/> and checks the SHA-1 the catalog stated; a redirect off Microsoft's hosts is refused.</summary>
-    private static async Task<bool> DownloadAsync(CatalogFile f, string to, IJobLog log, CancellationToken ct)
+    internal static async Task<bool> DownloadAsync(CatalogFile f, string to, long maxBytes, IJobLog log, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromMinutes(15));
+        cts.CancelAfter(Silence);
         using var r = await Http.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (!DriverCatalog.IsTrustedDownload(r.RequestMessage?.RequestUri)) { log.Write(LogKind.Warn, "    الرابط حوّل لموقع غير مايكروسوفت: انرفض"); return false; }
         r.EnsureSuccessStatusCode();
-        if (r.Content.Headers.ContentLength is > DriverCatalog.MaxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
+        long all = r.Content.Headers.ContentLength ?? 0;
+        if (all > maxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);   // the catalog states SHA-1; it is checked, not trusted for anything else
         await using (var src = await r.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false))
         await using (var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
         {
             var buf = new byte[81920];
-            long total = 0;
+            long total = 0, told = 0;
             int n;
             while ((n = await src.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
             {
+                cts.CancelAfter(Silence);
                 total += n;
-                if (total > DriverCatalog.MaxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
+                if (total > maxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
                 sha.AppendData(buf, 0, n);
                 await dst.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false);
+                if (all > 50L << 20 && total - told >= all / 5 && total < all)
+                {
+                    told = total;
+                    log.Write(LogKind.Progress, "  نزل " + N(total >> 20) + " من " + N(all >> 20) + " MB (" + N(total * 100 / all) + "%)");
+                }
             }
         }
         if (CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), f.Sha1)) return true;
         log.Write(LogKind.Warn, "    الملف المنزّل ما بيطابق بصمته بالمكتبة: انرفض");
         return false;
+    }
+
+    /// <summary>Unpacks a driver package into a new folder.</summary>
+    internal static async Task UnpackAsync(string cab, string dir, CancellationToken ct)
+    {
+        TryDelete(dir);
+        Directory.CreateDirectory(dir);
+        await ProcessRunner.RunAsync(Sys("expand.exe"), ["-F:*", cab, dir], TimeSpan.FromMinutes(20), ProcessRunner.Oem, ct).ConfigureAwait(false);
+        TryDelete(cab);
     }
 
     /// <summary>INF files in the unpacked package that name this device and whose own .cat is signed by Microsoft.</summary>
@@ -125,7 +178,7 @@ public static class CatalogFetcher
         return good;
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {
@@ -152,7 +205,7 @@ public static class CatalogFetcher
         { log.Write(LogKind.Info, "  نفس الجهاز انبحث عنه قبل شوي: ما في تعريف بالمكتبة"); return WebOutcome.NotFound; }
 
         string root = Path.Combine(driversDir, "_Web", DriverCatalog.FolderTag(keys[0]));
-        int found = 0, tried = 0, downloads = 0;
+        int found = 0, tried = 0, downloads = 0, looks = 0, others = 0;
         bool Enough() => tried >= MaxTries || downloads >= MaxDownloads;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);        // the same package under two of the device's IDs is tried once
         foreach (var q in queries)
@@ -174,6 +227,14 @@ public static class CatalogFetcher
                 if (Enough()) break;
                 if (!seen.Add(r.Id)) continue;
                 ct.ThrowIfCancellationRequested();
+                // its own page says which devices it is for: one made for other devices is not even downloaded
+                CatalogDetail? page = null;
+                if (looks++ < MaxLooks)
+                {
+                    try { page = await DetailAsync(r.Id, ct).ConfigureAwait(false); }
+                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }      // not known: the package itself will say
+                }
+                if (DriverCatalog.SaysNotFor(page, ids, exact: check is not null && ids.Count > 1)) { others++; continue; }
                 downloads++;
                 log.Write(LogKind.Info, "  ↓ " + r.Title + (r.Date is { } d ? "  ·  " + d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty)
                     + "  ·  " + N(r.Bytes / 1048576) + " MB");
@@ -192,15 +253,12 @@ public static class CatalogFetcher
                     string cab = Path.Combine(root, Path.GetFileName(f.Url.AbsolutePath));
                     log.Write(LogKind.Progress, "تنزيل " + Path.GetFileName(cab) + "…");
                     bool ok;
-                    try { ok = await DownloadAsync(f, cab, log, ct).ConfigureAwait(false); }
+                    try { ok = await DownloadAsync(f, cab, DriverCatalog.MaxBytes, log, ct).ConfigureAwait(false); }
                     catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
                     { log.Write(LogKind.Warn, "    فشل التنزيل: " + e.Message); ok = false; }
                     if (!ok) { TryDelete(cab); continue; }
 
-                    TryDelete(dir);
-                    Directory.CreateDirectory(dir);
-                    await ProcessRunner.RunAsync(Sys("expand.exe"), ["-F:*", cab, dir], TimeSpan.FromMinutes(5), ProcessRunner.Oem, ct).ConfigureAwait(false);
-                    TryDelete(cab);
+                    await UnpackAsync(cab, dir, ct).ConfigureAwait(false);
                     var infs = await Task.Run(() => SignedInfsFor(dir, keys, log), ct).ConfigureAwait(false);
                     if (infs.Count == 0) { log.Write(LogKind.Info, "    الحزمة ما فيها تعريف موقّع بيسمّي جهازك: تجاوزتها"); TryDelete(dir); continue; }
                     tried++;
@@ -220,6 +278,7 @@ public static class CatalogFetcher
             }
             if (Enough()) break;
         }
+        if (others > 0 && downloads == 0) log.Write(LogKind.Info, "  كل يلي بالمكتبة معمول لأجهزة تانية من نفس العيلة، مو لهالجهاز");
         if (found == 0) Misses[family] = DateTime.UtcNow;
         return found == 0 ? WebOutcome.NotFound : WebOutcome.Failed;
     }

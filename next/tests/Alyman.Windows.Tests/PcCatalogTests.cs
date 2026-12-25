@@ -1,0 +1,102 @@
+using Alyman.Core;
+using Alyman.Core.Drivers;
+using Alyman.Core.Pc;
+using Alyman.Windows;
+
+namespace Alyman.Windows.Tests;
+
+/// <summary>The PC's own parts on a real Windows; and, where it is asked for, the real library and its real packages.</summary>
+public sealed class PcCatalogTests
+{
+    private sealed class Log : IJobLog
+    {
+        public List<string> Lines { get; } = [];
+        public void Write(LogKind kind, string text) { lock (Lines) Lines.Add(kind + ": " + text); Console.WriteLine(text); }
+    }
+
+    private static bool Asked => OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("ALYMAN_REAL_DRIVERS") is { Length: > 0 };
+
+    private static PcPart Missing(string name, params string[] ids) => new(ids[0] + @"\TEST", name, string.Empty, string.Empty, ids, 28, string.Empty, string.Empty, string.Empty, null, string.Empty);
+
+    [Fact]
+    public void Every_part_of_this_pc_is_read_with_its_driver()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var parts = PcCatalog.ReadParts();
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "took " + clock.Elapsed);
+        Assert.True(parts.Count > 10, "only " + parts.Count);
+        Assert.Contains(parts, p => p.Ids.Count > 0 && p.Name.Length > 0);
+        var driven = parts.Where(p => p.Inf.Length > 0).ToList();
+        Assert.True(driven.Count > 5, "only " + driven.Count + " with a driver");
+        Assert.All(driven, p => Assert.EndsWith(".inf", p.Inf, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(driven, p => p.Version.Length > 0 && p.Provider.Length > 0 && p.MatchedId.Length > 0);
+        // Windows' own drivers carry the date it gives them all
+        Assert.Contains(driven, p => p.Date is { Year: 2006, Month: 6 });
+        Assert.All(driven.Where(p => p.Date is not null), p => Assert.InRange(p.Date!.Value.Year, 1960, 2100));
+        Assert.Null(DeviceProps.Part(@"USB\VID_FFFF&PID_FFFF\NOT_THERE"));
+    }
+
+    [Fact]
+    public async Task The_library_has_drivers_for_common_parts_and_none_for_what_does_not_exist()
+    {
+        if (!Asked) return;
+        var log = new Log();
+        PcPart[] parts =
+        [
+            Missing("LAN", @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458&REV_16", @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458", @"PCI\VEN_10EC&DEV_8168&REV_16", @"PCI\VEN_10EC&DEV_8168"),
+            Missing("WiFi", @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20", @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086", @"PCI\VEN_8086&DEV_A0F0"),
+            Missing("USB LAN", @"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153"),
+            Missing("nothing", @"PCI\VEN_FFFE&DEV_FFFE&SUBSYS_00000000&REV_00", @"PCI\VEN_FFFE&DEV_FFFE"),
+        ];
+        var scan = await PcCatalog.ScanAsync(parts, log, CancellationToken.None);
+        Assert.NotNull(scan);
+        var (found, unanswered) = scan.Value;
+        Assert.Equal(0, unanswered);
+        Assert.Equal(["LAN", "USB LAN", "WiFi"], found.Select(f => f.Device).Order(StringComparer.Ordinal));
+        Assert.All(found, f => { Assert.Equal("Net", f.Class); Assert.Equal(UpdateAdvice.Recommended, f.Advice); Assert.Equal(DriverSource.Catalog, f.Source); Assert.NotEmpty(f.NewVersion); });
+    }
+
+    [Fact]
+    public async Task A_real_package_is_downloaded_checked_and_accepted_by_windows()
+    {
+        if (!Asked) return;
+        var log = new Log();
+        var part = Missing("USB LAN", @"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153");
+        var update = Assert.Single((await PcCatalog.ScanAsync([part], log, CancellationToken.None))!.Value.Found);
+        string root = Directory.CreateTempSubdirectory("alyman-pc-").FullName;
+        try
+        {
+            var package = await PcCatalog.FetchAsync(update, [part], Path.Combine(root, "0"), log, CancellationToken.None);
+            Assert.True(package is { Infs.Count: > 0 }, string.Join('\n', log.Lines));
+            foreach (var inf in package!.Infs)
+            {
+                var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/add-driver", inf, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, CancellationToken.None);
+                Assert.True(InstallResult.PnpAddOk(r.ExitCode), r.ExitCode + "\n" + string.Join('\n', r.Lines));
+            }
+            // the same package for another kind of part is not given to Windows
+            var sound = part with { ClassGuid = "{4d36e96c-e325-11ce-bfc1-08002be10318}" };
+            Assert.Empty(PcCatalog.InfsFor(Path.Combine(root, "0"), [sound], log));
+            // and a part that is not there gets nothing
+            var (ok, bad, _) = await PcCatalog.InstallAsync(root, [update], log, CancellationToken.None);
+            Assert.Equal((0, 1), (ok, bad));
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    [Fact]
+    public async Task This_very_pc_is_looked_through_to_the_end()
+    {
+        if (!Asked) return;
+        var log = new Log();
+        var parts = PcCatalog.ReadParts();
+        foreach (var p in parts.Where(p => PcParts.Need(p) != PartNeed.None)) Console.WriteLine(PcParts.Need(p) + "  " + p.Class + "  " + p.Name + "  " + p.Ids[0] + "  " + p.Inf + " " + p.Version);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var scan = await PcCatalog.ScanAsync(parts, log, CancellationToken.None);
+        Assert.NotNull(scan);
+        var found = scan.Value.Found;
+        Assert.True(clock.Elapsed < TimeSpan.FromMinutes(4), "took " + clock.Elapsed);
+        foreach (var f in found) Console.WriteLine(f.Advice + "  " + f.Device + "  " + f.CurrentVersion + " -> " + f.NewVersion + "  " + f.HardwareId);
+        Assert.All(found, f => Assert.True(PcDrivers.IsNewer(f) || f.Code != 0, f.Title));
+    }
+}
