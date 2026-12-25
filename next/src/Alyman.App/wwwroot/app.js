@@ -701,10 +701,10 @@
       $('kit-banner').hidden = false;
     } catch (_) { /* the banner is a shortcut only */ }
   }
-  $('kit-restore').addEventListener('click', () => {
+  $('kit-restore').addEventListener('click', async () => {
     if (!window.confirm('تركيب المحل على هالكمبيوتر\n\nبيرجّع تعاريف الكمبيوتر القديم، بيفحص الخزنة، بيجهّز تعاريف كل أوضاع الجوال، وبيقلّك أي أدوات محل لسا ما انصّبت. ممكن ياخد ربع ساعة.\n\nمتابعة؟')) return;
     $('kit-banner').hidden = true;
-    startJob('kit.restore', '', 'تركيب المحل', checkKit);
+    if (!await startJob('kit.restore', '', 'تركيب المحل', checkKit)) checkKit();
   });
 
   // ---------- driver conflict cleaner ----------
@@ -733,12 +733,12 @@
     } finally { btn.disabled = false; }
   }
   $('cln-scan').addEventListener('click', scanClean);
-  $('cln-apply').addEventListener('click', () => {
+  $('cln-apply').addEventListener('click', async () => {
     const ids = [...document.querySelectorAll('#cln-list input:checked')].map((x) => x.dataset.id);
     if (!ids.length) return;
     if (!window.confirm('رح ينشال ' + ids.length + ' عنصر.\n\nقبلها: نقطة استعادة، ونسخة احتياطية من كل تعريف بينشال. ويندوز بيرفض حذف أي تعريف مستعمل.\n\nمتابعة؟')) return;
     $('cln-actions').hidden = true;
-    startJob('drivers.clean', ids.join(','), 'تنظيف التعاريف المتضاربة', scanClean);
+    if (!await startJob('drivers.clean', ids.join(','), 'تنظيف التعاريف المتضاربة', scanClean)) $('cln-actions').hidden = false;
   });
 
   // ---------- jobs (driver install) ----------
@@ -798,7 +798,8 @@
     if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
-    if (d.ok && jobAfter) jobAfter();
+    // also after a job that failed or was stopped half way: what it did change must be seen
+    if (jobAfter) jobAfter();
   }
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
   $('job-close').addEventListener('click', () => { $('job').hidden = true; });
@@ -1020,7 +1021,7 @@
       if (!rows.length) {
         fill($('pcd-list'), scanned
           ? h('div', { class: 'empty' }, h('b', null, 'كل التعاريف محدّثة'), 'لا ويندوز أبديت ولا مكتبة مايكروسوفت عندهم شي أحدث لهالكمبيوتر')
-          : h('div', { class: 'empty' }, h('b', null, 'الفحص ما كمل'), 'ما لقينا شي أحدث لحد هلّق، بس واحد من المصدرين ما جاوب عن كل القطع. تأكد من الإنترنت واكبس «افحص التعاريف» مرة تانية'));
+          : h('div', { class: 'empty' }, h('b', null, 'ما في فحص كامل'), 'ما لقينا شي أحدث لحد هلّق، بس واحد من المصدرين ما جاوب عن كل القطع. تأكد من الإنترنت واكبس «افحص التعاريف» مرة تانية'));
         $('pcd-actions').hidden = true; return;
       }
       fill($('pcd-list'), rows.map((u) => {
@@ -1037,10 +1038,10 @@
       $('pcd-actions').hidden = false; pcdCount();
     } catch (e) { fill($('pcd-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
   }
-  $('pcd-scan').addEventListener('click', () => {
+  $('pcd-scan').addEventListener('click', async () => {
     $('pcd-actions').hidden = true;
     fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت ومكتبة مايكروسوفت عن كل قطعة (دقيقة لتلات دقايق). تابع بالسجل فوق، والنتيجة بتطلع هون'));
-    startJob('pcdrivers.scan', '', 'فحص تعاريف الكمبيوتر', loadPcDrivers);
+    if (!await startJob('pcdrivers.scan', '', 'فحص تعاريف الكمبيوتر', loadPcDrivers)) loadPcDrivers();
   });
   $('pcd-apply').addEventListener('click', () => {
     const ids = [...document.querySelectorAll('#pcd-list input:checked')].map((i) => i.getAttribute('data-id'));
