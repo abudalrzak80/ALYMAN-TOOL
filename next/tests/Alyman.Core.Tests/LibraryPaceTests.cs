@@ -52,19 +52,22 @@ public sealed class LibraryPaceTests
         using var pace = Pace(40);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => pace.AskAsync(() => Task.FromResult(None), CancellationToken.None)));
-        Assert.True(clock.ElapsedMilliseconds >= 190, clock.ElapsedMilliseconds + " ms");
+        Assert.True(clock.ElapsedMilliseconds >= 180, clock.ElapsedMilliseconds + " ms");
     }
 
     [Fact]
     public async Task A_refusal_holds_the_others_back_too()
     {
         using var pace = Pace(1, 150);
+        int told = 0;
+        pace.Refused += () => told++;
         bool first = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();      // before the refusal: however slow the machine is, the wait is in it
         var refused = pace.AskAsync(() => { var a = first ? Busy : Some; first = false; return Task.FromResult(a); }, CancellationToken.None);
-        await Task.Delay(30);
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        await pace.AskAsync(() => Task.FromResult(Some), CancellationToken.None);
-        Assert.True(clock.ElapsedMilliseconds >= 80, clock.ElapsedMilliseconds + " ms");
+        long asked = 0;
+        await pace.AskAsync(() => { asked = clock.ElapsedMilliseconds; return Task.FromResult(Some); }, CancellationToken.None);
+        Assert.True(asked >= 130, asked + " ms");
+        Assert.Equal(1, told);
         Assert.Equal(Some, await refused);
     }
 

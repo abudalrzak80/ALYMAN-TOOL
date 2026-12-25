@@ -39,7 +39,16 @@ public sealed class SignedPackageStoreTests
             Assert.NotEmpty(modes);
             // the whole way the program goes: download, fingerprint, only the driver files, Microsoft's signature, pnputil
             foreach (var m in modes)
-                Assert.True(await SignedPackageStore.StageAsync(root, package, [m.HardwareId], log, CancellationToken.None) == WebOutcome.Fixed, m.Label + "\n" + string.Join('\n', log.Lines));
+            {
+                var got = await SignedPackageStore.StageAsync(root, package, [m.HardwareId], log, CancellationToken.None);
+                if (got == WebOutcome.Failed && log.Lines.Any(l => l.Contains(SignedPackageStore.Refuses, StringComparison.Ordinal)))
+                {
+                    // the site's own choice, and nothing of it was kept: the package must then come from another one (the test below)
+                    Console.WriteLine("::warning::" + package.Sources[0].Url.Host + " no longer gives the " + key + " package away");
+                    return;
+                }
+                Assert.True(got == WebOutcome.Fixed, m.Label + "\n" + string.Join('\n', log.Lines));
+            }
 
             string folder = Path.Combine(root, "Drivers", "_Web", package.FolderFor(package.Sources[0]));
             var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList();
@@ -51,6 +60,22 @@ public sealed class SignedPackageStoreTests
             // no internet the second time: the vault has it
             var found = LocalDrivers.Find(root, AutoHeal.Keys([modes[0].HardwareId]), log, CancellationToken.None);
             Assert.Contains(found, f => f.Signature == VaultSignature.Whql);
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    [Theory]
+    [InlineData("unisoc")]
+    [InlineData("rockchip")]
+    public async Task At_least_one_source_still_gives_the_package(string key)
+    {
+        if (!Asked) return;
+        string root = Directory.CreateTempSubdirectory("alyman-pkg-").FullName;
+        var log = new Log();
+        try
+        {
+            var (got, folder) = await SignedPackageStore.DownloadAsync(root, SignedPackages.All.Single(p => p.Key == key), log, CancellationToken.None);
+            Assert.True(got == WebOutcome.Fixed && folder is not null, string.Join('\n', log.Lines));
         }
         finally { try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

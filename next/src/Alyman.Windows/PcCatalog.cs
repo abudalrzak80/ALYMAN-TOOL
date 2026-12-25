@@ -75,19 +75,26 @@ public static partial class PcCatalog
         var found = new ConcurrentBag<(PcPart Part, CatalogRow Row, CatalogDetail Page)>();
         int done = 0, failed = 0;
         bool offline = false;
-        await Parallel.ForEachAsync(parts, new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = ct }, async (part, token) =>
+        int told = 0;
+        void Tell() { if (Interlocked.Exchange(ref told, 1) == 0) log.Write(LogKind.Info, "  مكتبة مايكروسوفت طلبت نستنّى شوي. منكمّل لحالنا، ممكن ياخد كم دقيقة…"); }
+        CatalogFetcher.Pace.Refused += Tell;
+        try
         {
-            if (Volatile.Read(ref offline)) return;
-            try
+            await Parallel.ForEachAsync(parts, new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = ct }, async (part, token) =>
             {
-                if (await finder.FindAsync(part, token).ConfigureAwait(false) is var (row, page)) found.Add((part, row, page));
-            }
-            catch (HttpRequestException e) when (e.StatusCode is null) { Volatile.Write(ref offline, true); AppLog.Warn("مكتبة مايكروسوفت: " + e.Message); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
-            { Interlocked.Increment(ref failed); AppLog.Warn("مكتبة مايكروسوفت، " + part.Name + ": " + e.Message); }
-            int n = Interlocked.Increment(ref done);
-            if (n % 5 == 0 && n < parts.Count) log.Write(LogKind.Progress, "  انفحص " + N(n) + " من " + N(parts.Count) + "…");
-        }).ConfigureAwait(false);
+                if (Volatile.Read(ref offline)) return;
+                try
+                {
+                    if (await finder.FindAsync(part, token).ConfigureAwait(false) is var (row, page)) found.Add((part, row, page));
+                }
+                catch (HttpRequestException e) when (e.StatusCode is null) { Volatile.Write(ref offline, true); AppLog.Warn("مكتبة مايكروسوفت: " + e.Message); }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+                { Interlocked.Increment(ref failed); AppLog.Warn("مكتبة مايكروسوفت، " + part.Name + ": " + e.Message); }
+                int n = Interlocked.Increment(ref done);
+                if (n % 5 == 0 && n < parts.Count) log.Write(LogKind.Progress, "  انفحص " + N(n) + " من " + N(parts.Count) + "…");
+            }).ConfigureAwait(false);
+        }
+        finally { CatalogFetcher.Pace.Refused -= Tell; }
         if (offline) return null;
         if (failed > 0) log.Write(LogKind.Warn, "  " + N(failed) + " جهاز ما ردّت المكتبة عنه: افحص مرة تانية بعد شوي");
         return (Group(found), failed);

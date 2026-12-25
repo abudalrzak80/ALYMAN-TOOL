@@ -4,8 +4,8 @@ using System.Net;
 namespace Alyman.Core.Drivers;
 
 /// <summary>
-/// The pace of the searches in Microsoft's drivers library. It refuses them when they come faster than about five a
-/// second ("Too many search requests"), with a page that looks like one without results: taken for an answer, it would
+/// The pace of the searches in Microsoft's drivers library. It refuses them when too many come in a short time ("Too many
+/// search requests. Please wait a few minutes"), with a page that looks like one without results: taken for an answer, it would
 /// say "no driver" for a part that has one. Searches go out one after another with a pause between them, and one that was
 /// refused is asked again later, all the others waiting with it.
 /// </summary>
@@ -17,6 +17,9 @@ public sealed class LibraryPace(TimeSpan between, IReadOnlyList<TimeSpan> patien
     private readonly object _gate = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private TimeSpan _next;
+
+    /// <summary>The library refused a search: everything now waits for a while.</summary>
+    public event Action? Refused;
 
     /// <summary>Waits for this search's turn.</summary>
     private async Task TurnAsync(CancellationToken ct)
@@ -57,6 +60,7 @@ public sealed class LibraryPace(TimeSpan between, IReadOnlyList<TimeSpan> patien
             if (i >= patience.Count)
                 throw new HttpRequestException(busy ? "المكتبة مشغولة هلّق" : "المكتبة ردّت بصفحة غريبة", null, busy ? HttpStatusCode.TooManyRequests : HttpStatusCode.BadGateway);
             Hold(patience[i]);
+            if (busy) Refused?.Invoke();
         }
     }
 

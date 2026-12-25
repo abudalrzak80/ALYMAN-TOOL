@@ -60,7 +60,7 @@ public static class CatalogFetcher
     }
 
     /// <summary>Every search of the program goes through here: about three a second, and patient when the library says that is too many.</summary>
-    private static readonly LibraryPace Pace = new(TimeSpan.FromMilliseconds(320), [.. new[] { 4, 8, 15, 30, 30 }.Select(s => TimeSpan.FromSeconds(s))]);
+    internal static readonly LibraryPace Pace = new(TimeSpan.FromMilliseconds(320), [.. new[] { 5, 10, 20, 40, 60, 60 }.Select(s => TimeSpan.FromSeconds(s))]);
 
     internal static Task<string> SearchAsync(string query, CancellationToken ct, int page = 0) =>
         Pace.AskAsync(() => GetAsync(DriverCatalog.SearchUrl(query, page), ct), ct);

@@ -91,6 +91,8 @@ public static class SignedPackageStore
                 var hash = await VendorSuiteStore.DownloadAsync(source.Url, zipFile, source.Size, u => u is { Scheme: "https" }, cts.Token).ConfigureAwait(false);
                 if (!VendorSuiteStore.Pinned(hash, source.Sha256))
                 {
+                    // a site that stopped giving the file away sends a page in its place
+                    if (!IsZip(zipFile)) { log.Write(LogKind.Info, "    " + source.Url.Host + Refuses); worst = WebOutcome.Failed; continue; }
                     log.Write(LogKind.Warn, "    الملف مش نفس الملف المفحوص (البصمة مختلفة): انرفض وانمسح");
                     worst = WebOutcome.Failed;
                     continue;
@@ -118,6 +120,14 @@ public static class SignedPackageStore
             finally { try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         }
         return (worst, null);
+    }
+
+    internal const string Refuses = " ما عاد يعطي الملف (ردّ بصفحة)";
+
+    private static bool IsZip(string file)
+    {
+        using var f = File.OpenRead(file);
+        return f.ReadByte() == 'P' && f.ReadByte() == 'K';
     }
 
     private static void Extract(string zipFile, string outDir, SignedPackage package, PackageSource source)
