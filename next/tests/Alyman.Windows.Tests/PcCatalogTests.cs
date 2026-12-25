@@ -99,4 +99,38 @@ public sealed class PcCatalogTests
         foreach (var f in found) Console.WriteLine(f.Advice + "  " + f.Device + "  " + f.CurrentVersion + " -> " + f.NewVersion + "  " + f.HardwareId);
         Assert.All(found, f => Assert.True(PcDrivers.IsNewer(f) || f.Code != 0, f.Title));
     }
+
+    [Fact]
+    public async Task A_real_update_goes_in_and_comes_out_again()
+    {
+        if (!Asked) return;
+        var log = new Log();
+        var offer = (await PcCatalog.ScanAsync(PcCatalog.ReadParts(), log, CancellationToken.None))!.Value.Found.FirstOrDefault(f => f.Code == 0);
+        if (offer is null) { Console.WriteLine("nothing to update on this machine"); return; }
+        var was = offer.Parts!.Select(DeviceProps.Part).OfType<PcPart>().ToList();
+        string root = Directory.CreateTempSubdirectory("alyman-up-").FullName;
+        try
+        {
+            var before = PcCatalog.StoreNames();
+            var (ok, bad, restart) = await PcCatalog.InstallAsync(root, [offer], log, CancellationToken.None);
+            var added = PcCatalog.StoreNames().Except(before, StringComparer.OrdinalIgnoreCase).ToList();
+            var now = was.Select(p => DeviceProps.Part(p.InstanceId)).ToList();
+            foreach (var n in now) Console.WriteLine("after install: " + n?.Name + "  code " + n?.Code + "  " + n?.Inf + " " + n?.Version + "  restart " + restart);
+            Assert.True((ok, bad) == (1, 0), string.Join('\n', log.Lines));
+            Assert.NotEmpty(added);
+            if (!restart) Assert.All(now, n => { Assert.Equal(0, n?.Code); Assert.Equal(offer.NewVersion, n?.Version); });
+            Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));      // nothing of the download stays
+
+            // the way back, as when the part had stopped working
+            Assert.True(await PcCatalog.TakeOutAsync(added, was));
+            foreach (var p in was)
+            {
+                var back = DeviceProps.Part(p.InstanceId);
+                Console.WriteLine("after the way back: " + back?.Name + "  code " + back?.Code + "  " + back?.Inf + " " + back?.Version);
+                Assert.Equal((0, p.Version, p.Inf), (back?.Code ?? -1, back?.Version, back?.Inf));
+            }
+            Assert.Empty(PcCatalog.StoreNames().Except(before, StringComparer.OrdinalIgnoreCase));
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
 }

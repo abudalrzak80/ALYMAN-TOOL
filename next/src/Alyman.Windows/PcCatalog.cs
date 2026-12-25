@@ -192,7 +192,7 @@ public static partial class PcCatalog
         }).ToList();
     }
 
-    private static HashSet<string> StoreNames()
+    internal static HashSet<string> StoreNames()
     {
         try
         {
@@ -208,6 +208,7 @@ public static partial class PcCatalog
         log.Write(LogKind.Progress, "تثبيت: " + p.Update.Device + "…"
             + (p.Update.Class.Equals("Display", StringComparison.OrdinalIgnoreCase) ? " (الشاشة ممكن تسودّ كم ثانية، عادي)" : p.Update.Class.Equals("Net", StringComparison.OrdinalIgnoreCase) ? " (الإنترنت ممكن يفصل لحظة، عادي)" : string.Empty));
         var before = StoreNames();
+        var worked = (await Task.Run(ReadParts).ConfigureAwait(false)).Where(x => x.Code == 0).ToDictionary(x => x.InstanceId, StringComparer.OrdinalIgnoreCase);
         var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool restart = false, taken = false;
         foreach (var inf in p.Infs)
@@ -221,15 +222,14 @@ public static partial class PcCatalog
         if (!taken) return (false, false);
 
         var after = await SettleAsync(p.Before, restart).ConfigureAwait(false);
-        var broken = p.Before.Where(b => b.Code == 0 && after.TryGetValue(b.InstanceId, out var a) && a is { Code: not (0 or 14) }).ToList();
+        // Windows gives the new driver to every part it fits, not only to those on the list: a part that stopped working counts, whichever it is
+        var broken = p.Before.Where(b => b.Code == 0 && after.GetValueOrDefault(b.InstanceId) is { Code: not (0 or 14) })
+            .Concat((await Task.Run(ReadParts).ConfigureAwait(false)).Where(x => x.Code is not (0 or 14) && added.Contains(x.Inf) && worked.ContainsKey(x.InstanceId)).Select(x => worked[x.InstanceId]))
+            .DistinctBy(b => b.InstanceId, StringComparer.OrdinalIgnoreCase).ToList();
         if (broken.Count > 0 && added.Count > 0)
         {
-            log.Write(LogKind.Warn, "  الجهاز كان شغّال وصار فيه مشكلة (رمز " + N(after[broken[0].InstanceId]!.Code) + "): عم رجّع القديم…");
-            foreach (var inf in added)
-                await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/delete-driver", inf, "/uninstall", "/force"], TimeSpan.FromMinutes(5), ProcessRunner.Oem, CancellationToken.None).ConfigureAwait(false);
-            foreach (var b in broken) if (DeviceProps.ParentId(b.InstanceId) is { } parent) DeviceProps.Reenumerate(parent);
-            var back = await SettleAsync(broken, restart: false).ConfigureAwait(false);
-            bool well = broken.All(b => back.TryGetValue(b.InstanceId, out var x) && x is { Code: 0 });
+            log.Write(LogKind.Warn, "  " + broken[0].Name + " كان شغّال وصار فيه مشكلة (رمز " + N(DeviceProps.Part(broken[0].InstanceId)?.Code ?? 0) + "): عم رجّع القديم…");
+            bool well = await TakeOutAsync(added, broken).ConfigureAwait(false);
             log.Write(well ? LogKind.Ok : LogKind.Bad, well ? "  رجع التعريف القديم والجهاز شغّال متل قبل"
                 : "  رجّعت القديم بس الجهاز لسّا فيه مشكلة: أعد تشغيل الكمبيوتر. وإذا ضلّت، النسخة الاحتياطية موجودة ونقطة الاستعادة كمان");
             return (false, !well);
@@ -252,6 +252,17 @@ public static partial class PcCatalog
         return (false, false);
     }
 
+    /// <summary>Takes a driver that was just added out of Windows, which then goes back to the one before. True when all its parts work.</summary>
+    /// <param name="infs">Published names ("oem12.inf") that were not there before the install: never one of the PC's own.</param>
+    internal static async Task<bool> TakeOutAsync(IEnumerable<string> infs, IReadOnlyList<PcPart> parts)
+    {
+        foreach (var inf in infs)
+            await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/delete-driver", inf, "/uninstall", "/force"], TimeSpan.FromMinutes(5), ProcessRunner.Oem, CancellationToken.None).ConfigureAwait(false);
+        foreach (var p in parts) if (DeviceProps.ParentId(p.InstanceId) is { } parent) DeviceProps.Reenumerate(parent);
+        var back = await SettleAsync(parts, restart: false).ConfigureAwait(false);
+        return parts.All(p => back.GetValueOrDefault(p.InstanceId) is { Code: 0 });
+    }
+
     /// <summary>The parts once Windows is done with them: a graphics or network device is gone for some seconds meanwhile.</summary>
     private static async Task<Dictionary<string, PcPart?>> SettleAsync(IReadOnlyList<PcPart> parts, bool restart)
     {
@@ -261,7 +272,7 @@ public static partial class PcCatalog
         {
             await Task.Delay(TimeSpan.FromSeconds(i == 0 ? 2 : 1.5)).ConfigureAwait(false);
             now = parts.ToDictionary(p => p.InstanceId, p => DeviceProps.Part(p.InstanceId), StringComparer.OrdinalIgnoreCase);
-            if (restart || now.Values.All(x => x is { Code: 0 or 14 })) break;
+            if (now.Values.All(x => x is { Code: 0 or 14 }) || restart && i >= 8) break;
         }
         return now;
     }
