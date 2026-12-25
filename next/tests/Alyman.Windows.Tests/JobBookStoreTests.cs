@@ -22,7 +22,7 @@ public sealed class JobBookStoreTests
             var back = JobBookStore.Read(root);
             Assert.Equal("SM-A546E", Assert.Single(back.Visits).Model);
             Assert.Contains("نسخة سليمة", JobBookStore.Notice, StringComparison.Ordinal);
-            Assert.Single(Directory.EnumerateFiles(JobBookStore.Folder(root), "*damaged*"));
+            Assert.Single(Directory.EnumerateFiles(ShopFiles.Copies(root), "*damaged*"));       // and the damaged one is kept
         }
         finally { Directory.Delete(root, recursive: true); }
     }
