@@ -38,6 +38,12 @@ public static class JobBook
 
     private static bool SameModel(string a, string b) => a.Length == 0 || b.Length == 0 || a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Names of a chip or of Android itself: any brand shows them in a flash mode.</summary>
+    private static bool AnyBrand(string brand) => brand is "" or "Qualcomm" or "MediaTek" or "Android" or "Google" or "Unisoc/SPD" or "Rockchip";
+
+    /// <summary>A Xiaomi that shows as "Android" in Fastboot is still that Xiaomi; a Xiaomi after a Samsung is another customer's phone.</summary>
+    private static bool SameBrand(string a, string b) => AnyBrand(a) || AnyBrand(b) || a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
     private static IReadOnlyList<string> With(IReadOnlyList<string> list, string item) =>
         item.Length == 0 || list.Contains(item, StringComparer.OrdinalIgnoreCase) ? list : [.. list, item];
 
@@ -58,7 +64,7 @@ public static class JobBook
         {
             int i = list.FindIndex(v => v.Open && v.Keys.Contains(p.Key, StringComparer.OrdinalIgnoreCase));
             if (i < 0)
-                i = list.FindIndex(v => !v.Open && now - v.Last <= Gap && SameModel(v.Model, p.Model));
+                i = list.FindIndex(v => !v.Open && now - v.Last <= Gap && SameModel(v.Model, p.Model) && SameBrand(v.Brand, p.Brand));
             if (i < 0)
             {
                 list.Insert(0, new Visit(Guid.NewGuid().ToString("N")[..12], now, now, p.Model, p.Brand, p.Mode.Length > 0 ? [p.Mode] : [], [], [p.Key], Open: true));
@@ -69,7 +75,7 @@ public static class JobBook
             {
                 Open = true, Last = now,
                 Model = v.Model.Length > 0 ? v.Model : p.Model,
-                Brand = v.Brand.Length > 0 && v.Brand is not ("Qualcomm" or "MediaTek" or "Android" or "Unisoc/SPD") ? v.Brand : p.Brand,
+                Brand = AnyBrand(v.Brand) && p.Brand.Length > 0 ? p.Brand : v.Brand,
                 Modes = With(v.Modes, p.Mode), Keys = With(v.Keys, p.Key),
             };
         }
@@ -77,8 +83,9 @@ public static class JobBook
     }
 
     /// <summary>
-    /// Writes what was done on the visit of that phone (its VID/PID key), else on the open visit seen last, else on
-    /// a visit that ended in the last <see cref="Gap"/>. Unchanged when there is none.
+    /// Writes what was done on the visit of that phone (its VID/PID key). Without a key (a tool was opened): on the
+    /// open visit seen last, else on a visit that ended in the last <see cref="Gap"/>. Unchanged when there is none: work
+    /// on one phone is never written on another customer's.
     /// </summary>
     public static VisitFile Note(VisitFile file, string? key, string text, DateTime now)
     {
@@ -86,8 +93,8 @@ public static class JobBook
         if (string.IsNullOrWhiteSpace(text)) return file;
         var list = file.Visits.ToList();
         int i = key is null ? -1 : list.FindIndex(v => v.Keys.Contains(key, StringComparer.OrdinalIgnoreCase) && (v.Open || now - v.Last <= Gap));
-        if (i < 0) i = list.FindIndex(v => v.Open);
-        if (i < 0) i = list.FindIndex(v => now - v.Last <= Gap);
+        if (key is null) i = list.FindIndex(v => v.Open);
+        if (key is null && i < 0) i = list.FindIndex(v => now - v.Last <= Gap);
         if (i < 0) return file;
         var done = list[i].Done;
         if (done.Count > 0 && done[^1] == text) return file;
@@ -151,9 +158,16 @@ public static class JobBook
 
     public static string Serialize(VisitFile file) => JsonSerializer.Serialize(file, Options);
 
+    /// <summary>Whether the text is a customers' log at all: a cut, empty or zeroed file is not (see <see cref="SafeFile"/>).</summary>
+    public static bool IsGood(string json)
+    {
+        try { return JsonSerializer.Deserialize<VisitFile>(json)?.Visits is not null; }
+        catch (JsonException) { return false; }
+    }
+
     public static VisitFile Parse(string? json)
     {
-        if (string.IsNullOrWhiteSpace(json) || json.Length > 16 * 1024 * 1024) return VisitFile.Empty;
+        if (string.IsNullOrWhiteSpace(json)) return VisitFile.Empty;
         try
         {
             var f = JsonSerializer.Deserialize<VisitFile>(json);

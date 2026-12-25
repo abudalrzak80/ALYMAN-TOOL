@@ -14,7 +14,7 @@ public sealed record ModeStatus(string Pack, string PackName, string Label, stri
 /// missing ones, from the shop's Drivers folder first (offline), else the newest Microsoft-signed package from the
 /// Microsoft Update Catalog. Nothing is removed and no device needs to be connected.
 /// </summary>
-public static class ModeDriverStore
+public static partial class ModeDriverStore
 {
     private static string WinDir => Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
@@ -76,6 +76,10 @@ public static class ModeDriverStore
             return (WebOutcome.Fixed, fromVault ? "من خزنة اليمان" : fromPc ? "من أداة على الكمبيوتر" : "من مجلد Drivers");
         }
         if (!web) return (WebOutcome.Offline, string.Empty);
+        // Unisoc / Rockchip: Microsoft signed their drivers but has them in no library, so asking it first is only a wait
+        if (SignedPackages.For([hardwareId]) is { } package
+            && await SignedPackageStore.StageAsync(stationRoot, package, [hardwareId], log, ct).ConfigureAwait(false) == WebOutcome.Fixed)
+            return (WebOutcome.Fixed, package.Name + "، موقّع من مايكروسوفت");
         log.Write(LogKind.Progress, "مكتبة مايكروسوفت: " + hardwareId + "…");
         var got = await CatalogFetcher.StageAsync(hardwareId, Path.Combine(stationRoot, "Drivers"), log, ct).ConfigureAwait(false);
         if (got == WebOutcome.Fixed) return (got, "موقّع من مايكروسوفت");
@@ -94,6 +98,27 @@ public static class ModeDriverStore
             if (got == WebOutcome.Offline && maker != WebOutcome.Offline) got = maker;
         }
         return (got, string.Empty);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(&MI_[0-9A-F]{2})?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex HardwareId();
+
+    public static bool IsHardwareId(string? id) => id is not null && HardwareId().IsMatch(id);
+
+    /// <summary>One phone mode that was here a moment ago and has no driver: Windows gets one, for the next time it shows up.</summary>
+    public static async Task<JobResult> StageOneAsync(string stationRoot, string hardwareId, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        log.Write(LogKind.Head, "تجهيز تعريف لجوال انفصل قبل ما يتعرّف");
+        string who = PhoneModes.Identify(hardwareId)?.Label ?? UsbIds.Default.Describe(hardwareId) ?? hardwareId;
+        log.Write(LogKind.Info, who + "  ·  " + hardwareId);
+        if (InStore(await Task.Run(StoreInfs, ct).ConfigureAwait(false), hardwareId))
+        { log.Write(LogKind.Ok, "تعريفه موجود بويندوز. التوصيلة الجاية بيشتغل"); return JobResult.Done(true); }
+        var (got, source) = await AddAsync(stationRoot, hardwareId, web: true, log, ct).ConfigureAwait(false);
+        if (got == WebOutcome.Fixed) { log.Write(LogKind.Ok, "✔ انضاف (" + source + "). وصّله مرة تانية بنفس الوضع: بيتعرّف من أول ثانية"); return JobResult.Done(true); }
+        log.Write(LogKind.Info, got == WebOutcome.Offline ? "ما في إنترنت: وصّل الكمبيوتر بالإنترنت وعيد" : "ما في تعريف موقّع لهالوضع بالمصادر الرسمية"
+            + (PhoneModes.Identify(hardwareId) is { BroughtBy: { Length: > 0 } tool } ? ": بيجي مع " + tool : string.Empty));
+        return JobResult.Done(false);
     }
 
     /// <param name="pack">A pack key from <see cref="ModeDrivers.Packs"/>, or null for all of them.</param>

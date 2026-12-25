@@ -18,7 +18,6 @@ public sealed record VaultView(string Name, VaultSignature Signature, int Ids, i
 public static class VaultStore
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-    private static readonly object Gate = new();
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
     private const long MaxPackageBytes = 2L * 1024 * 1024 * 1024;
 
@@ -26,33 +25,30 @@ public static class VaultStore
     public static string Inbox(string stationRoot) => Path.Combine(Root(stationRoot), Vault.InboxName);
     private static string ManifestPath(string stationRoot) => Path.Combine(Root(stationRoot), Vault.ManifestName);
 
-    public static VaultManifest Read(string stationRoot)
+    private static readonly ShopFile<VaultManifest> Manifest = new("قائمة الخزنة", ManifestPath, IsGood, Parse, m => JsonSerializer.Serialize(m, Json));
+
+    private static bool IsGood(string json)
     {
-        lock (Gate)
-        {
-            try
-            {
-                string f = ManifestPath(stationRoot);
-                if (!File.Exists(f)) return VaultManifest.Empty;
-                var m = JsonSerializer.Deserialize<VaultManifest>(File.ReadAllText(f, Encoding.UTF8), Json);
-                if (m?.Packages is null) return VaultManifest.Empty;
-                // a hand-edited or half-written manifest: drop entries that miss a field instead of failing later
-                return m with { Packages = m.Packages.Where(p => p is { Name: not null, Folder: not null, HardwareIds: not null, Files: not null }).ToList() };
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return VaultManifest.Empty; }
-        }
+        try { return JsonSerializer.Deserialize<VaultManifest>(json, Json)?.Packages is not null; }
+        catch (JsonException) { return false; }
     }
 
-    private static void Write(string stationRoot, VaultManifest m)
+    private static VaultManifest Parse(string? json)
     {
-        lock (Gate)
+        if (string.IsNullOrWhiteSpace(json)) return VaultManifest.Empty;
+        try
         {
-            Directory.CreateDirectory(Root(stationRoot));
-            string f = ManifestPath(stationRoot), tmp = f + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(m, Json), new UTF8Encoding(false));
-            File.Move(tmp, f, overwrite: true);
+            var m = JsonSerializer.Deserialize<VaultManifest>(json, Json);
+            if (m?.Packages is null) return VaultManifest.Empty;
+            // a hand-edited manifest: drop entries that miss a field instead of failing later
+            return m with { Packages = m.Packages.Where(p => p is { Name: not null, Folder: not null, HardwareIds: not null, Files: not null }).ToList() };
         }
+        catch (JsonException) { return VaultManifest.Empty; }
     }
+
+    public static VaultManifest Read(string stationRoot) => Manifest.Read(stationRoot);
+
+    private static void Write(string stationRoot, VaultManifest m) => Manifest.Write(stationRoot, m);
 
     public static IReadOnlyList<VaultView> List(string stationRoot) =>
         Read(stationRoot).Packages.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
@@ -197,7 +193,7 @@ public static class VaultStore
         }
         if (ids.Count == 0) { log.Write(LogKind.Warn, wanted + ": ما لقيت فيه معرّفات أجهزة"); return null; }
 
-        var manifest = Read(stationRoot);
+        var manifest = Manifest.ReadToChange(stationRoot);
         string name = Vault.FreeName(wanted, manifest.Packages.Select(p => p.Name).Concat(Directory.Exists(Root(stationRoot))
             ? Directory.EnumerateDirectories(Root(stationRoot)).Select(Path.GetFileName).OfType<string>() : []));
         string dest = Path.Combine(Root(stationRoot), name);
@@ -260,7 +256,7 @@ public static class VaultStore
     public static JobResult Remove(string stationRoot, string name, IJobLog log)
     {
         ArgumentNullException.ThrowIfNull(log);
-        var m = Read(stationRoot);
+        var m = Manifest.ReadToChange(stationRoot);
         var pkg = m.Packages.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (pkg is null || !Vault.IsValidName(pkg.Folder)) { log.Write(LogKind.Warn, "مش موجودة بالخزنة"); return JobResult.Done(false); }
         string dir = Path.Combine(Root(stationRoot), pkg.Folder);

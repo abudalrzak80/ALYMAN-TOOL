@@ -115,6 +115,13 @@ public static partial class DriverGuard
 
     public static string Serialize(GuardFile file) => JsonSerializer.Serialize(file, Options);
 
+    /// <summary>Whether the text is a guard file at all (see <see cref="SafeFile"/>).</summary>
+    public static bool IsGood(string json)
+    {
+        try { return JsonSerializer.Deserialize<GuardFile>(json)?.Entries is not null; }
+        catch (JsonException) { return false; }
+    }
+
     /// <summary>Reads the file; anything unreadable or odd counts as empty, and bad entries are dropped.</summary>
     public static GuardFile Parse(string? json)
     {

@@ -63,7 +63,8 @@ internal sealed class Engine : IDisposable
 
     private void PlanPreparation(AppSettings s)
     {
-        if (s.PreparedAt is { } at && DateTime.UtcNow - at < AutoPilot.PrepareEvery && at <= DateTime.UtcNow) return;
+        // a version that knows more modes looks at once, not at the end of the week
+        if (s.PreparedModes == ModeDrivers.All.Count() && s.PreparedAt is { } at && DateTime.UtcNow - at < AutoPilot.PrepareEvery && at <= DateTime.UtcNow) return;
         _pilot.PrepareAt(DateTime.UtcNow + PrepareAfterStart);
     }
 
@@ -184,7 +185,7 @@ internal sealed class Engine : IDisposable
             if (job is null) return;
             if (job.Task == "modes.prepare")
             {
-                AppSettings.Change(_station, x => x with { PreparedAt = DateTime.UtcNow });
+                AppSettings.Change(_station, x => x with { PreparedAt = DateTime.UtcNow, PreparedModes = ModeDrivers.All.Count() });
                 using var _ = Doing.Begin("فحص تعاريف الأوضاع");
                 if (ModeDriverStore.Status().All(m => m.Ready)) continue;      // everything is there: nothing to show
             }
@@ -206,7 +207,7 @@ internal sealed class Engine : IDisposable
         _links.Observe(now, phones.Select(d => d.InstanceId));
         bool quiet = ToolLauncher.IsQuiet;
         lock (_pilot)
-            _pilot.See(now, list.Select(d => new PilotDevice(d.InstanceId, d.ErrorCode, d.Model.Length > 0 ? d.Model : d.Phone?.Label ?? d.Name)).ToList(), quiet);
+            _pilot.See(now, list.Select(d => new PilotDevice(d.InstanceId, d.ErrorCode, d.Model.Length > 0 ? d.Model : d.Phone?.Label ?? d.Name, d.Phone is { Brand: not "UsbDk" })).ToList(), quiet);
         string json = JsonSerializer.Serialize(new { ev = "usb", data = list }, Bridge.Json);
         if (json == _lastUsb && !force) return;
         _lastUsb = json;
@@ -234,7 +235,7 @@ internal sealed class Engine : IDisposable
         var swapped = GuardStore.Observe(_station, list);
         lock (_pilot)
             _pilot.Swapped(DateTime.UtcNow, swapped.Select(r => new PilotSwap(r.Entry.Key, r.InstanceId, r.Entry.Label, r.State == "replaced",
-                AutoHeal.AutoMayRestore(PhoneModes.Identify(r.InstanceId)?.Service == true, r.Working))).ToList(), quiet);
+                AutoHeal.AutoMayRestore(UsbScanner.PhoneOf(r.InstanceId)?.Service == true, r.Working))).ToList(), quiet);
         long tLinks = watch.ElapsedMilliseconds;
 
         // who each phone is (model), read without unlocking it: the USB name, Samsung Download mode, or fastboot.

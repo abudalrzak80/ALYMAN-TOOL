@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 namespace Alyman.Windows;
@@ -6,39 +5,29 @@ namespace Alyman.Windows;
 /// <summary>The few choices ALYMAN itself needs without its page: settings.json at the station.</summary>
 /// <param name="AutoHeal">«تعريف تلقائي»; null until it was ever chosen (then it is on).</param>
 /// <param name="PreparedAt">When the phone modes were last looked over by themselves (UTC).</param>
+/// <param name="PreparedModes">How many modes this program knew then.</param>
 /// <param name="ClaudeLink">«الربط مع Claude»; off until it is switched on.</param>
 /// <param name="ClaudeSeen">When Claude's side last came through the link (UTC, to the day); null until it ever did.</param>
-public sealed record AppSettings(bool? AutoHeal = null, DateTime? PreparedAt = null, bool? ClaudeLink = null, DateTime? ClaudeSeen = null)
+public sealed record AppSettings(bool? AutoHeal = null, DateTime? PreparedAt = null, bool? ClaudeLink = null, DateTime? ClaudeSeen = null, int? PreparedModes = null)
 {
-    private static readonly object Gate = new();
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    private static string FilePath(string stationRoot) => Path.Combine(stationRoot, "settings.json");
+    private static readonly ShopFile<AppSettings> Kept = new("الإعدادات", s => Path.Combine(s, "settings.json"), json => Parse(json) is not null,
+        json => Parse(json) ?? new AppSettings(), x => JsonSerializer.Serialize(x, Json));
 
-    public static AppSettings Read(string stationRoot)
+    private static AppSettings? Parse(string? json)
     {
-        try
-        {
-            string p = FilePath(stationRoot);
-            return File.Exists(p) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(p, Encoding.UTF8), Json) ?? new AppSettings() : new AppSettings();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new AppSettings(); }
+        try { return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<AppSettings>(json, Json); }
+        catch (JsonException) { return null; }
     }
 
+    public static AppSettings Read(string stationRoot) => Kept.Read(stationRoot);
+
+    /// <summary>Applies a change and saves it. Never throws on a disk problem (logged): the choice then holds for this run only.</summary>
     public static AppSettings Change(string stationRoot, Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        lock (Gate)
-        {
-            var after = change(Read(stationRoot));
-            try
-            {
-                string p = FilePath(stationRoot);
-                File.WriteAllText(p + ".tmp", JsonSerializer.Serialize(after, Json), new UTF8Encoding(false));
-                File.Move(p + ".tmp", p, overwrite: true);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("الإعدادات: " + e.Message); }
-            return after;
-        }
+        try { return Kept.Change(stationRoot, change); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("الإعدادات: " + e.Message); return change(Read(stationRoot)); }
     }
 }

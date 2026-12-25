@@ -49,6 +49,56 @@ public class AutoPilotTests
         Assert.Null(p.Next(At(120), false, false));
     }
 
+    private static PilotDevice Ph(int code, string id = Spd) => new(id, code, "SPD", Phone: true);
+
+    [Fact]
+    public void A_phone_without_a_driver_that_was_plugged_before_the_program_started_is_repaired_too()
+    {
+        var p = Started(Ph(28), Ph(10, @"USB\VID_0E8D&PID_2000\5&2"), D(28, @"PCI\VEN_8086&DEV_A0E8\3&1"));
+        Assert.Equal(Spd, p.Next(At(10), false, false)!.Arg);
+        Assert.Null(p.Next(At(60), false, false));          // a failing driver may be another tool's; the PC's own parts are the technician's call
+
+        p = new AutoPilot();
+        p.See(T, [Ph(28)], quiet: true);
+        Assert.Null(p.Next(At(20), false, false));
+    }
+
+    [Fact]
+    public void A_mark_that_comes_a_moment_after_the_phone_is_still_its_arrival()
+    {
+        var p = Started();
+        p.See(At(1), [D(0)], false);
+        p.See(At(3), [D(28)], false);
+        Assert.NotNull(p.Next(At(13), false, false));
+
+        p = Started();
+        p.See(At(1), [D(0)], false);
+        p.See(At(300), [D(28)], false);                      // it worked for minutes: somebody is changing its driver by hand
+        Assert.Null(p.Next(At(400), false, false));
+    }
+
+    [Fact]
+    public void A_flash_mode_that_left_too_soon_gets_its_driver_for_the_next_time_once()
+    {
+        var p = Started();
+        p.See(At(1), [Ph(28)], false);
+        p.See(At(4), [], false);
+        var job = p.Next(At(11), false, false)!;
+        Assert.Equal(new PilotJob("modes.stage", @"USB\VID_1782&PID_4D00", "تجهيز تعريف SPD للتوصيلة الجاية"), job);
+        p.PutBack(job, At(11));                              // another job won the race
+        Assert.Equal(job.Arg, p.Next(At(16), false, false)!.Arg);
+        p.See(At(700), [Ph(28)], false);
+        p.See(At(702), [], false);
+        Assert.Null(p.Next(At(720), false, false));          // already tried in this run
+
+        p.See(At(721), [Ph(28, @"USB\VID_2207&PID_350B&MI_01\7&1")], false);
+        p.See(At(722), [], false);
+        Assert.Equal(@"USB\VID_2207&PID_350B&MI_01", p.Next(At(740), false, false)!.Arg);
+        p.See(At(741), [Ph(10, @"USB\VID_18D1&PID_4EE7\1")], false);
+        p.See(At(742), [], false);
+        Assert.Null(p.Next(At(760), false, false));          // it has a driver
+    }
+
     [Fact]
     public void The_same_phone_is_not_repaired_again_and_again()
     {

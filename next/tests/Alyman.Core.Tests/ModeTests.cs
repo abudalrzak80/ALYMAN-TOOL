@@ -69,6 +69,60 @@ public sealed class AnyBrandTests
         Assert.Equal(brand, PhoneModes.Identify(hw + @"\1")?.Brand);
     }
 
+    private const string Adb = @"USB\Class_FF&SubClass_42&Prot_01", Fastboot = @"USB\Class_FF&SubClass_42&Prot_03";
+
+    [Theory]
+    [InlineData(@"USB\VID_0502&PID_3325&MI_01\6&1", Adb, "Acer ADB", false)]                 // "Acer, Inc." in the public list
+    [InlineData(@"USB\VID_FEED&PID_1234&MI_01\6&1", Adb, "Android ADB", false)]              // a maker nobody knows
+    [InlineData(@"USB\VID_FEED&PID_1234\SN1", Fastboot, "Android Fastboot", true)]
+    [InlineData(@"USB\VID_2D95&PID_6012\SN1", Fastboot, "Vivo Fastboot", true)]              // the brand is known, its number for Fastboot is not
+    [InlineData(@"USB\VID_04E8&PID_6860&MI_03\6&1", Adb, "Samsung MTP / ADB / Modem", false)] // the table's own words stay
+    [InlineData(@"USB\VID_0E8D&PID_2000\5&1", Adb, "MediaTek Preloader", true)]
+    [InlineData(@"USB\VID_FEED&PID_1234&MI_00\6&1", @"USB\MS_COMP_MTP", "Android MTP", false)]
+    [InlineData(@"USB\VID_046D&PID_C52B\5&1", @"USB\Class_03&SubClass_01&Prot_01", null, false)]
+    [InlineData(@"USB\VID_054C&PID_0CC0\5&1", @"USB\Class_06&SubClass_01&Prot_01", null, false)] // a camera
+    [InlineData(@"USB\VID_1234&PID_5678&MI_02\6&1", @"USB\Class_FF&SubClass_42&Prot_02", null, false)]
+    [InlineData(@"HID\VID_FEED&PID_1234\6&1", Adb, null, false)]                              // not a USB device itself
+    public void A_phone_of_any_brand_is_recognised_by_what_it_says_it_can_do(string id, string says, string? label, bool service)
+    {
+        var m = PhoneModes.Identify(id, [says, @"USB\Class_FF"]);
+        Assert.Equal(label, m?.Label);
+        Assert.Equal(service, m?.Service ?? false);
+        Assert.Equal(PhoneModes.Identify(id), PhoneModes.Identify(id, null));
+        // while nobody clicked, a phone that has a driver is left alone, also when its brand is unknown
+        Assert.Equal(label is null, AutoHeal.AutoMayTouch(id, 10, [says]));
+        Assert.True(AutoHeal.AutoMayTouch(id, 28, [says]));
+    }
+
+    [Fact]
+    public void Every_bench_maker_that_is_named_in_the_usb_list_gets_a_short_name()
+    {
+        foreach (var vid in new[] { "0502", "0489", "413C", "0930", "0955", "17EF", "0409", "2C7C" })
+        {
+            var brand = PhoneModes.Identify(@"USB\VID_" + vid + @"&PID_1&MI_01\1", [Adb])!.Brand;
+            Assert.InRange(brand.Length, 2, 24);
+            Assert.DoesNotMatch(@"[,(]|\bInc\b|\bCorp\b", brand);
+        }
+    }
+
+    [Theory]
+    [InlineData(Alyman.Core.Drivers.BindKind.Adb, "", true)]
+    [InlineData(Alyman.Core.Drivers.BindKind.Fastboot, "", true)]
+    [InlineData(Alyman.Core.Drivers.BindKind.Mtp, @"USB\MS_COMP_MTP", true)]
+    [InlineData(Alyman.Core.Drivers.BindKind.Mtp, @"USB\Class_06&SubClass_01", false)]      // cameras too: Windows has its own way
+    [InlineData(Alyman.Core.Drivers.BindKind.Serial, @"USB\Class_02", false)]
+    public void What_may_be_bound_on_a_brand_nobody_listed(Alyman.Core.Drivers.BindKind kind, string id, bool may) =>
+        Assert.Equal(may, Alyman.Core.Drivers.Mtp.AnyBrand(kind, [id]));
+
+    [Fact]
+    public void Modes_without_a_published_driver_say_which_tool_brings_it()
+    {
+        foreach (var id in new[] { @"USB\VID_1F3A&PID_EFE8", @"USB\VID_1B8E&PID_C003", @"USB\VID_04E8&PID_1234", @"USB\VID_18D1&PID_4F00", @"USB\VID_0FCE&PID_ADDE" })
+            Assert.NotEmpty(PhoneModes.Identify(id)!.BroughtBy);
+        Assert.Empty(PhoneModes.Identify(@"USB\VID_2207&PID_350B")!.BroughtBy);
+        Assert.Empty(PhoneModes.Identify(@"USB\VID_1782&PID_4D00")!.BroughtBy);
+    }
+
     [Fact]
     public void The_google_adb_driver_is_prepared_with_the_modes_and_found_in_the_catalog()
     {

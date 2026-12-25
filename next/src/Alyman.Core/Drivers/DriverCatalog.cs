@@ -23,6 +23,9 @@ public static partial class DriverCatalog
     /// <summary>Packages bigger than this are skipped (graphics suites and the like are never a phone driver).</summary>
     public const long MaxBytes = 300L * 1024 * 1024;
 
+    /// <summary>Rows on one page of results: a page this full has more behind it.</summary>
+    public const int PageRows = 25;
+
     private static readonly string[] Hosts = ["download.windowsupdate.com", "download.microsoft.com", "delivery.mp.microsoft.com"];
 
     /// <summary>The chip or phone maker for a USB vendor ID, to try its own package before a modem OEM's that reuses the ID.</summary>
@@ -63,7 +66,7 @@ public static partial class DriverCatalog
     [GeneratedRegex(@"\bARM64\b|\bx86\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex OtherArch();
 
-    [GeneratedRegex(@"Windows 1[01]|Windows 10 and later|Windows 11", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"Windows 1[01]|Windows - Client|Windows 8\.1 and later", RegexOptions.CultureInvariant)]
     private static partial Regex ModernWindows();
 
     public static Uri SearchUrl(string query) => new(Base + "Search.aspx?q=" + Uri.EscapeDataString(query));
@@ -125,20 +128,31 @@ public static partial class DriverCatalog
     }
 
     /// <summary>
-    /// Drivers only; for Windows 10/11 and not ARM64/x86 when there are any, else every driver. The maker's own
-    /// package first (by the VID in the query), then newest. Packages over <see cref="MaxBytes"/> are dropped.
+    /// Drivers only, not ARM64/x86, over <see cref="MaxBytes"/> dropped. First the ones made for this Windows
+    /// (<see cref="WindowsFit"/>), then the ones for a newer Windows 10/11 (their INF may still fit), and only when there
+    /// are none of those the old ones. In each group the maker's own package first (by the VID in the query), then the
+    /// newest. The same package listed once per Windows version is one row.
     /// </summary>
-    public static IReadOnlyList<CatalogRow> Rank(IEnumerable<CatalogRow> rows, string query)
+    /// <param name="build">This PC's Windows build (19044, 26100…).</param>
+    public static IReadOnlyList<CatalogRow> Rank(IEnumerable<CatalogRow> rows, string query, int build, long maxBytes = MaxBytes)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(query);
-        var drivers = rows.Where(r => r.Classification.Contains("Driver", StringComparison.OrdinalIgnoreCase) && r.Bytes <= MaxBytes).ToList();
-        var modern = drivers.Where(r => ModernWindows().IsMatch(r.Products) && !OtherArch().IsMatch(r.Title)).ToList();
-        var pick = modern.Count > 0 ? modern : drivers;
+        var drivers = rows.Where(r => r.Classification.Contains("Driver", StringComparison.OrdinalIgnoreCase) && r.Bytes <= maxBytes).ToList();
+        var native = drivers.Where(r => !OtherArch().IsMatch(r.Title)).ToList();
+        var modern = native.Where(r => ModernWindows().IsMatch(r.Products)).ToList();
+        var pick = modern.Count > 0 ? modern : native.Count > 0 ? native : drivers;
         Regex? maker = Vid().Match(query) is { Success: true } v && Makers.TryGetValue(v.Groups[1].Value, out var names)
             ? new Regex(names, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))
             : null;
-        return pick.OrderBy(r => maker is not null && maker.IsMatch(r.Title) ? 0 : 1).ThenByDescending(r => r.Date ?? DateTime.MinValue).ToList();
+        int Fit(CatalogRow r) => WindowsFit.MinBuild(r.Products) is { } min ? (min <= build ? 0 : 2) : 1;
+        return pick.Select(r => (Row: r, Fit: Fit(r)))
+            .OrderBy(x => x.Fit).ThenByDescending(x => WindowsFit.MinBuild(x.Row.Products) ?? 0)      // of one package's rows, the one closest to this Windows
+            .GroupBy(x => (x.Row.Title, x.Row.Bytes, x.Row.Date)).Select(g => g.First())
+            .OrderBy(x => x.Fit)
+            .ThenBy(x => maker is not null && maker.IsMatch(x.Row.Title) ? 0 : 1)
+            .ThenByDescending(x => x.Row.Date ?? DateTime.MinValue)
+            .Select(x => x.Row).ToList();
     }
 
     /// <summary>True for an https link to a .cab on one of Microsoft's download hosts (the host itself or a subdomain of it).</summary>

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using Alyman.Core.Pc;
 
 namespace Alyman.Windows;
@@ -7,33 +6,12 @@ namespace Alyman.Windows;
 /// <summary>The station's list of the technician's own flashing tools (see <see cref="ShopTools"/>).</summary>
 public static class ShopToolStore
 {
-    private static readonly object Gate = new();
+    private static readonly ShopFile<ShopToolFile> Tools = new("قائمة الأدوات", s => Path.Combine(s, "Tools", ShopTools.FileName), ShopTools.IsGood, ShopTools.Parse, ShopTools.Serialize);
 
-    private static string FilePath(string stationRoot) => Path.Combine(stationRoot, "Tools", ShopTools.FileName);
+    public static ShopToolFile Read(string stationRoot) => Tools.Read(stationRoot);
 
-    public static ShopToolFile Read(string stationRoot)
-    {
-        try { string p = FilePath(stationRoot); return File.Exists(p) ? ShopTools.Parse(File.ReadAllText(p, Encoding.UTF8)) : ShopToolFile.Empty; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ShopToolFile.Empty; }
-    }
-
-    /// <summary>Applies a change and saves it. Returns the new list.</summary>
-    public static ShopToolFile Change(string stationRoot, Func<ShopToolFile, ShopToolFile> change)
-    {
-        ArgumentNullException.ThrowIfNull(change);
-        lock (Gate)
-        {
-            var before = Read(stationRoot);
-            var after = change(before);
-            if (ReferenceEquals(after, before)) return before;
-            string p = FilePath(stationRoot);
-            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
-            string tmp = p + ".tmp";
-            File.WriteAllText(tmp, ShopTools.Serialize(after), new UTF8Encoding(false));
-            File.Move(tmp, p, overwrite: true);
-            return after;
-        }
-    }
+    /// <summary>Applies a change and saves it. Returns the new list. Throws on a disk problem.</summary>
+    public static ShopToolFile Change(string stationRoot, Func<ShopToolFile, ShopToolFile> change) => Tools.Change(stationRoot, change);
 
     /// <summary>The name the exe gives itself (its product name), else its file name.</summary>
     public static string NameOf(string exe)

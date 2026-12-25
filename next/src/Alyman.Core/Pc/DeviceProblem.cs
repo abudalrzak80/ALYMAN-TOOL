@@ -79,7 +79,7 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
         }
 
         // a phone's network part (tethering, Qualcomm RmNet / QMI): never needed to flash or to see the phone
-        if (PhoneModes.Identify(instanceId) is not null)
+        if (PhoneModes.Identify(instanceId, compatibleIds) is not null)
             return NetworkName().IsMatch(name ?? string.Empty) || compatibleIds.Any(c => c.StartsWith(@"USB\Class_E0", StringComparison.OrdinalIgnoreCase))
                 ? PhoneNetwork : null;
         if (UsbFunction().Match(instanceId) is not { Success: true } m) return null;

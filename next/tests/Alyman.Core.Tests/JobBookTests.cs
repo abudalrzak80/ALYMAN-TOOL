@@ -49,6 +49,28 @@ public class JobBookTests
     }
 
     [Fact]
+    public void Another_brand_right_after_is_another_customer_even_without_a_model()
+    {
+        var f = JobBook.Observe(VisitFile.Empty, T, [new(Mtp, "Samsung", "MTP", "SM-A546E")]);
+        f = JobBook.Observe(f, T.AddMinutes(1), []);
+        f = JobBook.Observe(f, T.AddMinutes(2), [new(@"USB\VID_2717&PID_FF48", "Xiaomi", "MTP / ADB", "")]);
+        Assert.Equal(["Xiaomi", "Samsung"], f.Visits.Select(v => v.Brand));
+        // the same Xiaomi in Fastboot shows as "Android": still one visit
+        f = JobBook.Observe(f, T.AddMinutes(3), []);
+        f = JobBook.Observe(f, T.AddMinutes(4), [new(@"USB\VID_18D1&PID_D00D", "Android", "Fastboot", "")]);
+        Assert.Equal(2, f.Visits.Count);
+        Assert.Equal("Xiaomi", f.Visits[0].Brand);
+    }
+
+    [Fact]
+    public void Work_on_a_cable_is_not_written_on_the_customers_phone()
+    {
+        var f = JobBook.Observe(VisitFile.Empty, T, [new(Mtp, "Samsung", "MTP", "SM-A546E")]);
+        Assert.Same(f, JobBook.Note(f, @"USB\VID_1A86&PID_7523", "إصلاح تعريف ✔", T.AddMinutes(1)));
+        Assert.Single(JobBook.Note(f, null, "فتح Chimera", T.AddMinutes(1)).Visits[0].Done);
+    }
+
+    [Fact]
     public void Edits_stay_short_and_the_csv_is_safe_for_excel()
     {
         var f = JobBook.Observe(VisitFile.Empty, T, [new(Mtp, "Samsung", "MTP", "SM-A546E")]);

@@ -167,8 +167,8 @@ internal sealed class Bridge : IDisposable
                 "tools.list" => ToolsJson(),
                 "drivers.legacy" => await LegacyJsonAsync(ct).ConfigureAwait(false),
                 "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
-                "jobs.edit" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
-                "jobs.remove" => Empty(JobBookStore.Change(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
+                "jobs.edit" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
+                "jobs.remove" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
                 "jobs.report" => await Task.Run(() => JobsReport(args), ct).ConfigureAwait(false),
                 "jobs.export" => await Task.Run(() => ExportJobs(args), ct).ConfigureAwait(false),
                 "tools.pick" => _pickExe?.Invoke() is { } picked && ShopTools.IsExePath(picked)
@@ -198,6 +198,7 @@ internal sealed class Bridge : IDisposable
         catch (OperationCanceledException) { return Fail(id, "أُلغي الطلب"); }
         catch (BridgeException e) { return Fail(id, e.Message); }
         catch (JsonException) { return Fail(id, "طلب غير صالح"); }
+        catch (ShopFileBusyException e) { return Fail(id, e.Message); }
 #pragma warning disable CA1031 // the page must always get an answer; the details go to the reply
         catch (Exception e)
         {
@@ -314,7 +315,7 @@ internal sealed class Bridge : IDisposable
         kept = r.Entry.Description, keptProvider = r.Entry.Provider, keptVersion = r.Entry.Version, learnedAt = r.Entry.LearnedAt,
         now = r.NowDescription, nowProvider = r.NowProvider,
         // put back by itself only when that cannot cut off a flashing tool that is using the phone now
-        autoRestore = AutoHeal.AutoMayRestore(Alyman.Core.Devices.PhoneModes.Identify(r.InstanceId)?.Service == true, r.Working),
+        autoRestore = AutoHeal.AutoMayRestore(UsbScanner.PhoneOf(r.InstanceId)?.Service == true, r.Working),
     };
 
     private static string? GuardKey(JsonElement args)
@@ -400,6 +401,10 @@ internal sealed class Bridge : IDisposable
             "modes.prepare" => arg.Length == 0 || Alyman.Core.Devices.ModeDrivers.Find(arg) is not null
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
+            // a phone that left before it could be given a driver: its driver is put in Windows for the next time
+            "modes.stage" => ModeDriverStore.IsHardwareId(arg)
+                ? (log, ct) => ModeDriverStore.StageOneAsync(_stationRoot, arg, log, ct)
+                : throw new BridgeException("جهاز غير صالح"),
             "tools.install" => async (log, ct) =>
             {
                 log.Write(LogKind.Head, "أدوات ADB و Fastboot من Google");
@@ -734,6 +739,7 @@ internal sealed class Bridge : IDisposable
         {
             visits = visits.Select(v => new { v.Id, v.Start, v.Last, device = Alyman.Core.Reports.JobBook.Device(v), v.Model, v.Brand, v.Modes, v.Done, v.Open, v.Customer, v.Work, v.Price }).ToList(),
             count = visits.Count,
+            notice = JobBookStore.Notice,
         };
     }
 

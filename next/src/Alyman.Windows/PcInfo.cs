@@ -56,7 +56,7 @@ public static class PcInfo
         {
             if (DeviceProps.Look(id) is not { } d) continue;
             if (d.Code == 0) { working.Add(id); continue; }
-            var p = DeviceProblem.From(d.Name, id, d.Code);
+            var p = DeviceProblem.From(d.Name, id, d.Code) with { Phone = UsbScanner.PhoneOf(id) };
             if (p.IsReal) bad.Add(p);
         }
         if (bad.Count == 0) return bad;

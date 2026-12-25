@@ -39,7 +39,9 @@ public static partial class AutoHeal
     /// removing, restarting or rebinding it would cut that tool off; only a phone with no driver at all (codes 1, 28)
     /// is given one. Anything that is not a phone is repaired as before.
     /// </summary>
-    public static bool AutoMayTouch(string? instanceId, int code) => Alyman.Core.Devices.PhoneModes.Identify(instanceId) is null || code is 1 or 28;
+    /// <param name="ids">The device's IDs: an ADB, Fastboot or MTP part of a brand nobody listed is a phone too.</param>
+    public static bool AutoMayTouch(string? instanceId, int code, IEnumerable<string>? ids = null) =>
+        Alyman.Core.Devices.PhoneModes.Identify(instanceId, ids) is null || code is 1 or 28;
 
     /// <summary>
     /// Whether the driver guard may put a kept driver back by itself: never on a phone in a flash mode whose current

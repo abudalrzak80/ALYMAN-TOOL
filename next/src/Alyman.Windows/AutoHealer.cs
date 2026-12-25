@@ -80,7 +80,7 @@ public static class AutoHealer
     {
         if (!d.Id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase)) return false;
         string[] parts = d.Id.Split('\\');
-        return PhoneModes.Identify(d.Id) is not null || (parts.Length > 1 && Mtp.IsPhoneUsbKey(parts[1]));
+        return PhoneModes.Identify(d.Id, d.Ids) is not null || (parts.Length > 1 && Mtp.IsPhoneUsbKey(parts[1]));
     }
 
     private static string NeedFile(string stationRoot) => Path.Combine(stationRoot, "logs", "Driver-Needed.json");
@@ -112,8 +112,7 @@ public static class AutoHealer
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, JsonSerializer.Serialize(list, Json), new UTF8Encoding(false));
+            SafeFile.Put(file, JsonSerializer.Serialize(list, Json));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -180,9 +179,9 @@ public static class AutoHealer
                 continue;
             }
 
-            var mode = PhoneModes.Identify(id);
+            var mode = PhoneModes.Identify(id, dev.Ids);
             string? parent = await Task.Run(() => DeviceProps.ParentId(id), ct).ConfigureAwait(false);
-            if (gentle && !AutoHeal.AutoMayTouch(id, dev.Code))
+            if (gentle && !AutoHeal.AutoMayTouch(id, dev.Code, dev.Ids))
             {
                 log.Write(LogKind.Info, "ما لمسته تلقائياً: " + name + (mode is null ? string.Empty : "  [" + mode.Label + "]"));
                 log.Write(LogKind.Note, "  إله تعريف (رمز " + N(dev.Code) + ")، وممكن أداة تانية عم تشتغل عليه هلّق. لإصلاحه: اكبس «إصلاح» جنبه");
@@ -239,8 +238,7 @@ public static class AutoHealer
 
             // 2) a phone interface of a known kind: bind the trusted, signed Windows driver to it
             var kind = Mtp.Guess(dev.Ids, dev.Name);
-            // an ADB/Fastboot interface is Android's own USB class: safe to bind for any brand, even one not in the phone table
-            if (!fixedIt && now is not null && kind != BindKind.None && (IsPhoneInterface(dev) || kind is BindKind.Adb or BindKind.Fastboot))
+            if (!fixedIt && now is not null && kind != BindKind.None && (IsPhoneInterface(dev) || Mtp.AnyBrand(kind, dev.Ids)))
             {
                 string? bindInf = DriverBind.InfFor(kind);
                 if (bindInf is null && kind is BindKind.Adb or BindKind.Fastboot)
@@ -287,6 +285,17 @@ public static class AutoHealer
                         fixedIt = true;
                         await Task.Run(() => LocalDrivers.Learn(stationRoot, infs, log, ct), ct).ConfigureAwait(false);
                     }
+                }
+            }
+
+            // 3b) Unisoc / Rockchip: signed by Microsoft but in no Microsoft library, so this comes before asking there
+            if (!fixedIt && now is not null && SignedPackages.For(dev.Ids) is { } package)
+            {
+                log.Write(LogKind.Progress, "الخطوة 3ب: تعريف " + package.Name + " الرسمي…");
+                if (await SignedPackageStore.StageAsync(stationRoot, package, dev.Ids, log, ct).ConfigureAwait(false) == WebOutcome.Fixed)
+                {
+                    now = await RescanAsync(id, parent, ct).ConfigureAwait(false);
+                    if (now is { Code: 0 }) { log.Write(LogKind.Ok, "  الخطوة 3ب حلّتها: تعريف الشركة موقّع من مايكروسوفت"); fixedIt = true; }
                 }
             }
 
@@ -348,7 +357,9 @@ public static class AutoHealer
             needs = [.. AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog))];
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
             log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالخزنة ولا بمكتبة مايكروسوفت ولا بويندوز أبديت");
-            log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
+            if (mode is { BroughtBy.Length: > 0 })
+                log.Write(LogKind.Note, "  ما حدا ناشر تعريف موقّع لهالوضع: بيجي مع " + mode.BroughtBy + ". ثبّتها على هالكمبيوتر، ووصّل الجهاز مرة تانية: أداتنا بتلاقي تعريفها لحالها وبتحفظه بالخزنة");
+            else log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }
                 ? "  جرّب تعريف الشركة من صفحة «تعاريف الجوال»، أو حط التعريف بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح"
                 : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت) أو من الشركة، حطه بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح");
         }

@@ -8,7 +8,7 @@ using Alyman.Core.Pc;
 
 namespace Alyman.Windows;
 
-/// <summary>Offline: the catalog could not be reached at all (no internet, or the site is blocked).</summary>
+/// <summary>Offline: the site could not be reached at all (no internet, or it is blocked). A site that answers with an error is Failed.</summary>
 public enum WebOutcome { Fixed, Gone, NotFound, Failed, Offline }
 
 /// <summary>
@@ -19,6 +19,12 @@ public static class CatalogFetcher
 {
     internal static readonly HttpClient Http = MakeClient();
     private static readonly ConcurrentDictionary<string, DateTime> Misses = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>This PC's Windows build.</summary>
+    internal static int Build => Environment.OSVersion.Version.Build;
+
+    /// <summary>Packages tried on the device at most, and packages downloaded at most (one that turns out to be for another Windows is not a try).</summary>
+    private const int MaxTries = 3, MaxDownloads = 6;
+
     private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
     private static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
 
@@ -38,10 +44,27 @@ public static class CatalogFetcher
         return await r.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
     }
 
-    private static async Task<string> SearchAsync(string query, CancellationToken ct)
+    /// <summary>A search page. The catalog answers with an error page now and then: asked again before it is given up.</summary>
+    internal static async Task<string> SearchAsync(string query, CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, DriverCatalog.SearchUrl(query));
-        return await PageAsync(req, ct).ConfigureAwait(false);
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, DriverCatalog.SearchUrl(query));
+                return await PageAsync(req, ct).ConfigureAwait(false);
+            }
+            catch (HttpRequestException e) when (e.StatusCode is not null && i < 2) { await Task.Delay(TimeSpan.FromSeconds(1.5 * (i + 1)), ct).ConfigureAwait(false); }
+        }
+    }
+
+    /// <summary>What the catalog has for one hardware ID, best first for this Windows. A full page is searched again with this Windows' own word.</summary>
+    internal static async Task<IReadOnlyList<CatalogRow>> RowsAsync(string query, long maxBytes, CancellationToken ct)
+    {
+        var rows = DriverCatalog.ParseSearch(await SearchAsync(query, ct).ConfigureAwait(false));
+        if (rows.Count >= DriverCatalog.PageRows && WindowsFit.Word(Build) is { Length: > 0 } word)
+            rows = [.. DriverCatalog.ParseSearch(await SearchAsync(query + " " + word, ct).ConfigureAwait(false)), .. rows];
+        return DriverCatalog.Rank(rows.DistinctBy(r => r.Id), query, Build, maxBytes);
     }
 
     private static async Task<IReadOnlyList<CatalogFile>> FilesAsync(string updateId, CancellationToken ct)
@@ -94,8 +117,10 @@ public static class CatalogFetcher
             if (!AutoHeal.InfNames(text, keys)) continue;
             var cats = DriverCatalog.InfCatalogs(text);
             string folder = Path.GetDirectoryName(inf)!;
-            if (cats.Count > 0 && cats.All(c => CatalogSignature.IsMicrosoftSigned(Path.Combine(folder, c)))) good.Add(inf);
-            else log.Write(LogKind.Warn, "    " + Path.GetFileName(inf) + ": توقيعه مش من مايكروسوفت: انرفض");
+            if (cats.Count == 0 || !cats.All(c => CatalogSignature.IsMicrosoftSigned(Path.Combine(folder, c))))
+            { log.Write(LogKind.Warn, "    " + Path.GetFileName(inf) + ": توقيعه مش من مايكروسوفت: انرفض"); continue; }
+            if (!WindowsFit.InfFits(text, keys, Build)) { log.Write(LogKind.Info, "    " + Path.GetFileName(inf) + ": معمول لنسخة ويندوز غير نسختك"); continue; }
+            good.Add(inf);
         }
         return good;
     }
@@ -127,24 +152,29 @@ public static class CatalogFetcher
         { log.Write(LogKind.Info, "  نفس الجهاز انبحث عنه قبل شوي: ما في تعريف بالمكتبة"); return WebOutcome.NotFound; }
 
         string root = Path.Combine(driversDir, "_Web", DriverCatalog.FolderTag(keys[0]));
-        int found = 0, tried = 0;
+        int found = 0, tried = 0, downloads = 0;
+        bool Enough() => tried >= MaxTries || downloads >= MaxDownloads;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);        // the same package under two of the device's IDs is tried once
         foreach (var q in queries)
         {
             ct.ThrowIfCancellationRequested();
             log.Write(LogKind.Progress, "البحث بمكتبة تعاريف مايكروسوفت: " + q);
             IReadOnlyList<CatalogRow> rows;
-            try { rows = DriverCatalog.Rank(DriverCatalog.ParseSearch(await SearchAsync(q, ct).ConfigureAwait(false)), q); }
+            try { rows = await RowsAsync(q, DriverCatalog.MaxBytes, ct).ConfigureAwait(false); }
+            catch (HttpRequestException e) when (e.StatusCode is { } code)
+            { log.Write(LogKind.Warn, "  مكتبة مايكروسوفت عم ترد بخطأ من عندها (" + N((int)code) + ")، جرّب بعد شوي"); return WebOutcome.Failed; }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             { log.Write(LogKind.Warn, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return WebOutcome.Offline; }
             if (rows.Count == 0) { log.Write(LogKind.Info, "  ما في نتائج لـ " + q); continue; }
             found += rows.Count;
             log.Write(LogKind.Ok, "  " + N(rows.Count) + " تعريف بالمكتبة لـ " + q);
 
-            foreach (var r in rows.Take(3))
+            foreach (var r in rows)
             {
-                if (tried >= 3) break;
+                if (Enough()) break;
+                if (!seen.Add(r.Id)) continue;
                 ct.ThrowIfCancellationRequested();
-                tried++;
+                downloads++;
                 log.Write(LogKind.Info, "  ↓ " + r.Title + (r.Date is { } d ? "  ·  " + d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty)
                     + "  ·  " + N(r.Bytes / 1048576) + " MB");
                 IReadOnlyList<CatalogFile> files;
@@ -173,6 +203,7 @@ public static class CatalogFetcher
                     TryDelete(cab);
                     var infs = await Task.Run(() => SignedInfsFor(dir, keys, log), ct).ConfigureAwait(false);
                     if (infs.Count == 0) { log.Write(LogKind.Info, "    الحزمة ما فيها تعريف موقّع بيسمّي جهازك: تجاوزتها"); TryDelete(dir); continue; }
+                    tried++;
                     foreach (var inf in infs)
                     {
                         var x = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", inf, "/install"], TimeSpan.FromMinutes(3), ProcessRunner.Oem, ct).ConfigureAwait(false);
@@ -187,7 +218,7 @@ public static class CatalogFetcher
                 if (code is null) return WebOutcome.Gone;
                 log.Write(LogKind.Note, "    التعريف انثبّت بس الجهاز لسّا فيه مشكلة (رمز " + N(code.Value) + "): بجرّب اللي بعده");
             }
-            if (tried >= 3) break;
+            if (Enough()) break;
         }
         if (found == 0) Misses[family] = DateTime.UtcNow;
         return found == 0 ? WebOutcome.NotFound : WebOutcome.Failed;

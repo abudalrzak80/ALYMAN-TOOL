@@ -82,6 +82,13 @@ public static partial class ShopTools
 
     public static string Serialize(ShopToolFile file) => JsonSerializer.Serialize(file, Options);
 
+    /// <summary>Whether the text is a tools list at all (see <see cref="SafeFile"/>).</summary>
+    public static bool IsGood(string json)
+    {
+        try { return JsonSerializer.Deserialize<ShopToolFile>(json)?.Tools is not null; }
+        catch (JsonException) { return false; }
+    }
+
     /// <summary>Reads the file; anything odd counts as empty, and entries with a bad path are dropped.</summary>
     public static ShopToolFile Parse(string? json)
     {

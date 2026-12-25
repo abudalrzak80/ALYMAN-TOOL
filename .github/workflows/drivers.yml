@@ -1,0 +1,35 @@
+# Weekly, by hand, or when the list changes: are the chip makers' driver packages still at their addresses, still the
+# exact files that were examined, and does a real Windows accept them?
+name: Driver packages
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * 1'
+  push:
+    branches: [main]
+    paths: [next/src/Alyman.Core/Drivers/SignedPackages.cs, next/src/Alyman.Windows/SignedPackageStore.cs, next/src/Alyman.Windows/CatalogFetcher.cs, next/tests/Alyman.Windows.Tests/SignedPackageStoreTests.cs, .github/workflows/drivers.yml]
+permissions:
+  contents: read
+jobs:
+  packages:
+    name: Real packages on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Download, check and give them to Windows
+        env:
+          ALYMAN_REAL_DRIVERS: '1'
+        run: dotnet test tests/Alyman.Windows.Tests -c Release --filter "FullyQualifiedName~SignedPackageStoreTests" --logger "console;verbosity=detailed"

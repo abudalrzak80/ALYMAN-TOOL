@@ -47,7 +47,7 @@ public static class VendorSuiteStore
     }
 
     /// <summary>Downloads to a file, at most <paramref name="max"/> bytes; the final address (after redirects) must pass <paramref name="hostOk"/>.</summary>
-    private static async Task<byte[]?> DownloadAsync(Uri url, string file, long max, Func<Uri?, bool> hostOk, CancellationToken ct)
+    internal static async Task<byte[]?> DownloadAsync(Uri url, string file, long max, Func<Uri?, bool> hostOk, CancellationToken ct)
     {
         using var r = await CatalogFetcher.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!hostOk(r.RequestMessage?.RequestUri)) return null;
@@ -69,7 +69,7 @@ public static class VendorSuiteStore
         return sha.GetHashAndReset();
     }
 
-    private static bool Pinned(byte[]? hash, string expected) =>
+    internal static bool Pinned(byte[]? hash, string expected) =>
         hash is not null && CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(expected));
 
     /// <summary>

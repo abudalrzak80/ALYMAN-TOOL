@@ -59,6 +59,20 @@ public class PhoneModeTests
     [InlineData(@"USB\VID_339B&PID_107E\abc", "Honor HDB / MTP", false)]
     [InlineData(@"USB\VID_22B8&PID_2E81\abc", "Motorola", false)]
     [InlineData(@"USB\VID_2207&PID_350A\abc", "Rockchip Loader / MaskROM", true)]
+    [InlineData(@"USB\VID_2207&PID_0006\abc", "Rockchip MTP / ADB", false)]        // a tablet that is simply on, not in a flash mode
+    [InlineData(@"USB\VID_1F3A&PID_1010\abc", "Allwinner Fastboot", true)]
+    [InlineData(@"USB\VID_1F3A&PID_1000\abc", "Allwinner MTP / ADB", false)]
+    [InlineData(@"USB\VID_04E8&PID_1234\abc", "Samsung Exynos USB Boot", true)]
+    [InlineData(@"USB\VID_18D1&PID_4F00\abc", "Google Pixel ROM Recovery", true)]
+    [InlineData(@"USB\VID_0E8D&PID_6000\abc", "MediaTek Preloader", true)]
+    [InlineData(@"USB\VID_0E8D&PID_201D\abc", "MediaTek VCOM / ADB", false)]       // also used by phones that are simply on
+    [InlineData(@"USB\VID_22D9&PID_0006\abc", "Oppo / Realme Preloader (MediaTek)", true)]
+    [InlineData(@"USB\VID_0FCE&PID_ADED\abc", "Sony EDL (Qualcomm)", true)]
+    [InlineData(@"USB\VID_0FCE&PID_0DDE\abc", "Sony Fastboot", true)]
+    [InlineData(@"USB\VID_22B8&PID_2E80\abc", "Motorola Fastboot", true)]
+    [InlineData(@"USB\VID_19D2&PID_0076\abc", "ZTE Download (Qualcomm)", true)]
+    [InlineData(@"USB\VID_05AC&PID_12A8\abc", "Apple iPhone / iPad", false)]
+    [InlineData(@"USB\VID_05AC&PID_1222\abc", "Apple DFU", true)]
     [InlineData(@"USB\VID_1F3A&PID_EFE8\abc", "Allwinner FEL", true)]
     [InlineData(@"USB\VID_1B8E&PID_C003\abc", "Amlogic USB Burning", true)]
     [InlineData(@"USB\VID_12D1&PID_3609\abc", "Huawei Testpoint (USB COM 1.0)", true)]
@@ -78,6 +92,7 @@ public class PhoneModeTests
 
     [Theory]
     [InlineData(@"USB\VID_046D&PID_C52B\5&1")]   // Logitech receiver
+    [InlineData(@"USB\VID_05AC&PID_024F\5&1")]   // an Apple keyboard is not an iPhone
     [InlineData("")]
     [InlineData(null)]
     public void Ignores_non_phones(string? id) => Assert.Null(PhoneModes.Identify(id));
@@ -108,6 +123,7 @@ public class PhoneModeTests
                 // only probe PIDs that the table names explicitly is enough, but a full sweep
                 // per vendor is cheap and also proves Identify never throws
                 var m = PhoneModes.Identify(new UsbId(vid, (ushort)pid, null, ""));
+                if (vid == 0x05AC && m is null) continue;      // an Apple keyboard, mouse or webcam
                 Assert.NotNull(m);
                 if (m!.Service) Assert.False(string.IsNullOrWhiteSpace(m.HintAr), m.Label);
             }

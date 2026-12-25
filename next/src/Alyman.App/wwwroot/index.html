@@ -111,7 +111,7 @@
       </div>
       <div class="pane" data-pane="modes" hidden>
       <div class="head section-head">
-        <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فالجوال بيتعرّف من أول ثانية. من الخزنة ومجلد Drivers أولاً، وإلا من مكتبة مايكروسوفت (موقّع فقط)</p></div>
+        <div><h2>أوضاع الجوال</h2><p class="muted">تعريف كل وضع (BROM، EDL، Download، Fastboot، Diag…) جاهز بالنظام مسبقاً، فأي جوال من أي ماركة بيتعرّف من أول ثانية. من الخزنة ومجلد Drivers أولاً، وإلا من الإنترنت: مكتبة مايكروسوفت، Google، ومواقع الشركات. وما بينثبّت إلا الموقّع من مايكروسوفت أو Google</p></div>
         <button id="mode-prep" class="link">جهّز الكل</button>
       </div>
       <div id="mode-list" class="list"></div>
@@ -220,6 +220,7 @@
           <p class="muted">كل جوال انوصل بينكتب لحاله: الموديل، أوضاعه، وشو انعمل فيه. <b>محفوظ على هالكمبيوتر بس</b>، وما فيه رقم تسلسلي ولا IMEI. الزبون والشغل والسعر بتكتبهم إنت.</p></div></div>
         <div class="actions"><button id="jobs-report" class="primary">تقرير للطباعة</button><button id="jobs-export" class="link">صدّر CSV</button></div>
       </header>
+      <div id="jobs-notice" class="banner warn" hidden></div>
       <div class="jobs-bar">
         <label>من <input type="date" id="jobs-from"></label>
         <label>لـ <input type="date" id="jobs-to"></label>

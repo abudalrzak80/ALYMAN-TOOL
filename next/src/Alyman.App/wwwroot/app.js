@@ -57,7 +57,7 @@
   // ---------- words ----------
   const FAMILY = {
     Samsung: 'سامسونج', MediaTek: 'ميدياتك', Qualcomm: 'كوالكوم', Unisoc: 'يونيسوك (سبريدتروم)', Adb: 'ADB',
-    Huawei: 'هواوي', Apple: 'آبل', Mtp: 'MTP', LibUsb: 'LibUSB', UsbDk: 'UsbDk', None: '',
+    Huawei: 'هواوي', Apple: 'آبل', Mtp: 'MTP', LibUsb: 'LibUSB', UsbDk: 'UsbDk', Rockchip: 'Rockchip', None: '',
   };
   const ADB_STATE = {
     Device: ['ok', 'جاهز'], Recovery: ['info', 'ريكفري'], Sideload: ['info', 'Sideload'],
@@ -78,10 +78,17 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); } if (page === 'pc') { loadTools(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
     if (page === 'jobs') loadJobs();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
+
+  // these two lists are read when their tab is opened for the first time, not only by the full check
+  function openDriversTab() {
+    const key = $('page-drivers').querySelector('.tabs .on').dataset.tab;
+    if (key === 'modes' && !loaded.modes) loadModes();
+    if (key === 'vault' && !loaded.vault) loadVault();
+  }
 
   // ---------- tabs inside a page (the last one opened is remembered) ----------
   function showTab(bar, key) {
@@ -90,6 +97,7 @@
     for (const b of bar.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
     for (const p of page.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
     if (key === 'security' && loaded.pc) openSecurity();
+    if (page.id === 'page-drivers' && loaded.drivers) openDriversTab();
     try { localStorage.setItem('tab-' + bar.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
   }
   for (const bar of document.querySelectorAll('.tabs')) {
@@ -270,6 +278,8 @@
     try {
       const r = await call('jobs.list', { from: $('jobs-from').value, to: $('jobs-to').value });
       $('jobs-count').textContent = r.count + ' جوال';
+      $('jobs-notice').textContent = r.notice || '';
+      $('jobs-notice').hidden = !r.notice;
       fill($('jobs-list'), r.visits.length ? r.visits.map((v) => {
         const field = (name, ph, val) => h('input', { type: 'text', dir: 'auto', placeholder: ph, value: val || '', maxlength: name === 'work' ? 300 : 80, 'data-f': name,
           on: { change: (e) => saveJob(v.id, e.target.closest('.fields')) } });
@@ -562,6 +572,7 @@
 
   // ---------- drivers ----------
   async function loadModes() {
+    loaded.modes = true;
     fill($('mode-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري الفحص…'));
     try {
       const rows = await call('modes.status');
@@ -588,6 +599,7 @@
   // ---------- the Alyman driver vault ----------
   const SIG = { Whql: 'ok', Vendor: 'ok', NotSigned: 'warn' };
   async function loadVault() {
+    loaded.vault = true;
     fill($('vault-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
     try {
       const rows = await call('vault.list');
@@ -1223,7 +1235,12 @@
           { pack: 'mtk', packName: 'MediaTek', label: 'Preloader', hardwareId: 'USB\\VID_0E8D&PID_2000', ready: true },
           { pack: 'mtk', packName: 'MediaTek', label: 'BROM', hardwareId: 'USB\\VID_0E8D&PID_0003', ready: true },
           { pack: 'qc', packName: 'Qualcomm', label: 'EDL 9008', hardwareId: 'USB\\VID_05C6&PID_9008', ready: false },
-          { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true }]);
+          { pack: 'qc', packName: 'Qualcomm', label: 'Diag 9091', hardwareId: 'USB\\VID_05C6&PID_9091', ready: true },
+          { pack: 'spd', packName: 'Unisoc / SPD', label: 'Download', hardwareId: 'USB\\VID_1782&PID_4D00', ready: true },
+          { pack: 'apple', packName: 'Apple (iPhone / iPad)', label: 'DFU', hardwareId: 'USB\\VID_05AC&PID_1227', ready: true },
+          { pack: 'apple', packName: 'Apple (iPhone / iPad)', label: 'Recovery', hardwareId: 'USB\\VID_05AC&PID_1281', ready: false },
+          { pack: 'rk', packName: 'Rockchip (تابلت وبوكس)', label: 'RK3588', hardwareId: 'USB\\VID_2207&PID_350B', ready: true },
+          { pack: 'rk', packName: 'Rockchip (تابلت وبوكس)', label: 'RK3566 / RK3568', hardwareId: 'USB\\VID_2207&PID_350A', ready: true }]);
         case 'pc.problems': return ok([
           { name: 'Qualcomm HS-USB QDLoader 9008', instanceId: 'USB\\VID_05C6&PID_9008\\5&1', code: 48, meaning: 'ويندوز منع تشغيل التعريف', fix: '', phone: { brand: 'Qualcomm', mode: 'EDL 9008' }, minor: null, maker: 'Qualcomm',
             blocked: { title: 'ويندوز منع تعريف «Qualcomm HS-USB QDLoader 9008» (من Qualcomm Incorporated · v2.1.1.2 · qcusbser.sys · oem23.inf)', why: '«سلامة الذاكرة» (Memory integrity) مفعّلة، وهالتعريف مبني بطريقة قديمة ما بتتوافق معها',
@@ -1286,7 +1303,7 @@
             { published: 'oem31.inf', provider: 'Spreadtrum', version: '4.20.42.134', cls: 'Ports (COM)', files: ['sprdvcom.sys'], trust: 'CrossSigned', signer: 'Spreadtrum Communications Inc.', alternative: 'oem44.inf (UNISOC 4.20.48.1)', catalog: '' },
             { published: 'oem23.inf', provider: 'Qualcomm Incorporated', version: '2.1.2.2', cls: 'Ports (COM)', files: ['qcusbser.sys'], trust: 'Microsoft', signer: 'Microsoft Windows Hardware Compatibility Publisher', alternative: '', catalog: '' },
             { published: 'oem9.inf', provider: 'Xiaomi', version: '1.0.0.0', cls: 'Android ADB', files: ['WinUSB.sys'], trust: 'WindowsDriver', signer: 'Xiaomi Inc.', alternative: '', catalog: '' }] });
-        case 'jobs.list': return ok({ count: 3, visits: [
+        case 'jobs.list': return ok({ count: 3, notice: location.hash === '#notice' ? 'سجل الزبائن كان معطوب (متل انقطاع الكهربا)، ورجّعت آخر نسخة سليمة منه. المعطوب محفوظ: visits-damaged-20261225.json' : null, visits: [
           { id: 'v1', start: '2026-12-19T15:42:00', device: 'Samsung SM-A546E', modes: ['MTP / ADB / Modem', 'Download (Odin)'], done: ['فتح Chimera Tool'], open: true, customer: '', work: '', price: '' },
           { id: 'v2', start: '2026-12-19T13:10:00', device: 'Xiaomi', modes: ['MTP / ADB', 'EDL 9008'], done: ['إصلاح تعريف ✔', 'فتح UnlockTool'], open: false, customer: 'أبو محمد', work: 'سوفت + فك حساب', price: '400 TL' },
           { id: 'v3', start: '2026-12-18T18:05:00', device: 'MediaTek', modes: ['BROM'], done: ['إصلاح تعريف ✖'], open: false, customer: '', work: '', price: '' }] });

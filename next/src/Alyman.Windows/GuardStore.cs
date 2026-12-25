@@ -21,21 +21,13 @@ public static class GuardStore
 
     public static string FilePath(string stationRoot) => Path.Combine(stationRoot, "Drivers", DriverGuard.FileName);
 
-    public static GuardFile Read(string stationRoot)
-    {
-        try { return DriverGuard.Parse(File.Exists(FilePath(stationRoot)) ? File.ReadAllText(FilePath(stationRoot)) : null); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return GuardFile.Empty; }
-    }
+    private static readonly ShopFile<GuardFile> Kept = new("حارس التعاريف", FilePath, DriverGuard.IsGood, DriverGuard.Parse, DriverGuard.Serialize);
+
+    public static GuardFile Read(string stationRoot) => Kept.Read(stationRoot);
 
     private static void Write(string stationRoot, GuardFile file)
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath(stationRoot))!);
-            string tmp = FilePath(stationRoot) + ".tmp";
-            File.WriteAllText(tmp, DriverGuard.Serialize(file));
-            File.Move(tmp, FilePath(stationRoot), overwrite: true);     // never a half-written file
-        }
+        try { Kept.Write(stationRoot, file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Warn("حارس التعاريف: ما قدرت احفظ الملف: " + e.Message); }
     }
 
@@ -60,7 +52,9 @@ public static class GuardStore
         var swapped = new List<GuardRow>();
         lock (Gate)
         {
-            var file = Read(stationRoot);
+            GuardFile file;
+            try { file = Kept.ReadToChange(stationRoot); }
+            catch (ShopFileBusyException) { return swapped; }        // looked at again with the next device
             var start = file;
             var phones = devices.Where(d => d.Phone is not null).ToList();
             var notPhones = UsbLinkReader.NotPhones(phones.Select(d => d.InstanceId));
@@ -121,7 +115,7 @@ public static class GuardStore
         var present = UsbScanner.Scan().Where(d => d.Phone is not null).ToList();
         lock (Gate)
         {
-            var file = Read(stationRoot);
+            var file = Kept.ReadToChange(stationRoot);
             var start = file;
             foreach (var d in present)
             {
@@ -142,7 +136,7 @@ public static class GuardStore
     {
         lock (Gate)
         {
-            var file = Read(stationRoot);
+            var file = Kept.ReadToChange(stationRoot);
             if (DriverGuard.Find(file, key) is null) return false;
             Write(stationRoot, DriverGuard.Forget(file, key));
             AppLog.Info("حارس التعاريف: انشال " + key);
@@ -155,7 +149,7 @@ public static class GuardStore
     {
         var d = UsbScanner.Scan().FirstOrDefault(p => p.Phone is not null && DriverGuard.Key(p.InstanceId) == key);
         if (d is null || DeviceProps.Binding(d.InstanceId, d.ErrorCode) is not { } now || !DriverGuard.ShouldLearn(now)) return false;
-        lock (Gate) Write(stationRoot, DriverGuard.Learn(Read(stationRoot), key, Label(d), now, DateTime.Now));
+        lock (Gate) Write(stationRoot, DriverGuard.Learn(Kept.ReadToChange(stationRoot), key, Label(d), now, DateTime.Now));
         AppLog.Info("حارس التعاريف: صار المحفوظ لـ " + Label(d) + " هو «" + now.Description + "»");
         return true;
     }
@@ -214,7 +208,7 @@ public static class GuardStore
             }
             if (now is not null && DriverGuard.ShouldLearn(now))
             {
-                lock (Gate) Write(stationRoot, DriverGuard.Learn(Read(stationRoot), key, kept.Label, now, DateTime.Now));
+                lock (Gate) Write(stationRoot, DriverGuard.Learn(Kept.ReadToChange(stationRoot), key, kept.Label, now, DateTime.Now));
                 log.Write(LogKind.Ok, "  صار شغّال على: " + now.Description + " · " + now.Provider + " " + now.Version);
             }
         }

@@ -24,10 +24,10 @@ public static partial class Mtp
     public const string UsbClassGuid = "{36FC9E60-C465-11CF-8056-444553540000}";
 
     /// <summary>Phone makers whose USB device keys are checked for dangling filters.</summary>
-    public static IReadOnlySet<string> PhoneVids { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "04E8", "2717", "0A9D", "12D1", "22D9", "2D95", "18D1", "0E8D", "05C6", "1782", "2A70",
-    };
+    public static IReadOnlySet<string> PhoneVids { get; } = new HashSet<string>(
+        // every maker of the phone table but Apple (05AC is also its keyboards and mice), and one old MTP number
+        Devices.PhoneModes.KnownVids.Where(v => v != 0x05AC).Select(v => v.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)).Append("0A9D"),
+        StringComparer.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"^VID_([0-9A-F]{4})&", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VidKey();
@@ -118,6 +118,17 @@ public static partial class Mtp
         if (AdbId().IsMatch(all)) return BindKind.Adb;
         if (SerialId().IsMatch(all)) return BindKind.Serial;
         return BindKind.None;
+    }
+
+    /// <summary>
+    /// Safe to bind on any brand, even one not in the phone table: ADB and Fastboot are Android's own USB class, and a
+    /// device that says MS_COMP_MTP asks Windows for its MTP driver by name. A serial port or a guess from the name is not.
+    /// </summary>
+    public static bool AnyBrand(BindKind kind, IEnumerable<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return kind is BindKind.Adb or BindKind.Fastboot
+            || (kind == BindKind.Mtp && ids.Any(i => i is not null && i.Contains("MS_COMP_MTP", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>The driver description to pick inside the INF for each kind.</summary>
