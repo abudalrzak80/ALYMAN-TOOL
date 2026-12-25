@@ -59,7 +59,11 @@ public static class CatalogFetcher
         }
     }
 
-    internal static Task<string> SearchAsync(string query, CancellationToken ct) => GetAsync(DriverCatalog.SearchUrl(query), ct);
+    /// <summary>Every search of the program goes through here: about three a second, and patient when the library says that is too many.</summary>
+    private static readonly LibraryPace Pace = new(TimeSpan.FromMilliseconds(320), [.. new[] { 4, 8, 15, 30, 30 }.Select(s => TimeSpan.FromSeconds(s))]);
+
+    internal static Task<string> SearchAsync(string query, CancellationToken ct, int page = 0) =>
+        Pace.AskAsync(() => GetAsync(DriverCatalog.SearchUrl(query, page), ct), ct);
 
     /// <summary>Waits until the catalog answers again, at most this long.</summary>
     internal static async Task WaitOnlineAsync(TimeSpan most, CancellationToken ct)
@@ -83,7 +87,7 @@ public static class CatalogFetcher
     /// <summary>One page of a search, from 0.</summary>
     internal static async Task<Alyman.Core.Pc.CatalogPage> SearchPageAsync(string query, int page, CancellationToken ct)
     {
-        string html = await GetAsync(DriverCatalog.SearchUrl(query, page), ct).ConfigureAwait(false);
+        string html = await SearchAsync(query, ct, page).ConfigureAwait(false);
         var rows = DriverCatalog.ParseSearch(html);
         return new(rows, DriverCatalog.Total(html, rows.Count));
     }

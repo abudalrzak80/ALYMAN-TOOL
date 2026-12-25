@@ -84,6 +84,20 @@ public static partial class DriverCatalog
             ? Math.Max(n, onPage) : onPage;
     }
 
+    /// <summary>The page answers the search: with rows, or by saying that there are none.</summary>
+    public static bool IsAnswer(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        return html.Contains("_searchDuration\"", StringComparison.Ordinal) || html.Contains("_noResultText\"", StringComparison.Ordinal) || RowId().IsMatch(html);
+    }
+
+    /// <summary>The page that refuses a search: too many came in a short time.</summary>
+    public static bool IsBusy(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        return html.Contains("_searchThrottled\"", StringComparison.Ordinal);
+    }
+
     /// <summary>The form body DownloadDialog.aspx takes for one update.</summary>
     public static string DownloadForm(string updateId)
     {

@@ -57,6 +57,34 @@ public sealed class PcCatalogTests
         Assert.All(found, f => { Assert.Equal("Net", f.Class); Assert.Equal(UpdateAdvice.Recommended, f.Advice); Assert.Equal(DriverSource.Catalog, f.Source); Assert.NotEmpty(f.NewVersion); });
     }
 
+    /// <summary>The library refuses questions that come too fast; a whole laptop after a format asks for hundreds of pages.</summary>
+    [Fact]
+    public async Task A_laptop_without_any_driver_is_answered_to_the_last_part()
+    {
+        if (!Asked) return;
+        static PcPart Pci(string name, string chip, string subsys, string rev) =>
+            Missing(name, @"PCI\" + chip + "&SUBSYS_" + subsys + "&REV_" + rev, @"PCI\" + chip + "&SUBSYS_" + subsys, @"PCI\" + chip + "&REV_" + rev, @"PCI\" + chip);
+        PcPart[] parts =
+        [
+            Pci("LAN", "VEN_10EC&DEV_8168", "E0001458", "16"), Pci("LAN Intel", "VEN_8086&DEV_15BC", "860F1043", "10"), Pci("WiFi Intel", "VEN_8086&DEV_2723", "00848086", "1A"),
+            Pci("WiFi Realtek", "VEN_10EC&DEV_C821", "C82110EC", "00"), Pci("WiFi Broadcom", "VEN_14E4&DEV_43A0", "061914E4", "03"), Pci("WiFi MediaTek", "VEN_14C3&DEV_7961", "796114C3", "00"),
+            Pci("Intel HD 630", "VEN_8086&DEV_5912", "D0001458", "04"), Pci("GTX 1050 Ti", "VEN_10DE&DEV_1C82", "37471458", "A1"), Pci("RX 580", "VEN_1002&DEV_67DF", "E3871DA2", "E7"),
+            Pci("Intel ME", "VEN_8086&DEV_A2BA", "50011458", "00"), Pci("Intel SMBus", "VEN_8086&DEV_A2A3", "50011458", "00"), Pci("Card reader", "VEN_10EC&DEV_522A", "387A17AA", "01"),
+            Pci("none 1", "VEN_1022&DEV_1484", "14841022", "00"), Pci("none 2", "VEN_1217&DEV_8621", "00021179", "01"), Pci("none 3", "VEN_168C&DEV_0036", "0300168C", "01"),
+            Missing("USB LAN", @"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153"), Missing("Bluetooth", @"USB\VID_8087&PID_0026&REV_0002", @"USB\VID_8087&PID_0026"),
+            Missing("CH340", @"USB\VID_1A86&PID_7523&REV_0264", @"USB\VID_1A86&PID_7523"),
+            Missing("Sound", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_1458A182&REV_1003", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_1458A182"),
+        ];
+        var log = new Log();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var scan = await PcCatalog.ScanAsync(parts, log, CancellationToken.None);
+        Console.WriteLine("whole laptop: " + scan?.Found.Count + " of " + parts.Length + " in " + clock.Elapsed.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " s");
+        foreach (var f in scan?.Found ?? []) Console.WriteLine("  " + f.Device + "  " + f.NewVersion + "  " + f.Class);
+        Assert.NotNull(scan);
+        Assert.Equal(0, scan.Value.Unanswered);
+        Assert.True(scan.Value.Found.Count >= 12, "only " + scan.Value.Found.Count);
+    }
+
     [Fact]
     public async Task A_real_package_is_downloaded_checked_and_accepted_by_windows()
     {
