@@ -35,8 +35,8 @@ public sealed class SafeFileTests : IDisposable
     public void A_damaged_log_comes_back_from_its_last_copy_and_is_kept_aside(string damage)
     {
         Write(199, Now);
-        Write(200, Now.AddMinutes(20));         // keeps the 199 as "last" and as the day's copy
-        Write(201, Now.AddMinutes(40));         // keeps the 200 as "last"
+        Write(200, Now.AddMinutes(20));         // keeps the 199 as the day's copy, and itself as "last"
+        Write(201, Now.AddMinutes(40));         // itself as "last"
         byte[] whole = File.ReadAllBytes(File_);
         byte[] bad = damage switch { "zeros" => new byte[whole.Length], "cut" => whole[..(whole.Length / 2)], "empty" => [], _ => "{\"x\":1}"u8.ToArray() };
         File.WriteAllBytes(File_, bad);
@@ -44,10 +44,20 @@ public sealed class SafeFileTests : IDisposable
         var r = Read(Now.AddMinutes(41));
 
         Assert.Equal(SafeState.Restored, r.State);
-        Assert.Equal(200, Count(r));
+        Assert.Equal(201, Count(r));                                    // not one visit is missing
         Assert.Equal(bad, File.ReadAllBytes(r.Aside!));                 // nothing thrown away
-        Assert.Equal(200, Count(Read(Now.AddMinutes(42))));             // and it is the file again
+        Assert.Equal(201, Count(Read(Now.AddMinutes(42))));             // and it is the file again
         Assert.Equal(SafeState.Good, Read(Now.AddMinutes(42)).State);
+    }
+
+    [Fact]
+    public void The_very_first_write_already_has_a_copy()
+    {
+        Write(1, Now);
+        File.WriteAllBytes(File_, new byte[300]);
+        var r = Read(Now.AddMinutes(1));
+        Assert.Equal(SafeState.Restored, r.State);
+        Assert.Equal(1, Count(r));
     }
 
     [Fact]

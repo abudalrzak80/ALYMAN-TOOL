@@ -188,24 +188,31 @@ public static class PcRepair
     private static JobResult WindowsUpdateReset(IJobLog log, CancellationToken ct)
     {
         string[] services = ["wuauserv", "bits", "cryptsvc", "msiserver"];
-        foreach (var s in services) log.Write(LogKind.Info, "إيقاف " + s + ": " + StopService(s));
         bool ok = true;
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        foreach (var dir in new[] { Path.Combine(win, "SoftwareDistribution"), Path.Combine(win, "System32", "catroot2") })
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            string bak = dir + ".alyman-old";
-            try
+            foreach (var s in services) log.Write(LogKind.Info, "إيقاف " + s + ": " + StopService(s));
+            foreach (var dir in new[] { Path.Combine(win, "SoftwareDistribution"), Path.Combine(win, "System32", "catroot2") })
             {
-                if (Directory.Exists(bak)) Directory.Delete(bak, recursive: true);
-                if (Directory.Exists(dir)) { Directory.Move(dir, bak); log.Write(LogKind.Ok, Path.GetFileName(dir) + ": ويندوز سيبنيه من جديد"); }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                ok = false; log.Write(LogKind.Bad, Path.GetFileName(dir) + ": " + e.Message);
+                ct.ThrowIfCancellationRequested();
+                string bak = dir + ".alyman-old";
+                try
+                {
+                    if (Directory.Exists(bak)) Directory.Delete(bak, recursive: true);
+                    if (Directory.Exists(dir)) { Directory.Move(dir, bak); log.Write(LogKind.Ok, Path.GetFileName(dir) + ": ويندوز سيبنيه من جديد"); }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    ok = false; log.Write(LogKind.Bad, Path.GetFileName(dir) + ": " + e.Message);
+                }
             }
         }
-        foreach (var s in services) log.Write(LogKind.Info, "تشغيل " + s + ": " + StartService(s));
+        finally
+        {
+            // also when it is stopped half way: Windows is never left without these services
+            foreach (var s in services) log.Write(LogKind.Info, "تشغيل " + s + ": " + StartService(s));
+        }
         log.Write(LogKind.Note, "أعد تشغيل الكمبيوتر ثم: الإعدادات ← Windows Update ← التحقق من وجود تحديثات");
         return JobResult.Done(ok, restart: true);
     }

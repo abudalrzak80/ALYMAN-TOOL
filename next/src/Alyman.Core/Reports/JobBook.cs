@@ -39,7 +39,7 @@ public static class JobBook
     private static bool SameModel(string a, string b) => a.Length == 0 || b.Length == 0 || a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Names of a chip or of Android itself: any brand shows them in a flash mode.</summary>
-    private static bool AnyBrand(string brand) => brand is "" or "Qualcomm" or "MediaTek" or "Android" or "Google" or "Unisoc/SPD" or "Rockchip";
+    private static bool AnyBrand(string brand) => brand is "" or "Qualcomm" or "MediaTek" or "Android" or "Google" or "Google Pixel" or "Unisoc/SPD" or "Rockchip" or "Allwinner" or "Amlogic";
 
     /// <summary>A Xiaomi that shows as "Android" in Fastboot is still that Xiaomi; a Xiaomi after a Samsung is another customer's phone.</summary>
     private static bool SameBrand(string a, string b) => AnyBrand(a) || AnyBrand(b) || a.Equals(b, StringComparison.OrdinalIgnoreCase);

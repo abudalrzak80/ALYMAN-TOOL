@@ -117,24 +117,36 @@ public static class SafeFile
         return new SafeText(SafeState.Lost, null, aside);
     }
 
-    /// <summary>Keeps copies of the file as it is now (when it is good and they are due), then puts the new text in its place.</summary>
+    /// <summary>
+    /// Puts the new text in the file's place. Before it, once a day, a copy of the file as it was (when it is good);
+    /// after it the "last" copy, when that one is older than <see cref="LastEvery"/>: so a copy exists from the first write on.
+    /// </summary>
     public static void Write(string path, string copies, string text, Func<string, bool> isGood, DateTime now)
     {
         ArgumentNullException.ThrowIfNull(isGood);
         ArgumentNullException.ThrowIfNull(text);
-        try { KeepCopies(path, copies, isGood, now); }
-        catch (Exception e) when (IsIo(e)) { }                  // a copy that failed never stops the work itself
+        // a copy that failed never stops the work itself
+        try { KeepDay(path, copies, isGood, now); }
+        catch (Exception e) when (IsIo(e)) { }
         Put(path, text);
+        try { KeepLast(path, copies, text, isGood, now); }
+        catch (Exception e) when (IsIo(e)) { }
     }
 
-    private static void KeepCopies(string path, string copies, Func<string, bool> isGood, DateTime now)
+    private static void KeepDay(string path, string copies, Func<string, bool> isGood, DateTime now)
     {
-        string day = Copy(copies, path, now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)), last = Copy(copies, path, "last");
-        bool dayDue = !File.Exists(day);
-        bool lastDue = !File.Exists(last) || (now - File.GetLastWriteTime(last)).Duration() >= LastEvery;
-        if (!dayDue && !lastDue || Text(path) is not { } text || !Good(text, isGood)) return;
-        if (dayDue) { Put(day, text); Prune(Days(path, copies), KeepDays); }
-        if (lastDue) { Put(last, text); File.SetLastWriteTime(last, now); }
+        string day = Copy(copies, path, now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+        if (File.Exists(day) || Text(path) is not { } text || !Good(text, isGood)) return;
+        Put(day, text);
+        Prune(Days(path, copies), KeepDays);
+    }
+
+    private static void KeepLast(string path, string copies, string text, Func<string, bool> isGood, DateTime now)
+    {
+        string last = Copy(copies, path, "last");
+        if (File.Exists(last) && (now - File.GetLastWriteTime(last)).Duration() < LastEvery || !Good(text, isGood)) return;
+        Put(last, text);
+        File.SetLastWriteTime(last, now);
     }
 
     /// <summary>Written whole and flushed to the disk itself, then moved into place in one step: never half a file.</summary>
