@@ -132,7 +132,7 @@ public sealed class NetStickStoreTests
             Console.WriteLine($"read in {clock.ElapsedMilliseconds} ms: {ten.Count} drivers, {ten.SelectMany(d => d.Ids).Distinct(StringComparer.OrdinalIgnoreCase).Count()} IDs for Windows 10");
             var eleven = NetStickDoctor.ReadDrivers(stick, 26200);
             foreach (var (name, build, id) in Common)
-                Assert.True(NetStickDoctor.For(Missing(id, id.Split("&SUBSYS")[0]), build < 22000 ? ten : eleven).Count > 0, name);
+                Assert.True(NetStickDoctor.For(Missing(AllIds(id)), build < 22000 ? ten : eleven).Count > 0, name);
 
             var refused = new List<string>();
             clock.Restart();
@@ -164,13 +164,20 @@ public sealed class NetStickStoreTests
         finally { Clean(root); }
     }
 
-    /// <summary>Cards every shop meets, each with a real board's own number.</summary>
+    /// <summary>The IDs Windows gives one card, the most exact first: some packages (Intel I225) name a card only together with its revision.</summary>
+    private static string[] AllIds(string full)
+    {
+        string noRev = full.Split("&REV_")[0], chip = noRev.Split("&SUBSYS_")[0];
+        return new[] { full, noRev, chip + full[noRev.Length..], chip }.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>Cards every shop meets, each with a real board's own number and revision.</summary>
     private static readonly (string Name, int Build, string Id)[] Common =
     [
-        ("Realtek LAN", 19045, @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458"), ("Realtek LAN 11", 26200, @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458"), ("Realtek 2.5G", 19045, @"PCI\VEN_10EC&DEV_8125&SUBSYS_7D251462"),
-        ("Intel I219", 19045, @"PCI\VEN_8086&DEV_15BC&SUBSYS_860F1043"), ("Intel I225", 19045, @"PCI\VEN_8086&DEV_15F3&SUBSYS_00008086"), ("Intel AX200", 19045, @"PCI\VEN_8086&DEV_2723&SUBSYS_00848086"),
-        ("Intel AX201", 19045, @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086"), ("Intel AX211 11", 26200, @"PCI\VEN_8086&DEV_51F0&SUBSYS_00908086"), ("USB LAN", 19045, @"USB\VID_0BDA&PID_8153"),
-        ("USB Wi-Fi Realtek", 19045, @"USB\VID_0BDA&PID_B812"), ("USB Wi-Fi Realtek N", 19045, @"USB\VID_0BDA&PID_8179"),
+        ("Realtek LAN", 19045, @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458&REV_16"), ("Realtek LAN 11", 26200, @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458&REV_16"), ("Realtek 2.5G", 19045, @"PCI\VEN_10EC&DEV_8125&SUBSYS_7D251462&REV_05"),
+        ("Intel I219", 19045, @"PCI\VEN_8086&DEV_15BC&SUBSYS_860F1043&REV_10"), ("Intel I225", 19045, @"PCI\VEN_8086&DEV_15F3&SUBSYS_00008086&REV_03"), ("Intel AX200", 19045, @"PCI\VEN_8086&DEV_2723&SUBSYS_00848086&REV_1A"),
+        ("Intel AX201", 19045, @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20"), ("Intel AX211 11", 26200, @"PCI\VEN_8086&DEV_51F0&SUBSYS_00908086&REV_01"), ("USB LAN", 19045, @"USB\VID_0BDA&PID_8153&REV_3100"),
+        ("USB Wi-Fi Realtek", 19045, @"USB\VID_0BDA&PID_B812&REV_0210"), ("USB Wi-Fi Realtek N", 19045, @"USB\VID_0BDA&PID_8179&REV_0000"),
     ];
 
     /// <summary>A device node with a network card's IDs and nothing behind it.</summary>
