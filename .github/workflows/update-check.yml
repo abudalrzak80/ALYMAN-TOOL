@@ -10,12 +10,16 @@ on:
       from:
         description: 'Start from this version, e.g. v11.41.0 (empty: the one before the latest)'
         required: false
+      page:
+        description: 'Try the window of that version instead (tools/page-test.ps1)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   update:
     name: The version before takes the new one
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: (github.event_name == 'workflow_dispatch' && !inputs.page) || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -62,3 +66,27 @@ jobs:
           Get-Process ALYMAN -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $done) { throw "$from did not become $latest by itself" }
           "UPDATED from $from to $latest in $([int]$clock.Elapsed.TotalSeconds) s"
+
+  page:
+    name: The window of a published version (${{ matrix.part }})
+    if: github.event_name == 'workflow_dispatch' && inputs.page
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [quick, stuck, folder, crash]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Try its window
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          FROM: ${{ inputs.from }}
+        run: |
+          if ($env:FROM -notmatch '^v\d+\.\d+\.\d+$') { throw 'say which version' }
+          gh release download $env:FROM --repo $env:UPDATES_REPO --pattern ALYMAN.exe --dir exe
+          ./next/tools/page-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Only ${{ matrix.part }}
