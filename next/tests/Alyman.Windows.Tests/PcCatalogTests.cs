@@ -6,6 +6,7 @@ using Alyman.Windows;
 namespace Alyman.Windows.Tests;
 
 /// <summary>The PC's own parts on a real Windows; and, where it is asked for, the real library and its real packages.</summary>
+[Collection("the driver store of this Windows")]      // one after the other: each looks at what it added there
 public sealed class PcCatalogTests
 {
     private sealed class Log : IJobLog

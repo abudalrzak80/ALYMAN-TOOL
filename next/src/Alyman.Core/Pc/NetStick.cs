@@ -229,14 +229,15 @@ public static partial class NetStick
     [GeneratedRegex(@"^[ \t]*DriverVer[ \t]*=[ \t]*(?<m>\d{1,2})/(?<d>\d{1,2})/(?<y>\d{4})(?:[ \t]*,[ \t]*(?<v>[0-9.]+))?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex DriverVer();
 
-    /// <summary>The date and version the INF gives its driver.</summary>
+    /// <summary>The date and version the INF gives its driver; the version as Windows writes it, "10.080.50.0407" being 10.80.50.407.</summary>
     public static (DateTime Date, string Version) DriverVersion(string infText)
     {
         var m = DriverVer().Match(infText ?? string.Empty);
         if (!m.Success) return (DateTime.MinValue, string.Empty);
         int N(string g) => int.Parse(m.Groups[g].Value, CultureInfo.InvariantCulture);
-        try { return (new DateTime(N("y"), N("m"), N("d"), 0, 0, 0, DateTimeKind.Unspecified), m.Groups["v"].Value); }
-        catch (ArgumentOutOfRangeException) { return (DateTime.MinValue, m.Groups["v"].Value); }
+        string version = string.Join('.', m.Groups["v"].Value.Split('.', StringSplitOptions.RemoveEmptyEntries).Select(n => n.TrimStart('0') is { Length: > 0 } t ? t : "0"));
+        try { return (new DateTime(N("y"), N("m"), N("d"), 0, 0, 0, DateTimeKind.Unspecified), version); }
+        catch (ArgumentOutOfRangeException) { return (DateTime.MinValue, version); }
     }
 
     /// <summary>A USB Wi-Fi adapter that still shows itself as a CD with its driver on it: it becomes a network card once that "CD" is ejected.</summary>

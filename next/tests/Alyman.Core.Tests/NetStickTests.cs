@@ -46,6 +46,8 @@ public sealed class NetStickTests
         Assert.Null(NetStick.Rank(ten, Part("PCI", "", 28, @"PCI\VEN_10EC&DEV_8168&SUBSYS_11111111&REV_15", @"PCI\VEN_10EC&DEV_8168&REV_15", @"PCI\VEN_10EC&DEV_8168", @"PCI\CC_0200")));
         Assert.Equal((new DateTime(2024, 5, 24), "10.72.524.2024"), NetStick.DriverVersion(Inf));
         Assert.Equal((DateTime.MinValue, ""), NetStick.DriverVersion("DriverVer = 99/99/2020"));
+        Assert.Equal((new DateTime(2026, 4, 7), "10.80.50.407"), NetStick.DriverVersion("[Version]\r\nDriverVer = 04/07/2026,10.080.50.0407\r\n"));
+        Assert.Equal("6.0.0.10", NetStick.DriverVersion("DriverVer=1/2/2020 , 6.00.000.10").Version);
     }
 
     [Fact]

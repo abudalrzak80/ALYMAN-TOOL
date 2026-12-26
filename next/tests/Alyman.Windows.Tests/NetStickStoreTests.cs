@@ -8,6 +8,7 @@ using Alyman.Windows;
 namespace Alyman.Windows.Tests;
 
 /// <summary>The network stick from end to end; with ALYMAN_REAL_DRIVERS the real packages, on a real Windows.</summary>
+[Collection("the driver store of this Windows")]      // one after the other: each looks at what it added there
 public sealed class NetStickStoreTests
 {
     private sealed class Log : IJobLog

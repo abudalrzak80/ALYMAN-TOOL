@@ -10,6 +10,7 @@ namespace Alyman.Windows.Tests;
 /// The real packages from their real sites, given to a real Windows. Only where it is asked for (the «Driver packages»
 /// workflow, weekly): a site that is down for an hour must not stop everything else.
 /// </summary>
+[Collection("the driver store of this Windows")]      // one after the other: each looks at what it added there
 public sealed class SignedPackageStoreTests
 {
     private sealed class Log : IJobLog { public List<string> Lines { get; } = []; public void Write(LogKind kind, string text) { Lines.Add(kind + ": " + text); Console.WriteLine(text); } }

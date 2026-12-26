@@ -7,7 +7,7 @@ on:
     - cron: '37 4 * * 1'
   push:
     branches: [main]
-    paths: [next/src/Alyman.Core/Drivers/SignedPackages.cs, next/src/Alyman.Windows/SignedPackageStore.cs, next/src/Alyman.Windows/CatalogFetcher.cs, next/src/Alyman.Core/Pc/PcParts.cs, next/src/Alyman.Core/Pc/PcPartFinder.cs, next/src/Alyman.Core/Drivers/CatalogDetail.cs, next/src/Alyman.Windows/PcCatalog.cs, next/src/Alyman.Core/Drivers/LibraryPace.cs, next/src/Alyman.Core/Drivers/WindowsFit.cs, next/src/Alyman.Core/Pc/NetPackages.cs, next/src/Alyman.Core/Pc/NetStick.cs, next/src/Alyman.Windows/NetStickStore.cs, next/src/Alyman.Windows/NetStickDoctor.cs, next/tests/Alyman.Windows.Tests/NetStickStoreTests.cs, next/tests/Alyman.Windows.Tests/SignedPackageStoreTests.cs, next/tests/Alyman.Windows.Tests/PcCatalogTests.cs, .github/workflows/drivers.yml]
+    paths: [next/src/Alyman.Core/Drivers/SignedPackages.cs, next/src/Alyman.Windows/SignedPackageStore.cs, next/src/Alyman.Windows/CatalogFetcher.cs, next/src/Alyman.Core/Pc/PcParts.cs, next/src/Alyman.Core/Pc/PcPartFinder.cs, next/src/Alyman.Core/Drivers/CatalogDetail.cs, next/src/Alyman.Core/Drivers/DriverCatalog.cs, next/src/Alyman.Windows/VendorSuiteStore.cs, next/src/Alyman.Windows/PcCatalog.cs, next/src/Alyman.Core/Drivers/LibraryPace.cs, next/src/Alyman.Core/Drivers/WindowsFit.cs, next/src/Alyman.Core/Pc/NetPackages.cs, next/src/Alyman.Core/Pc/NetStick.cs, next/src/Alyman.Windows/NetStickStore.cs, next/src/Alyman.Windows/NetStickDoctor.cs, next/tests/Alyman.Windows.Tests/NetStickStoreTests.cs, next/tests/Alyman.Windows.Tests/SignedPackageStoreTests.cs, next/tests/Alyman.Windows.Tests/PcCatalogTests.cs, .github/workflows/drivers.yml]
 permissions:
   contents: read
 jobs:
