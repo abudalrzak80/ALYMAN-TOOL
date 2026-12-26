@@ -88,12 +88,13 @@ public static class MakerSite
     internal static bool Passing(Exception e) => e is IOException or OperationCanceledException
         || e is HttpRequestException h && h.HttpRequestError != HttpRequestError.NameResolutionError && (h.StatusCode is null or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout || (int)h.StatusCode >= 500);
 
-    /// <summary>The list inside a cabinet, opened by Windows itself.</summary>
-    private static async Task<string> XmlOfAsync(string cab, CancellationToken ct)
+    /// <summary>The list inside a cabinet, opened by Windows itself, which names the only file of a cabinet after the cabinet.</summary>
+    internal static async Task<string> XmlOfAsync(string cab, CancellationToken ct)
     {
         string to = cab + ".x";
         await CatalogFetcher.UnpackAsync(cab, to, ct).ConfigureAwait(false);
-        return Directory.EnumerateFiles(to, "*.xml", SearchOption.AllDirectories).FirstOrDefault() ?? throw new InvalidDataException(Path.GetFileName(cab) + ": no list inside");
+        var files = Directory.GetFiles(to, "*", SearchOption.AllDirectories);
+        return files.FirstOrDefault(f => f.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) ?? (files.Length == 1 ? files[0] : throw new InvalidDataException(Path.GetFileName(cab) + ": no list inside, " + N(files.Length) + " files"));
     }
 
     private static async Task<IReadOnlyList<MakerPackage>> DellAsync(PcModel model, string dir, CancellationToken ct)

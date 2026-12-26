@@ -34,6 +34,23 @@ public sealed class MakerStoreTests : IDisposable
         Assert.Equal(m.Maker == PcMaker.None, m.Code.Length == 0 && m.Name.Length == 0);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_list_is_read_out_of_a_cabinet_with_one_file_and_with_two(int files)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string xml = Path.Combine(_root, "The List.xml"), other = Path.Combine(_root, "readme.txt"), plan = Path.Combine(_root, "plan.ddf"), cab = Path.Combine(_root, "index.cab");
+        File.WriteAllText(xml, "<List>" + new string('x', 5000) + "</List>");
+        File.WriteAllText(other, "read me");
+        File.WriteAllLines(plan, [".Set CabinetNameTemplate=index.cab", ".Set DiskDirectoryTemplate=\"" + _root + "\"", ".Set Cabinet=on", ".Set Compress=on", .. new[] { other, xml }.Skip(2 - files).Select(f => "\"" + f + "\"")]);
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("makecab.exe", ["/F", plan]) { WorkingDirectory = _root, UseShellExecute = false, CreateNoWindow = true })!)
+            await p.WaitForExitAsync();
+        Assert.True(File.Exists(cab));
+        string got = await MakerSite.XmlOfAsync(cab, CancellationToken.None);
+        Assert.Equal(await File.ReadAllTextAsync(xml), await File.ReadAllTextAsync(got));
+    }
+
     public static TheoryData<PcMaker, string, string> Models => new() { { PcMaker.Dell, "0816", "Latitude 5490" }, { PcMaker.Dell, "", "Latitude 5490" }, { PcMaker.Hp, "8723", "HP ProBook 450 G7" }, { PcMaker.Lenovo, "20L5", "20L5CTO1WW" } };
 
     private static PcPart[] PartsOf(PcMaker maker) => maker switch
