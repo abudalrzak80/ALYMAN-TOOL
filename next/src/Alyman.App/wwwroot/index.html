@@ -156,6 +156,7 @@
         <button role="tab" data-tab="hw" class="on">العتاد والأقراص</button>
         <button role="tab" data-tab="faults">الأعطال<span class="tab-n" id="tab-n-faults" hidden></span></button>
         <button role="tab" data-tab="pcd">تعاريف الكمبيوتر</button>
+        <button role="tab" data-tab="netstick">فلاشة الشبكة</button>
         <button role="tab" data-tab="ready">جاهزية التفليش</button>
         <button role="tab" data-tab="tools">أدوات الإصلاح</button>
         <button role="tab" data-tab="security">الحماية<span class="tab-n" id="tab-n-security" hidden></span></button>
@@ -186,6 +187,13 @@
       <div id="pcd-links" class="vendor-links"></div>
       <div id="pcd-list" class="list"></div>
       <div class="actions cln-actions" id="pcd-actions" hidden><button id="pcd-apply" class="primary">ثبّت المحدد</button><span class="muted" id="pcd-count"></span></div>
+      </div>
+      <div class="pane" data-pane="netstick" hidden>
+      <div class="head section-head">
+        <div><h2>فلاشة تعاريف الشبكة والواي فاي</h2><p class="muted">لكمبيوتر زبون تفرمت وما عليه إنترنت: فلاشة عليها البرنامج وتعاريف كروت الشبكة والواي فاي من مكتبة مايكروسوفت. عند الزبون: افتح مجلد <bdi dir="ltr">ALYMAN-NET</bdi> وشغّل البرنامج، بيعرف الكرت وبيركّب تعريفه لحاله بلا إنترنت. وإذا طلع كرت مو موجود عليها، بيتسجّل عالفلاشة، ولما تجدّدها هون بينجاب تعريفه</p></div>
+        <button id="net-refresh" class="link">حدّث الأقراص</button>
+      </div>
+      <div id="net-list" class="list"></div>
       </div>
       <div class="pane" data-pane="ready" hidden>
       <h2 class="section">جاهزية ويندوز للتفليش</h2>

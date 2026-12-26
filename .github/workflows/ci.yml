@@ -95,7 +95,16 @@ jobs:
         run: dotnet build Alyman.sln -c Release
 
       - name: Unit tests
+        env:
+          ALYMAN_SHOTS: ${{ runner.temp }}/shots
         run: dotnet test Alyman.sln -c Release --no-build --logger "console;verbosity=normal"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: stick-windows
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
 
       # a whole-PC «scan for hardware changes» froze the mouse for seconds at every phone: never in automatic paths
       - name: No whole-PC device rescan where ALYMAN acts by itself
@@ -161,7 +170,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, trial, link]
+        part: [rest, trial, link, stick]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -177,8 +186,13 @@ jobs:
         shell: pwsh
         run: ./next/tools/link-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
 
+      - name: The network stick
+        if: matrix.part == 'stick'
+        shell: pwsh
+        run: ./next/tools/stick-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
+
       - name: Measure
-        if: matrix.part != 'link'
+        if: matrix.part == 'rest' || matrix.part == 'trial'
         shell: pwsh
         run: ./next/tools/idle-cost.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Part ${{ matrix.part }} -Shot "$env:RUNNER_TEMP/window.png"
 

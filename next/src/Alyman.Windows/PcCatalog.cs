@@ -41,8 +41,11 @@ public static partial class PcCatalog
         finally { Gate.Release(); }
     }
 
-    private static PcPartFinder Finder() => new(CatalogFetcher.Build, MaxBytes,
+    private static PcPartFinder Finder(int? build = null) => new(build ?? CatalogFetcher.Build, MaxBytes,
         (q, page, ct) => Ask(() => CatalogFetcher.SearchPageAsync(q, page, ct), ct), (id, ct) => Ask(() => CatalogFetcher.DetailAsync(id, ct), ct));
+
+    /// <summary>The library's driver for a part of another PC, with that PC's Windows.</summary>
+    internal static Task<(CatalogRow Row, CatalogDetail Detail)?> FindForAsync(PcPart part, int build, CancellationToken ct) => Finder(build).FindAsync(part, ct);
 
     /// <summary>Gives one part that has no working driver the library's one for it.</summary>
     /// <param name="check">Reads the part again after an install: its problem code, null when it is gone.</param>
@@ -210,7 +213,7 @@ public static partial class PcCatalog
     }
 
     /// <summary>Installs one package, reads its parts back, and takes it out again when a part that worked no longer does.</summary>
-    private static async Task<(bool Ok, bool Restart)> PutAsync(Package p, IJobLog log)
+    internal static async Task<(bool Ok, bool Restart)> PutAsync(Package p, IJobLog log)
     {
         log.Write(LogKind.Progress, "تثبيت: " + p.Update.Device + "…"
             + (p.Update.Class.Equals("Display", StringComparison.OrdinalIgnoreCase) ? " (الشاشة ممكن تسودّ كم ثانية، عادي)" : p.Update.Class.Equals("Net", StringComparison.OrdinalIgnoreCase) ? " (الإنترنت ممكن يفصل لحظة، عادي)" : string.Empty));

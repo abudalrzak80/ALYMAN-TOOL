@@ -150,6 +150,7 @@ internal sealed class Bridge : IDisposable
                 "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),
                 "vault.inbox" => OpenInbox(),
                 "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.Targets(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
+                "netstick.targets" => await Task.Run(() => new { targets = NetStickStore.Targets(), need = NetStickStore.Need() + NetStick.Margin, packages = NetPackages.All.Count }, ct).ConfigureAwait(false),
                 "kit.status" => await Task.Run(KitStatus, ct).ConfigureAwait(false),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
                 "phone.identify" => Mtp.IsValidInstanceId(Str(args, "instanceId"))
@@ -423,6 +424,9 @@ internal sealed class Bridge : IDisposable
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
             "kit.create" => ShopKit.IsDriveRoot(arg)
                 ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, arg, log, ct)
+                : throw new BridgeException("قرص غير صالح"),
+            "netstick.create" => ShopKit.IsDriveRoot(arg)
+                ? (log, ct) => NetStickStore.CreateAsync(_stationRoot, arg, log, ct)
                 : throw new BridgeException("قرص غير صالح"),
             "kit.restore" => ShopKitStore.Read(_stationRoot) is not null
                 ? (log, ct) => ShopKitStore.RestoreAsync(_stationRoot, log, ct)

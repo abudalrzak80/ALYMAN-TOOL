@@ -13,6 +13,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Alyman.Windows.Tests" />
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <!-- Silent updates: the release workflow passes the feed URL and the public key (repository variables).
@@ -22,7 +23,7 @@
     <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Alyman.Core\Alyman.Core.csproj" />

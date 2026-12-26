@@ -154,12 +154,12 @@ public static class CatalogFetcher
     }
 
     /// <summary>Unpacks a driver package into a new folder.</summary>
-    internal static async Task UnpackAsync(string cab, string dir, CancellationToken ct)
+    internal static async Task UnpackAsync(string cab, string dir, CancellationToken ct, bool keep = false)
     {
         TryDelete(dir);
         Directory.CreateDirectory(dir);
         await ProcessRunner.RunAsync(Sys("expand.exe"), ["-F:*", cab, dir], TimeSpan.FromMinutes(20), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        TryDelete(cab);
+        if (!keep) TryDelete(cab);
     }
 
     /// <summary>INF files in the unpacked package that name this device and whose own .cat is signed by Microsoft.</summary>

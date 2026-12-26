@@ -12,6 +12,8 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--new-backup-key") { AppUpdate.WriteNewKey(spare: true); return; }
         // ALYMAN.exe --selftest [report.json]: no window, no single-instance lock; the exit code says whether any part broke
         if (args.Length >= 1 && args[0] == Alyman.Core.Pc.SelfTest.Arg) { Environment.ExitCode = SelfTestRunner.RunFromCommandLine(args); return; }
+        // started from the network stick, on a customer's PC: its own small window, and nothing of it stays on that PC
+        if (NetStickDoctor.StickOf(Environment.ProcessPath) is { } stick) { RunStick(stick); return; }
         // the new version, started from ALYMAN.exe.next at a restart: put itself in place, then start that copy
         if (args.Length >= 2 && args[0] == Updater.ApplyArg) { ApplyUpdate(args); return; }
 
@@ -65,6 +67,20 @@ internal static class Program
             }
         }
         Application.Run(new MainForm(onTrial, tray));
+        AppLog.Info("إغلاق");
+    }
+
+    private static void RunStick(string stick)
+    {
+        using var single = SingleInstance.TryTake(@"Local\ALYMAN-NET-stick", TimeSpan.Zero);
+        if (single is null) return;                                                  // its window is open already
+        AppLog.Start(Path.Combine(stick, Alyman.Core.Pc.NetStick.LogsName));         // on the stick or, when that is write-protected, nowhere
+        AppLog.Info($"فلاشة الشبكة v{AppUpdate.Current.ToString(3)} ({Environment.OSVersion.VersionString})");      // not whose PC it is
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => AppLog.Error("خطأ بنافذة الفلاشة", e.Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { AppLog.Error("خطأ في مهمة خلفية", e.Exception); e.SetObserved(); };
+        Application.Run(new NetStickForm(stick));
+        NetStickDoctor.LeaveNothing();
         AppLog.Info("إغلاق");
     }
 

@@ -61,7 +61,8 @@ public static partial class WindowsFit
         if (m.Groups["type"].Value is { Length: > 0 } t && t.TrimStart('0', 'x', 'X') is not ("1" or "")) return null;      // 1 = a workstation; servers only: not this one
         int major = Num(m.Groups["major"]), minor = Num(m.Groups["minor"]), first = Num(m.Groups["build"]);
         if (major > 10 || major == 10 && minor > 0 || major == 10 && first > build) return null;
-        return ((long)major << 40) + ((long)minor << 32) + first;
+        bool client = m.Groups["type"].Value.TrimStart('0', 'x', 'X') == "1";      // of two alike, the one that names workstations: Intel lists its laptop cards only there
+        return ((long)major << 48) + ((long)minor << 40) + ((long)first << 1) + (client ? 1 : 0);
     }
 
     /// <summary>
@@ -85,6 +86,28 @@ public static partial class WindowsFit
             if (best is not null && Names(best)) return true;
         }
         return !named;
+    }
+
+    /// <summary>
+    /// The hardware IDs the INF has a driver for on a 64-bit Windows of this build, whole and exactly as written: a
+    /// package made for one brand's computers names the chip only together with that brand, and is for no other card.
+    /// </summary>
+    public static IReadOnlySet<string> IdsFor(string infText, int build)
+    {
+        ArgumentNullException.ThrowIfNull(infText);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sections = Sections(infText);
+        if (!sections.TryGetValue("Manufacturer", out var makers)) return ids;
+        foreach (var line in makers)
+        {
+            string[] parts = line[(line.IndexOf('=', StringComparison.Ordinal) + 1)..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            string? best = parts.Skip(1).Select(d => (Decoration: d, Rank: RankOf(d, build))).Where(x => x.Rank is not null).OrderByDescending(x => x.Rank).Select(x => x.Decoration).FirstOrDefault();
+            if (best is null || !sections.TryGetValue(parts[0].Trim('"') + "." + best, out var models)) continue;
+            foreach (var m in models)      // %name% = install section, hardware ID, compatible ID…
+                foreach (var id in m[(m.IndexOf('=', StringComparison.Ordinal) + 1)..].Split(',', StringSplitOptions.TrimEntries).Skip(1))
+                    if (id.Trim('"') is { Length: > 0 } x && x.Contains('\\', StringComparison.Ordinal)) ids.Add(x);
+        }
+        return ids;
     }
 
     /// <summary>The INF's sections and their lines, without comments. A section that appears twice is one section.</summary>

@@ -166,6 +166,24 @@ public static class ShopKitStore
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
     private static string Gb(long b) => (b / 1073741824.0).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
 
+    /// <summary>
+    /// A virus on this PC would travel on the USB drive to the next one: nothing is written there until Defender says
+    /// this PC is clean. Says why and what to do when it is not.
+    /// </summary>
+    internal static async Task<bool> CleanAsync(string what, string why, IJobLog log, CancellationToken ct)
+    {
+        var infected = await Task.Run(DefenderReader.ActiveInfections, ct).ConfigureAwait(false);
+        if (infected.Count == 0) return true;
+        log.Write(LogKind.Bad, "ما رح اعمل " + what + ": في فيروس حقيقي لسّا على هالكمبيوتر، " + why);
+        foreach (var t in infected)
+        {
+            log.Write(LogKind.Bad, "  " + t.Latest.Name + "  (" + t.Latest.Status + ")" + (t.Latest.Active ? "  · Defender بيعتبره نشط" : string.Empty));
+            foreach (var f in t.Unresolved.Take(10)) log.Write(LogKind.Warn, "    لسّا موجود وما انتظّف: " + f);
+        }
+        log.Write(LogKind.Note, "نضّف الكمبيوتر أول: «أمان ويندوز ← خيارات الفحص ← Microsoft Defender Offline»، بعدين فحص كامل. وبعدها جرّب " + what + " من جديد");
+        return false;
+    }
+
     // ---------- on the old PC ----------
 
     public static async Task<JobResult> CreateAsync(string stationRoot, string driveRoot, IJobLog log, CancellationToken ct)
@@ -175,19 +193,7 @@ public static class ShopKitStore
         if (target is null) { log.Write(LogKind.Bad, "القرص مش موجود أو مش جاهز: وصّل الفلاشة وحدّث القائمة"); return JobResult.Done(false); }
         log.Write(LogKind.Head, "حقيبة نقل المحل ← " + target.Root);
 
-        // a virus on this PC would travel in the kit's tools to the next one: no kit until it is clean
-        var infected = await Task.Run(DefenderReader.ActiveInfections, ct).ConfigureAwait(false);
-        if (infected.Count > 0)
-        {
-            log.Write(LogKind.Bad, "ما رح اعمل الحقيبة: في فيروس حقيقي لسّا على هالكمبيوتر، وممكن ينتقل مع الأدوات للكمبيوتر الجديد");
-            foreach (var t in infected)
-            {
-                log.Write(LogKind.Bad, "  " + t.Latest.Name + "  (" + t.Latest.Status + ")" + (t.Latest.Active ? "  · Defender بيعتبره نشط" : string.Empty));
-                foreach (var f in t.Unresolved.Take(10)) log.Write(LogKind.Warn, "    لسّا موجود وما انتظّف: " + f);
-            }
-            log.Write(LogKind.Note, "نضّف الكمبيوتر أول: «أمان ويندوز ← خيارات الفحص ← Microsoft Defender Offline»، بعدين فحص كامل. وبعدها جرّب الحقيبة من جديد");
-            return JobResult.Done(false);
-        }
+        if (!await CleanAsync("الحقيبة", "وممكن ينتقل مع الأدوات للكمبيوتر الجديد", log, ct).ConfigureAwait(false)) return JobResult.Done(false);
 
         // 1. drivers that came with the flash tools on this PC go into the vault first, so they travel with it
         log.Write(LogKind.Head, "١. تعاريف الجوالات يلي على هالكمبيوتر ← خزنة اليمان");

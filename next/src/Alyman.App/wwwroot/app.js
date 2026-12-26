@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); loadNet(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
     if (page === 'jobs') loadJobs();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
@@ -690,6 +690,33 @@
     } finally { btn.disabled = false; }
   }
   $('kit-refresh').addEventListener('click', loadKit);
+
+  // ---------- network stick: drivers for a customer's PC that has no internet ----------
+  async function loadNet() {
+    const btn = $('net-refresh'); btn.disabled = true;
+    fill($('net-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    try {
+      const r = await call('netstick.targets');
+      fill($('net-list'), r.targets.length ? r.targets.map((t) => {
+        const fits = t.made || t.freeBytes >= r.need;
+        return h('div', { class: 'row' },
+          h('span', { class: 'dot ' + (t.made ? 'ok' : fits ? '' : 'warn') }),
+          h('div', { class: 'body' },
+            h('div', { class: 'title' }, ltr(t.root), t.label ? ' ' : '', t.label ? ltr(t.label) : ''),
+            h('div', { class: 'sub' }, (t.kind === 'usb' ? 'فلاشة' : 'قرص') + '  ·  فاضي ', ltr(GB(t.freeBytes)),
+              t.made ? ['  ·  عليها ', ltr(String(t.packages)), ' حزمة تعاريف  ·  تاريخها ', ltr(String(t.made).slice(0, 10))] : ['  ·  بدها حوالي ', ltr(GB(r.need))]),
+            t.needs ? h('div', { class: 'hint' }, 'سجّلت ', ltr(String(t.needs)), ' كرت ما كان إله تعريف عليها: جدّدها وبينجاب') : null),
+          fits ? h('button', { class: 'link', on: { click: () => {
+            if (!window.confirm((t.made ? 'تجديد الفلاشة ' : 'تجهيز الفلاشة ') + t.root + '\n\nبينكتب عليها مجلد ALYMAN-NET بس، وملفاتك التانية ما بتنلمس.'
+              + (t.made ? '\nبينفحص يلي عليها، وبينكتب بس الناقص أو يلي تغيّر.' : '\nبينزّل ' + r.packages + ' حزمة تعاريف من مايكروسوفت. ممكن ياخد كم دقيقة.') + '\n\nمتابعة؟')) return;
+            startJob('netstick.create', t.root, 'فلاشة تعاريف الشبكة', loadNet);
+          } } }, t.made ? 'جدّد الفلاشة' : 'جهّز الفلاشة هون') : chip('warn', 'المساحة ما بتكفي'));
+      }) : h('div', { class: 'empty' }, h('b', null, 'ما في فلاشة'), 'وصّل فلاشة فاضي عليها ', ltr(GB(r.need)), ' أو أكثر واكبس «حدّث الأقراص»'));
+    } catch (e) {
+      fill($('net-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('net-refresh').addEventListener('click', loadNet);
 
   async function checkKit() {
     try {
@@ -1328,6 +1355,10 @@
         case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, targets: [
           { root: 'E:\\', label: 'SANDISK', kind: 'usb', freeBytes: 57200000000 },
           { root: 'F:\\', label: '', kind: 'usb', freeBytes: 1900000000 }] });
+        case 'netstick.targets': return ok({ need: 1100000000, packages: 85, targets: [
+          { root: 'E:\\', label: 'ALYMAN', kind: 'usb', freeBytes: 12400000000, made: '2026-12-25T21:10:00', packages: 85, needs: 1 },
+          { root: 'F:\\', label: 'KINGSTON', kind: 'usb', freeBytes: 30900000000, made: null, packages: 0, needs: 0 },
+          { root: 'G:\\', label: '', kind: 'usb', freeBytes: 210000000, made: null, packages: 0, needs: 0 }] });
         case 'kit.status': return ok({ machine: 'SHOP-OLD', windows: 'Windows 10 22H2 (build 19045)', created: '2026-12-09T20:15:00', appVersion: '11.10.0', vaultPackages: 7, drivers: true, tools: 14, needsRestore: true });
         case 'backup.list': return ok([{ name: 'ALYMAN-PC_2026-12-01_18-40', created: '2026-12-01T18:40:00', infCount: 47, bytes: 912000000 }]);
         case 'phone.shell': return ok({ code: 0, timedOut: false, lines: ['SM-A515F'] });
