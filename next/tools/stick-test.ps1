@@ -37,8 +37,10 @@ try {
   if (-not (WaitFor { (Window) -ne 0 -and [Win]::IsWindowVisible((Window)) } 60)) { throw 'the window did not open' }
   'window after {0:N1} s' -f $clock.Elapsed.TotalSeconds
   Check (WaitFor { ([Win]::Texts((Window)) -join ' ').Contains('اليمان للاتصالات') } 60) 'the first look ends'
-  $texts = [Win]::Texts((Window)); $texts | ForEach-Object { "    $_" }
-  Check (($texts -contains 'افحص من جديد') -and ($texts -contains 'كمّل باقي التعاريف')) 'it is online here: the rest of the drivers is offered'
+  # the window asks for the internet again every 5 seconds: one question that got no answer is made good by the next
+  $rest = WaitFor { $t = [Win]::Texts((Window)); ($t -contains 'افحص من جديد') -and ($t -contains 'كمّل باقي التعاريف') } 45
+  [Win]::Texts((Window)) | ForEach-Object { "    $_" }
+  Check $rest 'it is online here: the rest of the drivers is offered'
   Check (@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").Count -eq 0) 'no page and no WebView2'
   if ($Shot) {
     Add-Type -AssemblyName System.Drawing, System.Windows.Forms
