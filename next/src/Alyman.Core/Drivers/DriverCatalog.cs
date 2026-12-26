@@ -222,16 +222,24 @@ public static partial class DriverCatalog
             || subject.EndsWith("CN=Microsoft Windows", StringComparison.OrdinalIgnoreCase))
         && subject.Contains("O=Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"^\s*CatalogFile(?:\.[A-Za-z0-9_.]+)?\s*=\s*""?([^"";\s]+)""?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*CatalogFile(?:\.(?<for>[A-Za-z0-9_.]+))?\s*=\s*""?(?<name>[^"";\s]+)""?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex CatalogLine();
 
-    /// <summary>The .cat files an INF says sign it (CatalogFile, CatalogFile.NTamd64 …), bare file names only.</summary>
+    /// <summary>
+    /// The .cat file that signs an INF on a 64-bit Windows, a bare file name: CatalogFile.NTamd64 when the INF has one, else
+    /// CatalogFile.NT, else plain CatalogFile. The catalog of 32-bit Windows that comes along is not looked at by Windows, is
+    /// often missing or not Microsoft's, and says nothing about the driver this PC gets (Broadcom's Wi-Fi packages).
+    /// </summary>
     public static IReadOnlyList<string> InfCatalogs(string infText)
     {
         ArgumentNullException.ThrowIfNull(infText);
-        return CatalogLine().Matches(infText).Select(m => m.Groups[1].Value.Trim())
-            .Where(n => n.EndsWith(".cat", StringComparison.OrdinalIgnoreCase) && n.IndexOfAny(['\\', '/', ':']) < 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var all = CatalogLine().Matches(infText).Select(m => (For: m.Groups["for"].Value, Name: m.Groups["name"].Value.Trim())).ToList();
+        foreach (var platform in new[] { "NTamd64", "NT", string.Empty })
+            if (all.Any(c => c.For.Equals(platform, StringComparison.OrdinalIgnoreCase)))
+                return all.Where(c => c.For.Equals(platform, StringComparison.OrdinalIgnoreCase)).Select(c => c.Name)
+                    .Where(n => n.EndsWith(".cat", StringComparison.OrdinalIgnoreCase) && n.IndexOfAny(['\\', '/', ':']) < 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return [];
     }
 
     /// <summary>A short folder name for one device under Drivers\_Web.</summary>

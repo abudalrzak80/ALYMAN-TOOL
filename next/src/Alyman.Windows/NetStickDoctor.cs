@@ -168,25 +168,32 @@ public static class NetStickDoctor
     }
 
     /// <summary>
-    /// The program unpacks a few of its own parts into the temporary folder when it starts. They cannot go while it runs, so
-    /// Windows is told to delete them at its next start: nothing of ours stays on a customer's PC.
+    /// The program unpacks a few of its own parts into the temporary folder when it starts. What is not in use
+    /// goes now, and Windows deletes the rest at its next start: nothing of ours stays on a customer's PC.
     /// </summary>
     public static void LeaveNothing()
     {
-        string temp = Path.Combine(Path.GetTempPath(), ".net") + Path.DirectorySeparatorChar;
+        string temp = Path.GetFullPath(Path.Combine(Path.GetTempPath(), ".net")) + Path.DirectorySeparatorChar;      // written out in full, as below
         foreach (var dir in (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
                 string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
                 if (!full.StartsWith(temp, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(full)) continue;
-                foreach (var f in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories)) MoveFileEx(f, null, DelayUntilReboot);
-                foreach (var d in Directory.EnumerateDirectories(full, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) MoveFileEx(d, null, DelayUntilReboot);
-                MoveFileEx(full, null, DelayUntilReboot);
-                MoveFileEx(Path.GetDirectoryName(full)!, null, DelayUntilReboot);      // only goes when it is empty by then
+                foreach (var f in Directory.GetFiles(full, "*", SearchOption.AllDirectories)) Gone(f);
+                foreach (var d in Directory.GetDirectories(full, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) Gone(d);
+                Gone(full);
+                Gone(Path.GetDirectoryName(full)!);      // only goes when it is empty
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
         }
+    }
+
+    /// <summary>Deletes a file or an empty folder; when it is in use, at the next start of Windows.</summary>
+    private static void Gone(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path); else File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MoveFileEx(path, null, DelayUntilReboot); }      // a folder that still has something in it stays then too
     }
 
     private const int DelayUntilReboot = 4;

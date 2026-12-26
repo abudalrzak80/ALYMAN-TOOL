@@ -26,7 +26,6 @@ public static class VendorSuiteStore
         {
             string text;
             try { text = File.ReadAllText(inf); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            // one INF may name a catalog per architecture; the folder holds only the 64-bit one
             var cats = DriverCatalog.InfCatalogs(text).Select(c => Path.Combine(folder, c)).Where(File.Exists).ToList();
             if (cats.Count > 0 && cats.All(CatalogSignature.IsMicrosoftSigned)) list.Add(inf);
         }

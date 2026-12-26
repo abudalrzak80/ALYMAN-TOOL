@@ -31,7 +31,7 @@ internal sealed class NetStickForm : Form
     private IReadOnlyList<StickDriver>? _drivers;
     private StickView _view = new([], [], [], []);
     private readonly HashSet<string> _noted = new(StringComparer.OrdinalIgnoreCase);
-    private bool _busy, _online, _restart, _asking;
+    private bool _busy, _online, _restart, _asking, _counted, _tipped;
 
     /// <param name="parts">This PC's parts, and whether it is online: given only by a test that shows the window for other PCs.</param>
     public NetStickForm(string stick, Func<IReadOnlyList<PcPart>>? parts = null, Func<CancellationToken, Task<bool>>? online = null)
@@ -157,6 +157,7 @@ internal sealed class NetStickForm : Form
             var d = _drivers ?? NetStickDoctor.ReadDrivers(_stick, Environment.OSVersion.Version.Build);
             return (d, NetStickDoctor.Look(_parts(), d));
         });
+        if (!_counted) { _counted = true; log.Write(LogKind.Info, "عالفلاشة " + _drivers!.Select(d => d.Folder).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(System.Globalization.CultureInfo.InvariantCulture) + " حزمة تعاريف شبكة لهالويندوز"); }
         _online = await _ask(_stop.Token);
         AppLog.Info("فلاشة: " + NetStickDoctor.Describe(_view) + (_online ? " · إنترنت" : " · بلا إنترنت"));
         // a card the stick has nothing for goes on its list at once, before anybody forgets it
@@ -170,6 +171,8 @@ internal sealed class NetStickForm : Form
         log.Write(LogKind.Warn, (c.Drivers.Count > 0 ? "تعاريف الفلاشة ما مشيت على " : "ما في تعريف عالفلاشة لـ ") + Ltr(id));
         if (NetStickDoctor.Remember(_stick, c)) log.Write(LogKind.Note, "انحفظ عالفلاشة: جدّدها من كمبيوتر المحل وبيجيب تعريفه");
         else log.Write(LogKind.Note, "ما قدرت اكتب عالفلاشة (عليها حماية كتابة؟): صوّر هالمعرّف بجوالك");
+        if (_tipped || _online) return;
+        _tipped = true;
         log.Write(LogKind.Note, "وللعجلة: وصّل جوال أندرويد بالكبل وشغّل «ربط USB»: بيعطي إنترنت بلا تعريف");
     }
 
@@ -179,7 +182,6 @@ internal sealed class NetStickForm : Form
         await ReadAsync(log);
         if (first)
         {
-            log.Write(LogKind.Info, "عالفلاشة " + _drivers!.Select(d => d.Folder).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString(System.Globalization.CultureInfo.InvariantCulture) + " حزمة تعاريف شبكة لهالويندوز");
             // with a wrong clock every safe site refuses to open, and it looks like "no internet"
             if (_made is { } m && DateTime.Now < m.Made.AddDays(-1)) log.Write(LogKind.Warn, "⚠ ساعة الكمبيوتر غلط (" + Ltr(DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) + "): صلّح التاريخ، وإلا المواقع والتحديثات ما بتفتح");
         }
@@ -233,6 +235,7 @@ internal sealed class NetStickForm : Form
         _fix.Visible = ready > 0;
         _wifi.Visible = !_online && _view.Working.Any(p => NetStick.IsWireless(p) != false);
         _rest.Visible = _online;
+        (_rest.BackColor, _rest.ForeColor) = ready == 0 ? (Gold, Back) : (Card, Ink);      // the next step is the golden one
         _again.Visible = true;
         _net.ForeColor = _online ? Good : Muted;
         _net.Text = (_online ? "● الإنترنت شغّال" : "○ ما في إنترنت") + "   ·   اليمان للاتصالات" + (_made is { } m ? "   ·   فلاشة " + Ltr(m.Made.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) : string.Empty);

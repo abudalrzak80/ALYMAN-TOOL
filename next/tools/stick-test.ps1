@@ -57,9 +57,9 @@ try {
   $log = Get-ChildItem (Join-Path $stick 'logs') -File | Get-Content -Raw -Encoding utf8
   Check ("$log".Contains('فلاشة الشبكة v') -and -not "$log".Contains($env:COMPUTERNAME) -and -not "$log".Contains($env:USERNAME)) 'its log is on the stick, without the PC''s or the user''s name'
   $later = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
-  $left = @(Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) '.net\ALYMAN') -Recurse -File -ErrorAction SilentlyContinue)
+  $left = @(Get-ChildItem ([IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) '.net\ALYMAN'))) -Recurse -File -ErrorAction SilentlyContinue)
   $kept = @($left | Where-Object { $f = $_.FullName; -not ($later | Where-Object { $_ -and $_.EndsWith($f, [StringComparison]::OrdinalIgnoreCase) }) })
-  Check ($kept.Count -eq 0) "$($left.Count) unpacked files, all of them go at the next start of Windows"
+  Check ($kept.Count -eq 0) "$($left.Count) unpacked files left, they go at the next start of Windows: $($kept.FullName)"
 }
 finally {
   Get-CimInstance Win32_Process -Filter "Name='ALYMAN.exe'" | Where-Object { $_.ExecutablePath -eq $app } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

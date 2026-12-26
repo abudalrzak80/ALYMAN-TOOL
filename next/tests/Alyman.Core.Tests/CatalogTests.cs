@@ -188,8 +188,14 @@ public sealed class CatalogTests
     [Fact]
     public void Inf_catalogs_are_bare_cat_names()
     {
-        string inf = "[Version]\nCatalogFile = usbvcom.cat\nCatalogFile.NTamd64=\"usbvcom64.cat\" ; x64\nCatalogFile.x=..\\evil.cat\nCatalogFile.y=other.txt\n";
-        Assert.Equal(["usbvcom.cat", "usbvcom64.cat"], DriverCatalog.InfCatalogs(inf));
+        // a 64-bit Windows looks at its own catalog only; the 32-bit one beside it is often missing or not Microsoft's
+        Assert.Equal(["usbvcom64.cat"], DriverCatalog.InfCatalogs("[Version]\nCatalogFile = usbvcom.cat\nCatalogFile.NTamd64=\"usbvcom64.cat\" ; x64\n"));
+        Assert.Equal(["usbvcom64.cat"], DriverCatalog.InfCatalogs("[Version]\nCatalogFile.ntamd64=usbvcom64.cat\nCatalogFile.ntx86 = usbvcom.cat\n"));
+        Assert.Equal(["a.cat"], DriverCatalog.InfCatalogs("[Version]\r\n  CatalogFile.NT = a.cat\r\nCatalogFile.NTx86 = b.cat\r\nCatalogFile = c.cat\r\n"));
+        Assert.Equal(["c.cat"], DriverCatalog.InfCatalogs("[Version]\r\nCatalogFile.NTx86 = b.cat\r\nCatalogFile = c.cat\r\n"));
+        Assert.Empty(DriverCatalog.InfCatalogs("[Version]\nCatalogFile.NTx86 = b.cat\n"));
+        Assert.Empty(DriverCatalog.InfCatalogs("[Version]\nCatalogFile=good.cat\nCatalogFile.NTamd64=..\\evil.cat\n"));
+        Assert.Empty(DriverCatalog.InfCatalogs("[Version]\nCatalogFile=other.txt\n"));
     }
 
     [Theory]
