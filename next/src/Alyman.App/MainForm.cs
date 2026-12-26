@@ -34,10 +34,12 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _letGo = new() { Interval = 60_000 };
     private StallWatch? _stalls;
 
-    /// <summary>In the page's place for the second it takes to open.</summary>
+    private const string Moment = "لحظة…";
+
+    /// <summary>In the page's place for the second it takes to open; when it cannot open, it says so and a click tries again.</summary>
     private readonly Label _opens = new()
     {
-        Text = "لحظة…", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
+        Text = Moment, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
         BackColor = Color.FromArgb(0x0B, 0x0D, 0x12), ForeColor = Color.FromArgb(0xE0, 0xB9, 0x4A), Font = new Font("Segoe UI", 15F),
     };
     private WebView2? _web;
@@ -48,6 +50,10 @@ internal sealed class MainForm : Form
     private volatile bool _onScreen;
     private volatile IntPtr _handle;
     private int _pageCrashes;
+    private long _lastCrash;
+    /// <summary>Done when the page that is being opened talks; fails when its browser dies before that.</summary>
+    private TaskCompletionSource? _pageUp;
+    private readonly PageFolder _pageFolder = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALYMAN"));
     /// <summary>False until the window is wanted for the first time: a start beside the clock shows nothing, not even for a moment.</summary>
     private bool _mayShow;
     /// <summary>True only for a real exit (the tray menu, an update restart): closing the window otherwise hides it.</summary>
@@ -74,6 +80,7 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(0x0B, 0x0D, 0x12);    // the page's dark background: no white flash before it loads
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_opens);
+        _opens.Click += (_, _) => _ = OpenPageAsync();      // does nothing while a page is there or on its way
         _updates = new UpdateService(s =>
         {
             SayUpdate(s);
@@ -97,6 +104,7 @@ internal sealed class MainForm : Form
         _bridge.PageReady += () =>
         {
             _pageReady = true;
+            Volatile.Read(ref _pageUp)?.TrySetResult();
             OnUi(() => _opens.Visible = false);
             if (_updates.Staged is { } waiting) SayUpdate(waiting);       // made ready while there was no page to say it
             _engine.Replay();        // at once what was last seen, then a fresh look with the cable check
@@ -396,42 +404,95 @@ internal sealed class MainForm : Form
             DropPage();
             if (_exiting) return;
             AppLog.Error("ما انفتحت صفحة البرنامج", e);
-            if (Visible)
-                MessageBox.Show(this, "ما قدرت افتح واجهة البرنامج، والسبب انكتب بالسجل:\n" + e.Message + "\n\nسكّر البرنامج من الأيقونة جنب الساعة وافتحه مرة تانية.", "ALYMAN",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            PageFailed(e is TimeoutException ? "محرك الصفحة (WebView2) ما عم يرد" : e.Message);
         }
 #pragma warning restore CA1031
         finally { _opening = false; }
     }
 
+    /// <summary>In the page's place: why there is none, and that a click tries again. The rest of the program works on.</summary>
+    private void PageFailed(string why)
+    {
+        _opens.Text = "ما انفتحت واجهة البرنامج\n" + why + "\n\nاكبس هون لنجرّب مرة تانية\nإذا ما زبطت: أعد تشغيل الكمبيوتر، وابعت ملف السجل\n(التعريف التلقائي شغّال بالخلفية بدونها)";
+        _opens.Cursor = Cursors.Hand;
+        _opens.Visible = true;
+        _opens.BringToFront();
+    }
+
+    /// <summary>How long each try may take until the page talks. It takes a second or two; an old PC that has just started, longer.</summary>
+    private static readonly TimeSpan[] Patience = [TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(60)];
+
+    /// <summary>
+    /// Opens the page and sees it talk. Windows' browser can hang without a word (one left over from the last run holds its
+    /// folder, or the folder is damaged after a power cut), so no step is waited for without a limit: what is left over is
+    /// ended first, and after a try that failed a new folder is used.
+    /// </summary>
     private async Task MakePageAsync()
     {
-        string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALYMAN", "WebView2");
-        var options = new CoreWebView2EnvironmentOptions(BrowserArguments);
-        for (int attempt = 1; ; attempt++)
+        _opens.Text = Moment;
+        _opens.Cursor = Cursors.Default;
+        _opens.Visible = true;
+        _opens.BringToFront();
+        for (int attempt = 0; ; attempt++)
         {
-            var web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
-            _web = web;
-            Controls.Add(web);
-            _opens.Visible = true;
-            _opens.BringToFront();
-            _ = web.Handle;                // also in a window that was never shown (a trial beside the clock)
+            string folder = _pageFolder.Current;
+            int ended = await Task.Run(() => PageFolder.FreeAsync(folder, attempt == 0 ? TimeSpan.FromSeconds(3) : TimeSpan.Zero, _closing.Token)).ConfigureAwait(true);
+            if (ended > 0) AppLog.Info("صفحة البرنامج: انسكّر متصفح عالق من تشغيل سابق (" + ended + " عملية)");
+            if (_exiting) return;
+            string step = string.Empty;
             try
             {
-                var env = await CoreWebView2Environment.CreateAsync(null, data, options).ConfigureAwait(true);
-                await web.EnsureCoreWebView2Async(env).ConfigureAwait(true);
-                break;
+                await OpenOnceAsync(folder, Patience[attempt], s => step = s).ConfigureAwait(true);
+                if (attempt > 0) AppLog.Info("صفحة البرنامج: انفتحت بالمحاولة " + (attempt + 1));
+                _ = Task.Run(_pageFolder.DeleteOld);
+                return;
             }
-            // the browser of the copy that just closed (an update) still has the folder, with other options: it ends in a moment
-            catch (System.Runtime.InteropServices.COMException) when (attempt < 15 && !_exiting)
+#pragma warning disable CA1031 // whatever it is, a fresh browser is tried before the window says that it cannot
+            catch (Exception e) when (e is not (WebView2RuntimeNotFoundException or OperationCanceledException) && attempt < Patience.Length - 1 && !_exiting)
             {
+                AppLog.Warn("صفحة البرنامج: المحاولة " + (attempt + 1) + " ما زبطت، وقفت عند «" + step + "»: " + e.GetType().Name + ": " + e.Message);
                 DropPage();
-                await Task.Delay(700, _closing.Token).ConfigureAwait(true);
+                if (attempt == 0) AppLog.Info("صفحة البرنامج: مجلد جديد للمتصفح " + Path.GetFileName(_pageFolder.Renew()));
+                _opens.Text = "الواجهة تأخرت، عم افتحها من جديد…";
+                await Task.Delay(500, _closing.Token).ConfigureAwait(true);
             }
+#pragma warning restore CA1031
         }
-        if (_exiting || _web is null) return;
+    }
 
-        var core = _web.CoreWebView2;
+    /// <summary>One try, up to the page's first word. Throws when it takes longer than <paramref name="patience"/> or its browser dies.</summary>
+    private async Task OpenOnceAsync(string folder, TimeSpan patience, Action<string> step)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // a call into the browser that never answers is left behind; what becomes of it later interests nobody
+        Task Within(Task t)
+        {
+            _ = t.ContinueWith(x => _ = x.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            var left = patience - clock.Elapsed;
+            return t.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, _closing.Token);
+        }
+
+        var web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        _web = web;
+        Controls.Add(web);
+        _opens.BringToFront();
+        _ = web.Handle;                // also in a window that was never shown (a trial beside the clock)
+        step("تشغيل المتصفح");
+        var making = CoreWebView2Environment.CreateAsync(null, folder, new CoreWebView2EnvironmentOptions(BrowserArguments));
+        await Within(making).ConfigureAwait(true);
+        step("وصل المتصفح بالنافذة");
+        await Within(web.EnsureCoreWebView2Async(await making.ConfigureAwait(true))).ConfigureAwait(true);
+        if (_exiting || !ReferenceEquals(_web, web)) return;
+        step("تحميل الصفحة");
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _pageUp, up);
+        Navigate(web);
+        await Within(up.Task).ConfigureAwait(true);
+    }
+
+    private void Navigate(WebView2 web)
+    {
+        var core = web.CoreWebView2;
         core.Settings.AreDevToolsEnabled = System.Diagnostics.Debugger.IsAttached;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -447,21 +508,26 @@ internal sealed class MainForm : Form
             if (!e.Uri.StartsWith(Origin + "/", StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
         };
         core.WebMessageReceived += OnMessage;
-        core.ProcessFailed += OnPageFailed;
+        core.ProcessFailed += (_, e) => OnPageFailed(web, e);
         core.Navigate(Origin + "/index.html");
     }
 
-    /// <summary>A browser process died: the page is made anew instead of staying blank (a few times, then it is left to the log).</summary>
-    private void OnPageFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    /// <summary>A browser process died: the page is made anew instead of staying blank (a few times in a row, then a click asks for it).</summary>
+    private void OnPageFailed(WebView2 web, CoreWebView2ProcessFailedEventArgs e)
     {
         AppLog.Warn("صفحة البرنامج: عملية وقفت (" + e.ProcessFailedKind + "، " + e.Reason + ")");
         if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited
             or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return;
-        if (++_pageCrashes > 5) return;
+        // still opening: whoever opens it hears of it and tries again
+        if (Volatile.Read(ref _pageUp)?.TrySetException(new InvalidOperationException("المتصفح وقف (" + e.ProcessFailedKind + ")")) == true) return;
         OnUi(() =>
         {
+            if (!ReferenceEquals(web, _web)) return;      // said twice, or of a page that is gone already
             DropPage();
-            if (Visible) _ = OpenPageAsync();
+            if (Environment.TickCount64 - _lastCrash > 600_000) _pageCrashes = 0;
+            _lastCrash = Environment.TickCount64;
+            if (++_pageCrashes > 5) PageFailed("محرك الصفحة (WebView2) عم يوقف كل شوي");
+            else if (Visible) _ = OpenPageAsync();
         });
     }
 
