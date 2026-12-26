@@ -57,7 +57,7 @@ public static class MakerSite
             Known[key] = (DateTime.UtcNow, found);
             return found;
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or XmlException or UnauthorizedAccessException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or XmlException or UnauthorizedAccessException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             Silent[key] = DateTime.UtcNow;
             log.Write(LogKind.Info, "  موقع " + model.MakerName + " ما ردّ متل ما لازم: " + e.Message);
@@ -85,7 +85,7 @@ public static class MakerSite
     }
 
     /// <summary>A trouble that may be over in a moment; a name that cannot be found is no internet.</summary>
-    internal static bool Passing(Exception e) => e is IOException or TaskCanceledException
+    internal static bool Passing(Exception e) => e is IOException or OperationCanceledException
         || e is HttpRequestException h && h.HttpRequestError != HttpRequestError.NameResolutionError && (h.StatusCode is null or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout || (int)h.StatusCode >= 500);
 
     /// <summary>The list inside a cabinet, opened by Windows itself.</summary>
@@ -150,7 +150,7 @@ public static class MakerSite
                 using var s = File.OpenRead(file);
                 if (LenovoCatalog.Package(s, e.Entry, e.Windows) is { } p) found[e.i] = p;
             }
-            catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or XmlException or TaskCanceledException && !token.IsCancellationRequested)
+            catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or XmlException or OperationCanceledException && !token.IsCancellationRequested)
             { Interlocked.Increment(ref bad); AppLog.Warn("Lenovo, " + e.Entry.Url.AbsolutePath + ": " + x.Message); }
         }).ConfigureAwait(false);
         if (bad > 0 && bad == asked.Count) throw new InvalidDataException(N(bad) + " descriptions failed");

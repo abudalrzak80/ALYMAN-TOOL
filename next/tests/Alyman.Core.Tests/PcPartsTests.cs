@@ -107,6 +107,9 @@ public sealed class PcPartsTests
     {
         Assert.Equal([Lan, @"PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458", @"PCI\VEN_10EC&DEV_8168"], PcParts.Queries(Part()));
         Assert.Equal([@"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153"], PcParts.Queries(Bare([@"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153"])));
+        Assert.Equal([@"ACPI\INT33D5", @"ACPI\VEN_INT&DEV_33D5"], PcParts.Queries(Bare([@"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5"])));      // the short one: the library has nothing under the long one
+        Assert.Equal([@"ACPI\AMDI0030", @"ACPI\VEN_AMDI&DEV_0030"], PcParts.Queries(Bare([@"ACPI\VEN_AMDI&DEV_0030", @"ACPI\AMDI0030", "*AMDI0030"])));
+        Assert.Equal([@"ACPI\LEN0268"], PcParts.Queries(Bare([@"ACPI\LEN0268"])));
         Assert.Empty(PcParts.Queries(Bare([@"ACPI\PNP0C0A"])));
     }
 

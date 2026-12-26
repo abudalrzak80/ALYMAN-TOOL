@@ -70,6 +70,10 @@ public static partial class PcParts
     [GeneratedRegex(@"&SUBSYS_[0-9A-F]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Subsys();
 
+    /// <summary>The long spelling Windows gives a board device first: ACPI\VEN_INT&amp;DEV_33D5 for ACPI\INT33D5.</summary>
+    [GeneratedRegex(@"^ACPI\\VEN_([0-9A-Z]{3,4})&DEV_([0-9A-F]{4})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex LongAcpi();
+
     [GeneratedRegex(@"&CC_[0-9A-F]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ClassCode();
 
@@ -107,6 +111,8 @@ public static partial class PcParts
         void Add(string s) { if (!q.Contains(s, StringComparer.Ordinal)) q.Add(s); }
         var own = p.Ids.Where(i => OwnId().IsMatch(i)).Select(i => i.Trim().ToUpperInvariant()).ToList();
         if (own.Count == 0) return q;
+        // drivers name a board device by its short ID, and the library finds nothing for the long one
+        if (LongAcpi().Match(own[0]) is { Success: true } acpi) Add(@"ACPI\" + acpi.Groups[1].Value + acpi.Groups[2].Value);
         Add(own[0]);
         Add(Rev().Replace(own[0], string.Empty));
         Add(ClassCode().Replace(Subsys().Replace(Rev().Replace(own[0], string.Empty), string.Empty), string.Empty));
