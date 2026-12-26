@@ -94,6 +94,33 @@ public sealed class AnyBrandTests
         Assert.True(AutoHeal.AutoMayTouch(id, 28, [says]));
     }
 
+    [Theory]
+    [InlineData(@"USB\VID_0B05&PID_FFF1\5&1", @"USB\Class_FF&SubClass_FF&Prot_FF")]              // an Asus Wi-Fi stick that no list names
+    [InlineData(@"USB\VID_17EF&PID_FFF1\5&1", @"USB\Class_FF&SubClass_FF&Prot_00")]              // a Lenovo network adapter
+    [InlineData(@"USB\VID_17EF&PID_6099&MI_00\6&1", @"USB\Class_03&SubClass_01&Prot_01")]       // a Lenovo keyboard
+    [InlineData(@"USB\VID_0B05&PID_FFF2&MI_00\6&1", @"USB\Class_E0&SubClass_01&Prot_01")]       // Bluetooth
+    [InlineData(@"USB\VID_0E8D&PID_FFF2&MI_00\6&1", @"USB\Class_E0&SubClass_01&Prot_01")]
+    [InlineData(@"USB\VID_04E8&PID_FFF2\6&1", @"USB\Class_09&SubClass_00&Prot_00")]             // the hub of a Samsung monitor
+    [InlineData(@"USB\VID_1004&PID_FFF2&MI_00\6&1", @"USB\Class_0E&SubClass_03&Prot_00")]       // LG's webcam
+    public void A_phone_makers_part_of_a_pc_is_no_phone(string id, string says)
+    {
+        string[] ids = [id[..id.LastIndexOf('\\')], says, says[..says.IndexOf('&', StringComparison.Ordinal)]];
+        Assert.Null(PhoneModes.Identify(id, ids));
+        Assert.Equal(PartNeed.Missing, PcParts.Need(new PcPart(id, "x", string.Empty, string.Empty, ids, 28, string.Empty, string.Empty, string.Empty, null, string.Empty)));
+    }
+
+    [Theory]
+    [InlineData(@"USB\VID_0B05&PID_7770&MI_01\6&1", Adb, "Asus")]
+    [InlineData(@"USB\VID_17EF&PID_7A6B\HA0", Adb, "Lenovo")]                                    // a phone with ADB alone
+    [InlineData(@"USB\VID_17EF&PID_7A6B\HA0", @"USB\MS_COMP_MTP", "Lenovo")]
+    [InlineData(@"USB\VID_17EF&PID_7A6B&MI_02\6&1", @"USB\Class_FF&SubClass_FF&Prot_30", "Lenovo")]   // its diagnostic port
+    [InlineData(@"USB\VID_0B05&PID_7770\HA0", @"USB\DevClass_00&SubClass_00&Prot_00", "Asus")]   // the whole phone
+    [InlineData(@"USB\VID_2717&PID_FF40\X", @"USB\Class_FF&SubClass_FF&Prot_00", "Xiaomi MTP / ADB")]
+    [InlineData(@"USB\VID_04E8&PID_6863&MI_00\6&1", @"USB\Class_E0&SubClass_01&Prot_03", "Samsung MTP / ADB / Modem")]
+    [InlineData(@"USB\VID_0E8D&PID_0003\5&1", @"USB\Class_02&SubClass_02&Prot_01", "MediaTek BROM")]
+    public void And_the_same_makers_phones_still_are(string id, string says, string label) =>
+        Assert.Equal(label, PhoneModes.Identify(id, [says, says.Split('&')[0]])?.Label);
+
     [Fact]
     public void Every_bench_maker_that_is_named_in_the_usb_list_gets_a_short_name()
     {

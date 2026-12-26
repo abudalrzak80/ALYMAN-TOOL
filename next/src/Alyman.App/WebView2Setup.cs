@@ -56,22 +56,24 @@ internal static partial class WebView2Setup
         Directory.CreateDirectory(dir);
         try
         {
-            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
-            using (var r = await http.GetAsync(Bootstrapper, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            // the client's own limit ends with the headers: this one also covers the file itself
+            using (var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+            using (var http = new HttpClient())
+            using (var r = await http.GetAsync(Bootstrapper, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false))
             {
                 if (!MicrosoftHost(r.RequestMessage?.RequestUri)) return "الرابط حوّل لموقع مش تبع مايكروسوفت";
                 r.EnsureSuccessStatusCode();
                 if (r.Content.Headers.ContentLength > MaxBytes) return "الملف أكبر من المتوقع";
-                await using var src = await r.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                await using var src = await r.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
                 await using var dst = new FileStream(exe, FileMode.Create, FileAccess.Write, FileShare.None);
                 var buf = new byte[81920];
                 long total = 0;
                 int n;
-                while ((n = await src.ReadAsync(buf).ConfigureAwait(false)) > 0)
+                while ((n = await src.ReadAsync(buf, limit.Token).ConfigureAwait(false)) > 0)
                 {
                     total += n;
                     if (total > MaxBytes) return "الملف أكبر من المتوقع";
-                    await dst.WriteAsync(buf.AsMemory(0, n)).ConfigureAwait(false);
+                    await dst.WriteAsync(buf.AsMemory(0, n), limit.Token).ConfigureAwait(false);
                 }
             }
             // held open while it is checked and run: %TEMP% is writable by every program of this user
@@ -97,7 +99,7 @@ internal static partial class WebView2Setup
             return p.ExitCode == 0 ? null : "برنامج التثبيت رجّع رمز " + p.ExitCode;
         }
         catch (HttpRequestException e) { return "ما في إنترنت لموقع مايكروسوفت (" + e.Message + ")"; }
-        catch (TaskCanceledException) { return "موقع مايكروسوفت ما ردّ بالوقت"; }
+        catch (OperationCanceledException) { return "موقع مايكروسوفت ما ردّ بالوقت"; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return e.Message; }
         finally
         {

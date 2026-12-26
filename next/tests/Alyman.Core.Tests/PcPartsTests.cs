@@ -92,6 +92,14 @@ public sealed class PcPartsTests
     }
 
     [Theory]
+    [InlineData(@"USB\VID_0B05&PID_17D2&REV_0000")]
+    [InlineData(@"USB\VID_17EF&PID_7205&REV_3103")]
+    [InlineData(@"USB\VID_0E8D&PID_7961&REV_0100&MI_03")]
+    [InlineData(@"USB\VID_04E8&PID_A101&REV_3000")]
+    public void A_network_adapter_under_a_phone_makers_number_is_looked_up_like_any_other(string id) =>
+        Assert.Equal(PartNeed.Missing, PcParts.Need(Bare([id, @"USB\Class_FF&SubClass_FF&Prot_FF", @"USB\Class_FF"])));
+
+    [Theory]
     [InlineData(@"ROOT\BASICDISPLAY", "Display", 0)]
     [InlineData(@"SWD\PRINTENUM\X", "PrintQueue", 0)]
     [InlineData(@"SCSI\DISK&VEN_NVME", "DiskDrive", 0)]

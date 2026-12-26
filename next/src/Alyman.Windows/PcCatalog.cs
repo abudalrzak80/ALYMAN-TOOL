@@ -58,7 +58,7 @@ public static partial class PcCatalog
         (CatalogRow Row, CatalogDetail Detail)? hit;
         try { hit = await Finder().FindAsync(part, ct).ConfigureAwait(false); }
         catch (HttpRequestException e) when (e.StatusCode is null) { log.Write(LogKind.Info, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return (WebOutcome.Offline, false); }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
         { log.Write(LogKind.Info, "  مكتبة مايكروسوفت ما ردّت: " + e.Message); return (WebOutcome.Failed, false); }
         if (hit is not var (row, page)) { log.Write(LogKind.Info, "  المكتبة ما عندها تعريف لهالقطعة بالذات"); return (WebOutcome.NotFound, false); }
         var (ok, _, restart) = await InstallAsync(stationRoot, Group([(part, row, page)]), log, ct).ConfigureAwait(false);
@@ -91,7 +91,7 @@ public static partial class PcCatalog
                     if (await finder.FindAsync(part, token).ConfigureAwait(false) is var (row, page)) found.Add((part, row, page));
                 }
                 catch (HttpRequestException e) when (e.StatusCode is null) { Volatile.Write(ref offline, true); AppLog.Warn("مكتبة مايكروسوفت: " + e.Message); }
-                catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !token.IsCancellationRequested)
                 { Interlocked.Increment(ref failed); AppLog.Warn("مكتبة مايكروسوفت، " + part.Name + ": " + e.Message); }
                 int n = Interlocked.Increment(ref done);
                 if (n % 5 == 0 && n < parts.Count) log.Write(LogKind.Progress, "  انفحص " + N(n) + " من " + N(parts.Count) + "…");
@@ -128,7 +128,8 @@ public static partial class PcCatalog
     /// Everything is downloaded and checked first, then installed, the network's driver last: its installation cuts the
     /// internet for a moment. Returns how many were installed, how many not, and whether Windows wants a restart.
     /// </summary>
-    public static async Task<(int Ok, int Bad, bool Restart)> InstallAsync(string stationRoot, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log, CancellationToken ct)
+    /// <param name="told">Told how each one that was given to Windows went; one that could not be fetched is not among them.</param>
+    public static async Task<(int Ok, int Bad, bool Restart)> InstallAsync(string stationRoot, IReadOnlyList<PcDriverUpdate> chosen, IJobLog log, CancellationToken ct, Action<PcDriverUpdate, bool>? told = null)
     {
         ArgumentNullException.ThrowIfNull(chosen);
         ArgumentNullException.ThrowIfNull(log);
@@ -154,6 +155,7 @@ public static partial class PcCatalog
                 ct.ThrowIfCancellationRequested();
                 var (good, again) = await PutAsync(p, log).ConfigureAwait(false);      // never stopped half way
                 restart |= again;
+                told?.Invoke(p.Update, good);
                 if (good) ok++; else bad++;
             }
         }
@@ -186,7 +188,7 @@ public static partial class PcCatalog
                 infs.AddRange(await Task.Run(() => InfsFor(to, parts, log), ct).ConfigureAwait(false));
             }
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException && !ct.IsCancellationRequested)
         { log.Write(LogKind.Warn, "  فشل التنزيل: " + e.Message); return null; }
         if (infs.Count == 0) { log.Write(LogKind.Warn, "  الحزمة ما فيها تعريف موقّع لهالجهاز: ما رح تتركّب"); return null; }
         log.Write(LogKind.Ok, "  ✔ بصمته مطابقة وموقّع من مايكروسوفت");
@@ -204,14 +206,15 @@ public static partial class PcCatalog
         }).ToList();
     }
 
-    internal static HashSet<string> StoreNames()
+    /// <summary>The names of the drivers Windows has now; null when it does not say.</summary>
+    internal static HashSet<string>? StoreNames()
     {
         try
         {
             return Directory.EnumerateFiles(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF"), "oem*.inf")
                 .Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Installs one package, reads its parts back, and takes it out again when a part that worked no longer does.</summary>
@@ -229,7 +232,8 @@ public static partial class PcCatalog
             if (!InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Warn, "  ويندوز رفض " + Path.GetFileName(inf) + " (رمز " + N(r.ExitCode) + ")"); return; }
             taken = true;
             restart |= InstallResult.PnpNeedsRestart(r.ExitCode);
-            foreach (Match m in Published().Matches(string.Join('\n', r.Lines))) if (!before.Contains(m.Value)) added.Add(m.Value);
+            // not known what was there before: then none counts as new, so none of the PC's own is ever taken out
+            foreach (Match m in Published().Matches(string.Join('\n', r.Lines))) if (before?.Contains(m.Value) == false) added.Add(m.Value);
         }
         foreach (var inf in p.Infs) await PutInAsync(inf).ConfigureAwait(false);
         if (!taken) return (false, false);

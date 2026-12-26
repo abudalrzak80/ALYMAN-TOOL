@@ -93,6 +93,12 @@ public class PhoneModeTests
     [Theory]
     [InlineData(@"USB\VID_046D&PID_C52B\5&1")]   // Logitech receiver
     [InlineData(@"USB\VID_05AC&PID_024F\5&1")]   // an Apple keyboard is not an iPhone
+    [InlineData(@"USB\VID_0E8D&PID_0608&MI_00\6&1")]   // the Bluetooth of a laptop with a MediaTek card
+    [InlineData(@"USB\VID_0E8D&PID_7612\5&1")]   // a MediaTek Wi-Fi stick
+    [InlineData(@"USB\VID_0B05&PID_17D2\5&1")]   // Asus USB-AC56
+    [InlineData(@"USB\VID_17EF&PID_7205\5&1")]   // Lenovo's USB network adapter
+    [InlineData(@"USB\VID_04E8&PID_A101\5&1")]   // Samsung's
+    [InlineData(@"USB\VID_2717&PID_0011\5&1")]
     [InlineData("")]
     [InlineData(null)]
     public void Ignores_non_phones(string? id) => Assert.Null(PhoneModes.Identify(id));
@@ -118,15 +124,17 @@ public class PhoneModeTests
     {
         foreach (var vid in PhoneModes.KnownVids)
         {
+            int adapters = 0;
             for (int pid = 0; pid <= 0xFFFF; pid += 1)
             {
                 // only probe PIDs that the table names explicitly is enough, but a full sweep
                 // per vendor is cheap and also proves Identify never throws
                 var m = PhoneModes.Identify(new UsbId(vid, (ushort)pid, null, ""));
                 if (vid == 0x05AC && m is null) continue;      // an Apple keyboard, mouse or webcam
-                Assert.NotNull(m);
-                if (m!.Service) Assert.False(string.IsNullOrWhiteSpace(m.HintAr), m.Label);
+                if (m is null) { adapters++; continue; }       // a network adapter under a phone maker's number
+                if (m.Service) Assert.False(string.IsNullOrWhiteSpace(m.HintAr), m.Label);
             }
+            Assert.InRange(adapters, 0, 60);
         }
     }
 }

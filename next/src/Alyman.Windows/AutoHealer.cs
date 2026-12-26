@@ -157,6 +157,10 @@ public static class AutoHealer
         }
 
         string driversDir = Path.Combine(stationRoot, "Drivers");
+        // written with every device, so what was found out is not lost when the repair is stopped half way
+        void Keep(IReadOnlyList<NeededDriver> list) { needs = [.. list]; WriteNeeds(needFile, needs); }
+        void Forget(string gone) => Keep(AutoHeal.Forget(needs, gone));
+        Keep(needs);
         var links = new List<JobLink>();
         int healed = 0, left = 0, notDriver = 0, leftAlone = 0;
         bool restart = false;
@@ -169,14 +173,14 @@ public static class AutoHealer
             if (dev is null) { log.Write(LogKind.Note, "انفصل قبل الإصلاح: " + id); continue; }
             string? maker = UsbIds.Default.Describe(dev.Ids.Count > 0 ? dev.Ids[0] : id);
             string name = dev.Name.Length > 0 ? dev.Name : maker ?? "جهاز غير معروف";
-            if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); needs = [.. AutoHeal.Forget(needs, id)]; continue; }
+            if (dev.Code == 0) { log.Write(LogKind.Ok, "شغّال أصلاً: " + name); Forget(id); continue; }
 
             // a mark that stops nothing (HDMI sound of the graphics card, a spare interface of a working mouse): not a job for drivers
             if (await Task.Run(() => PcInfo.MinorFor(id, dev.Name, dev.Ids), ct).ConfigureAwait(false) is { } minor)
             {
                 log.Write(LogKind.Info, "تنبيه خفيف، مش عطل: " + name);
                 log.Write(LogKind.Note, "  " + minor);
-                needs = [.. AutoHeal.Forget(needs, id)];
+                Forget(id);
                 notDriver++;
                 continue;
             }
@@ -205,12 +209,12 @@ public static class AutoHealer
                     await PnpAsync(ct, "/restart-device", id).ConfigureAwait(false);
                     await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                     if (await Task.Run(() => Get(id), ct).ConfigureAwait(false) is { Code: 0 })
-                    { log.Write(LogKind.Ok, "  رجع شغّال (كان مجهَّز للإزالة الآمنة)"); healed++; needs = [.. AutoHeal.Forget(needs, id)]; continue; }
+                    { log.Write(LogKind.Ok, "  رجع شغّال (كان مجهَّز للإزالة الآمنة)"); healed++; Forget(id); continue; }
                 }
                 log.Write(LogKind.Warn, "  مش مشكلة تعريف");
                 log.Write(LogKind.Note, "  " + AutoHeal.Advice(action));
                 restart |= action == HealAction.Reboot;
-                needs = [.. AutoHeal.Forget(needs, id)];
+                Forget(id);
                 notDriver++;
                 continue;
             }
@@ -361,7 +365,7 @@ public static class AutoHealer
             if (fixedIt)
             {
                 healed++;
-                needs = [.. AutoHeal.Forget(needs, id)];
+                Forget(id);
                 log.Write(LogKind.Ok, "✔ انحلّت: " + name + " (" + N((int)Math.Ceiling(started.Elapsed.TotalSeconds)) + " ثانية)");
                 continue;
             }
@@ -375,7 +379,7 @@ public static class AutoHealer
             left++;
             string first = dev.Ids.Count > 0 ? dev.Ids[0] : id;
             string catalog = AutoHeal.CatalogUrl(first);
-            needs = [.. AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog))];
+            Keep(AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog)));
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
             log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالخزنة ولا بمكتبة مايكروسوفت ولا بويندوز أبديت");
             if (mode is { BroughtBy.Length: > 0 })
@@ -385,7 +389,6 @@ public static class AutoHealer
                 : "  نزّل التعريف من مكتبة مايكروسوفت (الرابط تحت) أو من الشركة، حطه بخزنة اليمان (_Inbox ← استورد) وأعد الإصلاح");
         }
 
-        WriteNeeds(needFile, needs);
         links.Add(new JobLink("folder", driversDir, "افتح مجلد Drivers"));
         Directory.CreateDirectory(driversDir);
         log.Write(left == 0 ? LogKind.Ok : LogKind.Warn, "انحلّ " + N(healed) + " · ما انحلّ " + N(left) + (notDriver > 0 ? " · مش مشكلة تعريف " + N(notDriver) : string.Empty)

@@ -44,6 +44,30 @@ public sealed class UpdaterTests : IDisposable
         return new Updater(Feed, trusted ?? [_key.ExportSubjectPublicKeyInfo()], exe ?? Exe, new Version(11, 0, 0, 0), handler);
     }
 
+    /// <summary>A line that is open and brings nothing more.</summary>
+    private sealed class Silent : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { await Task.Delay(Timeout.Infinite, ct); return 0; }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+    }
+
+    [Fact]
+    public async Task A_download_that_goes_silent_is_given_up_and_tried_again_later()
+    {
+        bool silent = true;
+        string hash = Convert.ToHexString(SHA256.HashData(NewExe)).ToLowerInvariant();
+        string json = JsonSerializer.Serialize(new { version = "11.1.0", url = "https://updates.example/ALYMAN.exe", sha256 = hash, size = NewExe.Length, notes = "n",
+            signature = Convert.ToBase64String(_key.SignData(UpdateManifest.SignedBytes("11.1.0", hash, NewExe.Length), HashAlgorithmName.SHA256)) });
+        using var u = new Updater(Feed, [_key.ExportSubjectPublicKeyInfo()], Exe, new Version(11, 0, 0, 0), new Fake(a => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = a.AbsolutePath.EndsWith(".json", StringComparison.Ordinal) ? new StringContent(json) : silent ? new StreamContent(new Silent()) : new ByteArrayContent(NewExe),
+        })) { Silence = TimeSpan.FromMilliseconds(300) };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => u.CheckAndStageAsync(CancellationToken.None));
+        Assert.False(File.Exists(Exe + ".download"));
+        silent = false;
+        Assert.Equal("11.1.0", (await u.CheckAndStageAsync(CancellationToken.None))!.Version);
+    }
+
     [Fact]
     public async Task An_update_signed_by_the_backup_key_is_accepted()
     {

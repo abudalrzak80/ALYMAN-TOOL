@@ -54,6 +54,10 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
     [GeneratedRegex(@"^(?:PCI\\VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_(?:1002|10DE)&|HDAUDIO\\FUNC_01&VEN_8086&DEV_28)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GpuVendor();
 
+    /// <summary>The Wi-Fi half of an adapter that is also Bluetooth: it calls itself "802.11ax WLAN Adapter", "Wireless_Device"…</summary>
+    [GeneratedRegex(@"802\.11|WLAN|Wi-?Fi|Wireless[_ ](?:Device|LAN|Network)|\bNIC\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WifiName();
+
     [GeneratedRegex(@"^(?:USB|HID)\\(VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UsbFunction();
 
@@ -84,7 +88,7 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
                 ? PhoneNetwork : null;
         if (UsbFunction().Match(instanceId) is not { Success: true } m) return null;
         bool spare = instanceId.StartsWith("HID", StringComparison.OrdinalIgnoreCase) || instanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
-        if (!spare) return null;
+        if (!spare || WifiName().IsMatch(name ?? string.Empty)) return null;
         // Android's own class (ADB / Fastboot) on any brand is never a spare part
         if (compatibleIds.Any(c => c.Contains("SubClass_42", StringComparison.OrdinalIgnoreCase))) return null;
         if (compatibleIds.Any(c => c.Contains("HID_DEVICE_SYSTEM_MOUSE", StringComparison.OrdinalIgnoreCase) || c.Contains("HID_DEVICE_SYSTEM_KEYBOARD", StringComparison.OrdinalIgnoreCase))) return null;

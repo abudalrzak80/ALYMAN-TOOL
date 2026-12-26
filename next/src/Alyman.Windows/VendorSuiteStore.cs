@@ -45,25 +45,28 @@ public static class VendorSuiteStore
         catch (CryptographicException) { return false; }
     }
 
-    /// <summary>Downloads to a file, at most <paramref name="max"/> bytes; the final address (after redirects) must pass <paramref name="hostOk"/>.</summary>
+    /// <summary>Downloads to a file, at most <paramref name="max"/> bytes; the final address (after redirects) must pass <paramref name="hostOk"/>. A line that goes silent is given up.</summary>
     internal static async Task<byte[]?> DownloadAsync(Uri url, string file, long max, Func<Uri?, bool> hostOk, CancellationToken ct)
     {
-        using var r = await CatalogFetcher.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(CatalogFetcher.Silence);
+        using var r = await CatalogFetcher.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (!hostOk(r.RequestMessage?.RequestUri)) return null;
         r.EnsureSuccessStatusCode();
         if (r.Content.Headers.ContentLength > max) return null;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await using var src = await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var src = await r.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
         await using var dst = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
         var buf = new byte[81920];
         long total = 0;
         int n;
-        while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        while ((n = await src.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
         {
+            cts.CancelAfter(CatalogFetcher.Silence);
             total += n;
             if (total > max) return null;
             sha.AppendData(buf, 0, n);
-            await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+            await dst.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false);
         }
         return sha.GetHashAndReset();
     }
@@ -196,7 +199,7 @@ public static class VendorSuiteStore
             Directory.Move(drivers, dest);
         }
         catch (HttpRequestException) { return WebOutcome.Offline; }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return WebOutcome.Offline; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return WebOutcome.Offline; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         { log.Write(LogKind.Warn, "    " + e.Message); return WebOutcome.Failed; }
         finally { try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }

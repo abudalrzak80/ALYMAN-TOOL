@@ -101,7 +101,7 @@ public sealed class MakerStoreTests : IDisposable
     {
         if (!Asked) return;
         var log = new Log();
-        var before = PcCatalog.StoreNames();
+        var before = PcCatalog.StoreNames()!;
         using (var store = new MakerStore(_root))
         {
             // a part that is not in this machine: it can never start to work
@@ -109,7 +109,7 @@ public sealed class MakerStoreTests : IDisposable
             Assert.Equal((WebOutcome.Failed, false), (outcome, restart));
         }
         Assert.Contains(log.Lines, l => l.Contains("شلته من ويندوز", StringComparison.Ordinal));      // so Windows had taken it
-        Assert.Empty(PcCatalog.StoreNames().Except(before, StringComparer.OrdinalIgnoreCase));
+        Assert.Empty(PcCatalog.StoreNames()!.Except(before, StringComparer.OrdinalIgnoreCase));
         Assert.Empty(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories));
         // a part the maker has nothing for: nothing is downloaded
         using var none = new MakerStore(_root);

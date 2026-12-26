@@ -35,6 +35,9 @@ public sealed record PcDriverUpdate(
     bool Generic = false,
     IReadOnlyList<string>? Parts = null)
 {
+    /// <summary>It was tried and did not go in, or the part did not work with it.</summary>
+    public bool Failed { get; init; }
+
     public UpdateAdvice Advice => PcDrivers.Assess(this).Advice;
     public string Why => PcDrivers.Assess(this).Why;
     public string ClassName => PcDrivers.ClassName(Class);
@@ -137,6 +140,8 @@ public static partial class PcDrivers
         ArgumentNullException.ThrowIfNull(u);
         if (u.Class.Equals("Firmware", StringComparison.OrdinalIgnoreCase))
             return (UpdateAdvice.Risky, "تحديث فيرموير: بيكتب على العتاد نفسه، وانقطاع الكهربا أثناءه ممكن يعطّل الجهاز. لا تثبّته إلا لسبب واضح");
+        if (u.Failed)
+            return (UpdateAdvice.Risky, "انجرّب قبل شوي وما ركب أو ما ناسب القطعة، والسبب بالسجل. فيك تجرّبه مرة تانية بعد إعادة تشغيل الكمبيوتر");
         if (u.Device.Length == 0)
             return (UpdateAdvice.Optional, "ما لقيت الجهاز موصول هلّق");
         if (u.CurrentDate is null && u.CurrentVersion.Length == 0)
@@ -186,6 +191,18 @@ public static partial class PcDrivers
     {
         return list.OrderBy(u => u.Advice).ThenBy(u => u.ClassName, StringComparer.Ordinal).ThenBy(u => u.Device, StringComparer.Ordinal)
             .Select((u, i) => u with { Id = "u" + (i + 1).ToString(CultureInfo.InvariantCulture) }).ToList();
+    }
+
+    /// <summary>
+    /// The list after an install: what went in is off it, what did not stays, marked and not ticked any more. What was
+    /// never reached (the internet was cut, the work was stopped) stays as it was.
+    /// </summary>
+    /// <param name="how">For each update that was tried, by its UpdateId: whether it went in.</param>
+    public static IReadOnlyList<PcDriverUpdate> AfterInstall(IReadOnlyList<PcDriverUpdate> list, IReadOnlyDictionary<string, bool> how)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(how);
+        return Sorted(list.Where(u => !(how.TryGetValue(u.UpdateId, out bool well) && well)).Select(u => how.ContainsKey(u.UpdateId) ? u with { Failed = true } : u));
     }
 
     /// <summary>The parts without a working driver that nothing on the list is for.</summary>

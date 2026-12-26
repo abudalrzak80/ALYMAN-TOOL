@@ -88,7 +88,7 @@ public static class PlatformToolsStore
             return ok || ready;
         }
         catch (HttpRequestException) { log.Write(LogKind.Warn, "  ما في إنترنت لموقع Google هلّق: رح نجرّب لحالنا بعدين"); return Ready(stationRoot); }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { log.Write(LogKind.Warn, "  موقع Google ما ردّ بالوقت: رح نجرّب بعدين"); return Ready(stationRoot); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { log.Write(LogKind.Warn, "  موقع Google ما ردّ بالوقت: رح نجرّب بعدين"); return Ready(stationRoot); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         { log.Write(LogKind.Warn, "  " + e.Message); return Ready(stationRoot); }
         finally { Gate.Release(); }

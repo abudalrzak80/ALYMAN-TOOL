@@ -64,7 +64,8 @@ public sealed class MakerStore(string stationRoot) : IDisposable
     }
 
     /// <summary>Installs what was picked from the list, the network's driver last: its installation cuts the internet for a moment.</summary>
-    public async Task<(int Ok, int Bad, bool Restart)> InstallAsync(IReadOnlyList<PcDriverUpdate> chosen, IJobLog log, CancellationToken ct)
+    /// <param name="told">Told how each one went.</param>
+    public async Task<(int Ok, int Bad, bool Restart)> InstallAsync(IReadOnlyList<PcDriverUpdate> chosen, IJobLog log, CancellationToken ct, Action<PcDriverUpdate, bool>? told = null)
     {
         ArgumentNullException.ThrowIfNull(chosen);
         ArgumentNullException.ThrowIfNull(log);
@@ -78,9 +79,10 @@ public sealed class MakerStore(string stationRoot) : IDisposable
             var parts = (u.Parts ?? []).Select(DeviceProps.Part).OfType<PcPart>().ToList();
             if (parts.Count == 0) { log.Write(LogKind.Warn, u.Device + ": الجهاز ما عاد موصول"); bad++; continue; }
             var need = parts.Where(p => PcParts.Need(p) is PartNeed.Missing or PartNeed.Generic).ToList();
-            if (need.Count == 0) { log.Write(LogKind.Ok, "  ✔ " + u.Device + ": اشتغل مع الحزمة يلي قبل"); ok++; continue; }
+            if (need.Count == 0) { log.Write(LogKind.Ok, "  ✔ " + u.Device + ": اشتغل مع الحزمة يلي قبل"); told?.Invoke(u, true); ok++; continue; }
             var (good, again) = await GiveAsync(need, all, log, ct).ConfigureAwait(false);
             restart |= again;
+            told?.Invoke(u, good.Count > 0);
             if (good.Count > 0) ok++; else bad++;
             if (good.Count > 0 && good.Count < need.Count)
                 log.Write(LogKind.Warn, "  ضلّ بلا تعريف: " + string.Join(" · ", need.Where(p => !good.Contains(p.InstanceId)).Select(p => p.Name).Distinct(StringComparer.Ordinal).Take(5)));

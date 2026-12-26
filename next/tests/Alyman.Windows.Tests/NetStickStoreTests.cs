@@ -85,6 +85,9 @@ public sealed class NetStickStoreTests
             Directory.CreateDirectory(Path.Combine(stick, NetStick.DriversName, "mine"));
             var lost = Missing(@"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153");
             Assert.True(NetStickDoctor.Remember(stick, new StickCard(lost, "Realtek", null, [])));
+            // what viruses do to sticks: everything hidden and locked against writing
+            foreach (var f in new DirectoryInfo(stick).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)) f.Attributes |= FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly;
+            File.SetAttributes(Path.Combine(stick, NetStick.NeededName), FileAttributes.Normal);
             var nothing = Missing(@"PCI\VEN_FFFE&DEV_FFFE");
             Assert.True(NetStickDoctor.Remember(stick, new StickCard(nothing, string.Empty, null, [])));
             var again = new Log();
@@ -93,7 +96,9 @@ public sealed class NetStickStoreTests
             Assert.Equal("the shop's copy", File.ReadAllText(Path.Combine(stick, NetStick.ExeName)));
             var now = NetStickStore.ReadManifest(stick)!;
             Assert.All(now.Packages, p => Assert.True(NetStickStore.Intact(Path.Combine(stick, NetStick.DriversName, p.Folder), p), p.Folder));
+            Assert.Equal(now.Packages.Count, now.Packages.Select(p => p.UpdateId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.True(Directory.Exists(Path.Combine(stick, NetStick.DriversName, "mine")));
+            Assert.DoesNotContain(new DirectoryInfo(stick).EnumerateFileSystemInfos("*", SearchOption.AllDirectories), f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly)) != 0);
             Assert.False(File.Exists(Path.Combine(stick, "version.dll")));
             Assert.True(again.Says("version.dll"), again.ToString());
             var drivers = NetStickDoctor.ReadDrivers(stick, Environment.OSVersion.Version.Build);

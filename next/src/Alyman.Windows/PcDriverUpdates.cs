@@ -133,6 +133,23 @@ public static partial class PcDriverUpdates
         }
         if (Directory.Exists(backup)) await File.WriteAllLinesAsync(Path.Combine(backup, "READ-ME.txt"), readme, new UTF8Encoding(true), ct).ConfigureAwait(false);
 
+        // told from Windows Update's own thread too, which goes on after a stop
+        var how = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        void Told(PcDriverUpdate u, bool well) => how[u.UpdateId] = well;
+        try
+        {
+            var (ok, bad, reboot) = await FromEachAsync(stationRoot, chosen, Told, log, ct).ConfigureAwait(false);
+            log.Write(bad == 0 ? LogKind.Ok : LogKind.Warn, "انثبّت " + N(ok) + " · ما انثبّت " + N(bad));
+            if (reboot) log.Write(LogKind.Note, "يلزم إعادة تشغيل الكمبيوتر لإكمال التثبيت");
+            JobLink[] links = Directory.Exists(backup) ? [new JobLink("folder", backup, "افتح النسخة الاحتياطية للتعاريف القديمة")] : [];
+            return new JobResult(bad == 0 && ok > 0, reboot, links);
+        }
+        finally { Volatile.Write(ref _last, PcDrivers.AfterInstall(Last, how)); }      // also when it was stopped half way
+    }
+
+    /// <summary>Downloads and installs, each from its own source.</summary>
+    private static async Task<(int Ok, int Bad, bool Restart)> FromEachAsync(string stationRoot, IReadOnlyList<PcDriverUpdate> chosen, Action<PcDriverUpdate, bool> told, IJobLog log, CancellationToken ct)
+    {
         int ok = 0, bad = 0;
         bool reboot = false;
         var fromUpdate = chosen.Where(u => u.Source == DriverSource.WindowsUpdate).ToList();
@@ -141,7 +158,7 @@ public static partial class PcDriverUpdates
             var ids = fromUpdate.Select(u => u.UpdateId).Where(i => Guid().IsMatch(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             log.Write(LogKind.Head, "من ويندوز أبديت: " + N(fromUpdate.Count));
             log.Write(LogKind.Progress, "تنزيل وتثبيت من ويندوز أبديت (حسب الحجم والإنترنت)…");
-            var r = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, fromUpdate, log), ((int, int, bool)?)null, log), log, ct)
+            var r = await WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch(() => Install(ids, fromUpdate, told, log), ((int, int, bool)?)null, log), log, ct)
                 .ConfigureAwait(false);
             if (r is var (good, not, again)) { ok += good; bad += not; reboot |= again; }
             else { bad += fromUpdate.Count; log.Write(LogKind.Bad, "ويندوز أبديت ما قبل الطلب"); }
@@ -152,7 +169,7 @@ public static partial class PcDriverUpdates
             log.Write(LogKind.Head, "من مكتبة مايكروسوفت: " + N(fromLibrary.Count));
             // a network driver that was just installed cuts the internet for some seconds
             if (fromUpdate.Any(u => u.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))) await CatalogFetcher.WaitOnlineAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
-            var (good, not, again) = await PcCatalog.InstallAsync(stationRoot, fromLibrary, log, ct).ConfigureAwait(false);
+            var (good, not, again) = await PcCatalog.InstallAsync(stationRoot, fromLibrary, log, ct, told).ConfigureAwait(false);
             ok += good; bad += not; reboot |= again;
         }
 
@@ -162,18 +179,14 @@ public static partial class PcDriverUpdates
             log.Write(LogKind.Head, "من موقع " + fromMaker[0].Manufacturer + " الرسمي: " + N(fromMaker.Count));
             if (chosen.Any(u => u.Source != DriverSource.Maker && u.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))) await CatalogFetcher.WaitOnlineAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
             using var maker = new MakerStore(stationRoot);
-            var (good, not, again) = await maker.InstallAsync(fromMaker, log, ct).ConfigureAwait(false);
+            var (good, not, again) = await maker.InstallAsync(fromMaker, log, ct, told).ConfigureAwait(false);
             ok += good; bad += not; reboot |= again;
         }
 
-        log.Write(bad == 0 ? LogKind.Ok : LogKind.Warn, "انثبّت " + N(ok) + " · ما انثبّت " + N(bad));
-        if (reboot) log.Write(LogKind.Note, "يلزم إعادة تشغيل الكمبيوتر لإكمال التثبيت");
-        Volatile.Write(ref _last, Last.Where(u => !chosen.Any(c => c.UpdateId == u.UpdateId)).ToList());
-        JobLink[] links = Directory.Exists(backup) ? [new JobLink("folder", backup, "افتح النسخة الاحتياطية للتعاريف القديمة")] : [];
-        return new JobResult(bad == 0 && ok > 0, reboot, links);
+        return (ok, bad, reboot);
     }
 
-    private static (int Ok, int Bad, bool Reboot) Install(List<string> ids, List<PcDriverUpdate> chosen, IJobLog log)
+    private static (int Ok, int Bad, bool Reboot) Install(List<string> ids, List<PcDriverUpdate> chosen, Action<PcDriverUpdate, bool> told, IJobLog log)
     {
         if (ids.Count == 0) return (0, chosen.Count, false);
         var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session") ?? throw new IOException("Windows Update Agent غير موجود");
@@ -202,7 +215,9 @@ public static partial class PcDriverUpdates
         for (int i = 0; i < n; i++)
         {
             string title = Convert.ToString(want[i].Title, CultureInfo.InvariantCulture) ?? string.Empty;
+            string updateId = Convert.ToString(want[i].Identity.UpdateID, CultureInfo.InvariantCulture) ?? string.Empty;
             int code = (int)result.GetUpdateResult(i).ResultCode;   // 2 succeeded, 3 succeeded with errors
+            if (chosen.FirstOrDefault(c => c.UpdateId.Equals(updateId, StringComparison.OrdinalIgnoreCase)) is { } mine) told(mine, code is 2 or 3);
             if (code is 2 or 3) { ok++; log.Write(LogKind.Ok, "✔ " + title); }
             else { bad++; log.Write(LogKind.Bad, "✗ " + title + " (النتيجة " + N(code) + ")"); }
         }

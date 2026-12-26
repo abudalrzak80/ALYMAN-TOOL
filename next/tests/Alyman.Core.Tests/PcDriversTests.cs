@@ -47,6 +47,17 @@ public sealed class PcDriversTests
         Assert.Equal(UpdateAdvice.Optional, U(device: "").Advice);   // not plugged in now
     }
 
+    [Fact]
+    public void What_did_not_go_in_stays_on_the_list_and_is_not_ticked_again()
+    {
+        PcDriverUpdate[] list = [U() with { UpdateId = "good" }, U() with { UpdateId = "refused" }, U() with { UpdateId = "never-reached" }, U() with { UpdateId = "not-chosen" }];
+        var left = PcDrivers.AfterInstall(list, new Dictionary<string, bool> { ["good"] = true, ["refused"] = false });
+        Assert.Equal(["never-reached", "not-chosen", "refused"], left.Select(u => u.UpdateId).Order(StringComparer.Ordinal));
+        Assert.Equal(left.Count, left.Select(u => u.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(left, u => Assert.Equal(u.UpdateId == "refused" ? UpdateAdvice.Risky : UpdateAdvice.Recommended, u.Advice));
+        Assert.Contains("السجل", left[^1].Why, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Advanced Micro Devices, Inc. - Display - 31.0.21921.1000", "31.0.21921.1000")]
     [InlineData("Realtek Semiconductor Corp. Extension driver update (10.0.22000.1)", "10.0.22000.1")]

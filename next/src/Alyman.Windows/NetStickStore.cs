@@ -73,6 +73,19 @@ public static class NetStickStore
         }
     }
 
+    /// <summary>
+    /// A virus of a customer's PC hides the folders of a stick and makes files read-only, which then cannot be written
+    /// over: everything of ours is an ordinary file again.
+    /// </summary>
+    private static void Unlock(string stick)
+    {
+        const FileAttributes Odd = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly;
+        var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var folder = new DirectoryInfo(stick);
+        foreach (var f in folder.EnumerateFileSystemInfos("*", all).Prepend(folder).Where(f => (f.Attributes & Odd) != 0).ToList())
+            f.Attributes &= ~Odd;
+    }
+
     /// <summary>One package while the stick is made.</summary>
     /// <param name="Files">Where it comes from when it is not one of the list's: a card's own driver, found in the library.</param>
     private sealed record Item(string UpdateId, string Name, string Version, NetPackage? Listed, IReadOnlyList<CatalogFile> Files)
@@ -85,6 +98,7 @@ public static class NetStickStore
     {
         string drivers = Path.Combine(stick, NetStick.DriversName);
         Directory.CreateDirectory(drivers);
+        await Task.Run(() => Unlock(stick), ct).ConfigureAwait(false);
         var old = ReadManifest(stick);
         var done = new List<StickPackage>();
         string exeHash = old?.ExeSha256 ?? string.Empty;
@@ -115,7 +129,7 @@ public static class NetStickStore
                 bool stays = p.Extra || wanted.Any(w => w.UpdateId.Equals(p.UpdateId, StringComparison.OrdinalIgnoreCase));
                 if (stays && await Task.Run(() => Intact(Path.Combine(drivers, p.Folder), p), ct).ConfigureAwait(false)) { done.Add(p); continue; }
                 if (stays) changed++;
-                if (p.Extra) again.Add(new Item(p.UpdateId, p.Name, p.Version, null, []));
+                if (p.Extra && !wanted.Any(w => w.UpdateId.Equals(p.UpdateId, StringComparison.OrdinalIgnoreCase))) again.Add(new Item(p.UpdateId, p.Name, p.Version, null, []));
                 CatalogFetcher.TryDelete(Path.Combine(drivers, p.Folder));      // a name from our own list, checked by NetStick.Read
             }
             if (changed > 0) log.Write(LogKind.Warn, "  " + N(changed) + " حزمة ناقصة أو متغيّرة: بتنكتب من جديد");
@@ -262,7 +276,7 @@ public static class NetStickStore
             log.Write(LogKind.Warn, "  " + item.Name + ": ما قدرت نزّل تعريفه");
             return null;
         }
-        catch (Exception e) when (e is HttpRequestException { StatusCode: not null } or IOException or UnauthorizedAccessException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException { StatusCode: not null } or IOException or UnauthorizedAccessException or OperationCanceledException && !ct.IsCancellationRequested)
         { log.Write(LogKind.Warn, "  " + item.Name + " " + item.Version + ": فشل التنزيل: " + e.Message); return null; }
     }
 
@@ -291,7 +305,7 @@ public static class NetStickStore
                 bool Names(string dir) => Directory.EnumerateFiles(dir, "*.inf", SearchOption.AllDirectories).Any(i => NetStick.Rank(WindowsFit.IdsFor(File.ReadAllText(i), need.Build), part) is not null);
                 if (await FillAsync(stationRoot, drivers, work, [item], true, Names, done, save, log, ct).ConfigureAwait(false) > 0) left.Add(need);
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
             { log.Write(LogKind.Warn, "  " + name + ": المكتبة ما ردّت، بيضل عالقائمة للمرة الجاية"); left.Add(need); }
         }
         return left;

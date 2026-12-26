@@ -131,6 +131,10 @@ public sealed class TriageTests
         // Android's own class on an unknown brand
         Assert.Null(DeviceProblem.Triage(@"USB\VID_1234&PID_5678&MI_01\7&3", "ADB Interface", [@"USB\Class_FF&SubClass_42&Prot_01"], [@"USB\VID_1234&PID_5678&MI_00\7&2"]));
         Assert.Null(DeviceProblem.Triage(@"USB\VID_0E8D&PID_2000\5&9", "MT65xx Preloader", [], []));
+        // the Wi-Fi half of an adapter whose Bluetooth half works, and a laptop's Bluetooth from a phone chip maker
+        Assert.Null(DeviceProblem.Triage(@"USB\VID_0BDA&PID_C820&MI_02\7&3", "802.11ac NIC", [@"USB\Class_FF&SubClass_FF&Prot_FF"], [@"USB\VID_0BDA&PID_C820&MI_00\7&2"]));
+        Assert.Null(DeviceProblem.Triage(@"USB\VID_0E8D&PID_7961&MI_03\7&3", "Wireless_Device", [@"USB\Class_FF"], [@"USB\VID_0E8D&PID_7961&MI_00\7&2"]));
+        Assert.Null(DeviceProblem.Triage(@"USB\VID_0E8D&PID_0608&MI_00\7&1", "Bluetooth Adapter", [@"USB\Class_E0&SubClass_01&Prot_01"], []));
         Assert.Null(DeviceProblem.Triage("", "", [], []));
     }
 }

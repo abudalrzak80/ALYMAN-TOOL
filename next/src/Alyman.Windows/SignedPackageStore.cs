@@ -114,7 +114,7 @@ public static class SignedPackageStore
                 if (e.StatusCode is not null) worst = WebOutcome.Failed;
                 log.Write(LogKind.Info, "    " + source.Url.Host + " ما ردّ");
             }
-            catch (TaskCanceledException) when (!ct.IsCancellationRequested) { log.Write(LogKind.Info, "    " + source.Url.Host + " بطيء كتير"); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { log.Write(LogKind.Info, "    " + source.Url.Host + " بطيء كتير"); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             { log.Write(LogKind.Warn, "    " + e.Message); worst = WebOutcome.Failed; }
             finally { try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }

@@ -80,7 +80,7 @@ public static class GoogleUsbStore
             return await InstallAsync(inf, log, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException) { return WebOutcome.Offline; }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return WebOutcome.Offline; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return WebOutcome.Offline; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         { log.Write(LogKind.Warn, "    " + e.Message); return WebOutcome.Failed; }
     }

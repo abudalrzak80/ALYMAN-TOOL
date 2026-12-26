@@ -147,9 +147,9 @@ public sealed class PcCatalogTests
         string root = Directory.CreateTempSubdirectory("alyman-up-").FullName;
         try
         {
-            var before = PcCatalog.StoreNames();
+            var before = PcCatalog.StoreNames()!;
             var (ok, bad, restart) = await PcCatalog.InstallAsync(root, [offer], log, CancellationToken.None);
-            var added = PcCatalog.StoreNames().Except(before, StringComparer.OrdinalIgnoreCase).ToList();
+            var added = PcCatalog.StoreNames()!.Except(before, StringComparer.OrdinalIgnoreCase).ToList();
             var now = was.Select(p => DeviceProps.Part(p.InstanceId)).ToList();
             foreach (var n in now) Console.WriteLine("after install: " + n?.Name + "  code " + n?.Code + "  " + n?.Inf + " " + n?.Version + "  restart " + restart);
             Assert.True((ok, bad) == (1, 0), string.Join('\n', log.Lines));
@@ -165,7 +165,7 @@ public sealed class PcCatalogTests
                 Console.WriteLine("after the way back: " + back?.Name + "  code " + back?.Code + "  " + back?.Inf + " " + back?.Version);
                 Assert.Equal((0, p.Version, p.Inf), (back?.Code ?? -1, back?.Version, back?.Inf));
             }
-            Assert.Empty(PcCatalog.StoreNames().Except(before, StringComparer.OrdinalIgnoreCase));
+            Assert.Empty(PcCatalog.StoreNames()!.Except(before, StringComparer.OrdinalIgnoreCase));
         }
         finally { try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

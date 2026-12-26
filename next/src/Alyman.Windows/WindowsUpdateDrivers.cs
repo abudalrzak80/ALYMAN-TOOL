@@ -107,6 +107,7 @@ public static class WindowsUpdateDrivers
             string hw = Convert.ToString(u.DriverHardwareID, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
             if (!AutoHeal.WuMatches(hw, ids)) continue;
             log.Write(LogKind.Ok, "  تعريف رسمي من مايكروسوفت: " + (string)u.Title);
+            if (!(bool)u.EulaAccepted) u.AcceptEula();       // Windows does not download it before
             want.Add(u);
         }
         if ((int)want.Count == 0) return 0;

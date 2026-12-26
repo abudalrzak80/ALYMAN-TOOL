@@ -70,13 +70,16 @@ public static class CatalogFetcher
     {
         for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed < most;)
         {
+            // a question asked just while the network was cut may never get an answer: each one has its own limit
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Head, DriverCatalog.SearchUrl("USB"));
-                using var r = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using var r = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                 return;
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false); }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false); }
         }
     }
 
@@ -115,7 +118,7 @@ public static class CatalogFetcher
     }
 
     /// <summary>A download that brings nothing for this long is given up; one that is only slow is not.</summary>
-    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
 
     /// <summary>Downloads to <paramref name="to"/> and checks the SHA-1 the catalog stated; a redirect off Microsoft's hosts is refused.</summary>
     internal static Task<bool> DownloadAsync(CatalogFile f, string to, long maxBytes, IJobLog log, CancellationToken ct) =>
@@ -224,7 +227,7 @@ public static class CatalogFetcher
             try { rows = await RowsAsync(q, DriverCatalog.MaxBytes, ct).ConfigureAwait(false); }
             catch (HttpRequestException e) when (e.StatusCode is { } code)
             { log.Write(LogKind.Warn, "  مكتبة مايكروسوفت عم ترد بخطأ من عندها (" + N((int)code) + ")، جرّب بعد شوي"); return WebOutcome.Failed; }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
             { log.Write(LogKind.Warn, "  ما قدرت أوصل لمكتبة مايكروسوفت: " + e.Message); return WebOutcome.Offline; }
             if (rows.Count == 0) { log.Write(LogKind.Info, "  ما في نتائج لـ " + q); continue; }
             found += rows.Count;
@@ -240,7 +243,7 @@ public static class CatalogFetcher
                 if (looks++ < MaxLooks)
                 {
                     try { page = await DetailAsync(r.Id, ct).ConfigureAwait(false); }
-                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }      // not known: the package itself will say
+                    catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { }      // not known: the package itself will say
                 }
                 if (DriverCatalog.SaysNotFor(page, ids, exact: check is not null && ids.Count > 1)) { others++; continue; }
                 downloads++;
@@ -248,7 +251,7 @@ public static class CatalogFetcher
                     + "  ·  " + N(r.Bytes / 1048576) + " MB");
                 IReadOnlyList<CatalogFile> files;
                 try { files = await FilesAsync(r.Id, ct).ConfigureAwait(false); }
-                catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
                 { log.Write(LogKind.Warn, "    تعذّر جلب رابط التنزيل: " + e.Message); continue; }
                 if (files.Count == 0) { log.Write(LogKind.Info, "    ما في رابط تنزيل رسمي"); continue; }
 
@@ -262,7 +265,7 @@ public static class CatalogFetcher
                     log.Write(LogKind.Progress, "تنزيل " + Path.GetFileName(cab) + "…");
                     bool ok;
                     try { ok = await DownloadAsync(f, cab, DriverCatalog.MaxBytes, log, ct).ConfigureAwait(false); }
-                    catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
+                    catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
                     { log.Write(LogKind.Warn, "    فشل التنزيل: " + e.Message); ok = false; }
                     if (!ok) { TryDelete(cab); continue; }
 

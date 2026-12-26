@@ -133,7 +133,7 @@ public static class NetStickDoctor
             string s = await CatalogFetcher.Http.GetStringAsync(new Uri("http://www.msftconnecttest.com/connecttest.txt"), cts.Token).ConfigureAwait(false);
             return s.Contains("Microsoft Connect Test", StringComparison.Ordinal);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return false; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { return false; }
     }
 
     /// <summary>
@@ -152,18 +152,23 @@ public static class NetStickDoctor
             var scan = await PcDriverUpdates.ScanAsync(log, ct).ConfigureAwait(false);
             var chosen = PcDriverUpdates.Last.Where(u => u.Advice == UpdateAdvice.Recommended).ToList();
             if (!scan.Ok || chosen.Count == 0) return scan;
-            var r = await PcDriverUpdates.InstallAsync(station, chosen, log, ct).ConfigureAwait(false);
-            string olds = Path.Combine(station, "Backups", "Drivers");
-            if (Directory.Exists(olds) && Directory.EnumerateFiles(olds, "*.inf", SearchOption.AllDirectories).Any())
-            {
-                string keep = Path.Combine(Path.GetPathRoot(windows)!, "ALYMAN-OldDrivers", DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture));
-                Directory.CreateDirectory(Path.GetDirectoryName(keep)!);
-                Directory.Move(olds, keep);
-                log.Write(LogKind.Info, "التعاريف القديمة يلي انبدّلت محفوظة بـ " + keep);
-            }
-            return r with { Links = [] };
+            try { return await PcDriverUpdates.InstallAsync(station, chosen, log, ct).ConfigureAwait(false) with { Links = [] }; }
+            finally { KeepOld(Path.Combine(station, "Backups", "Drivers"), Path.GetPathRoot(windows)!, log); }      // also when it was stopped half way
         }
         finally { CatalogFetcher.TryDelete(station); }
+    }
+
+    private static void KeepOld(string olds, string drive, IJobLog log)
+    {
+        try
+        {
+            if (!Directory.Exists(olds) || !Directory.EnumerateFiles(olds, "*.inf", SearchOption.AllDirectories).Any()) return;
+            string keep = Path.Combine(drive, "ALYMAN-OldDrivers", DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(Path.GetDirectoryName(keep)!);
+            Directory.Move(olds, keep);
+            log.Write(LogKind.Info, "التعاريف القديمة يلي انبدّلت محفوظة بـ " + keep);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogKind.Warn, "ما قدرت احفظ التعاريف القديمة: " + e.Message); }
     }
 
     /// <summary>

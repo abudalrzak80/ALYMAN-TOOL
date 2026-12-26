@@ -72,6 +72,9 @@ public sealed class Updater : IDisposable
 
     public UpdateOutcome LastOutcome { get; private set; }
 
+    /// <summary>A download that brings nothing for this long is given up.</summary>
+    public TimeSpan Silence { get; init; } = CatalogFetcher.Silence;
+
     /// <summary>The version this updater already put in place; it is never staged twice (that would end its trial).</summary>
     private string? _stagedVersion;
 
@@ -226,19 +229,23 @@ public sealed class Updater : IDisposable
         string part = _exePath + ".download";
         try
         {
-            using (var resp = await _http.GetAsync(new Uri(m.Url), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            // a line that goes silent half way is given up: the next check, some hours later, tries again
+            using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            quiet.CancelAfter(Silence);
+            using (var resp = await _http.GetAsync(new Uri(m.Url), HttpCompletionOption.ResponseHeadersRead, quiet.Token).ConfigureAwait(false))
             {
                 resp.EnsureSuccessStatusCode();
-                await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using var src = await resp.Content.ReadAsStreamAsync(quiet.Token).ConfigureAwait(false);
                 await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
                 var buf = new byte[1 << 16];
                 long total = 0;
                 int n;
-                while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                while ((n = await src.ReadAsync(buf, quiet.Token).ConfigureAwait(false)) > 0)
                 {
+                    quiet.CancelAfter(Silence);
                     total += n;
                     if (total > m.Size) return Outcome(UpdateOutcome.BadDownload);   // more than announced: not our file
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                    await dst.WriteAsync(buf.AsMemory(0, n), quiet.Token).ConfigureAwait(false);
                 }
                 if (total != m.Size) return Outcome(UpdateOutcome.BadDownload);
             }
