@@ -117,6 +117,19 @@ public sealed class TriageTests
         Assert.Equal(DeviceProblem.ExtraInterface, DeviceProblem.Triage(@"USB\VID_046D&PID_C52B&MI_02\7&1", "USB Input Device", [@"USB\Class_03"], Working));
     }
 
+    [Theory]
+    [InlineData(@"ACPI\PNP0303\0", 24, true, false, false, true)]     // the shop's PC: empty ports, USB keyboard and mouse
+    [InlineData(@"ACPI\PNP0F03\0", 24, false, true, false, true)]
+    [InlineData(@"acpi\pnp0f13\4&1", 24, false, true, false, true)]
+    [InlineData(@"ACPI\PNP0303\0", 24, false, true, false, false)]    // no other keyboard works
+    [InlineData(@"ACPI\PNP0F03\0", 24, true, false, false, false)]    // no other mouse works
+    [InlineData(@"ACPI\PNP0303\0", 24, true, true, true, false)]      // a laptop's own keyboard
+    [InlineData(@"ACPI\PNP0303\0", 10, true, true, false, false)]     // another fault
+    [InlineData(@"ACPI\PNP0501\0", 24, true, true, false, false)]     // a serial port
+    [InlineData(@"USB\VID_0E8D&PID_2000\5&9", 24, true, true, false, false)]
+    public void An_empty_ps2_port_is_minor_only_beside_a_working_one(string id, int code, bool keyboard, bool mouse, bool laptop, bool minor) =>
+        Assert.Equal(minor ? DeviceProblem.EmptyPs2Port : null, DeviceProblem.EmptyPs2(id, code, keyboard, mouse, laptop));
+
     [Fact]
     public void Real_problems_stay_real()
     {

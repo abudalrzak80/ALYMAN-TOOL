@@ -48,6 +48,23 @@ public sealed partial record DeviceProblem(string Name, string InstanceId, int C
     public const string PhoneNetwork =
         "واجهة إنترنت الجوال (مشاركة الإنترنت أو RmNet)، مش لازمة لا للتفليش ولا للتعريف. رمز 48 معناه إنو ويندوز منع تعريفها القديم (غالباً بسبب «تكامل الذاكرة»). باقي واجهات الجوال شغّالة، تجاهلها";
 
+    public const string EmptyPs2Port =
+        "فتحة PS/2 (المدوّرة القديمة) فاضية: البيوس بيعلن عنها حتى لو ما في شي موصول عليها، وعندك واحد تاني شغّال. ما في شي بدّه إصلاح. إذا عندك ماوس أو كيبورد موصول على الفتحة المدوّرة وما عم يشتغل، طفّي الكمبيوتر وتأكد من وصلته";
+
+    [GeneratedRegex(@"^ACPI\\PNP(?:(?<kb>03)|0F)[0-9A-F]{2}\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Ps2Port();
+
+    /// <summary>
+    /// The empty PS/2 port of a desktop: the BIOS announces it at every start, nothing answers on it, and Windows marks it
+    /// code 24. Removing the entry never helps, it is back after the next start. Real when no other keyboard (or mouse, for
+    /// the mouse port) works, and always on a laptop, whose own keyboard and touchpad are often PS/2.
+    /// </summary>
+    public static string? EmptyPs2(string instanceId, int code, bool otherKeyboard, bool otherMouse, bool laptop)
+    {
+        if (code != 24 || laptop || Ps2Port().Match(instanceId ?? string.Empty) is not { Success: true } m) return null;
+        return (m.Groups["kb"].Success ? otherKeyboard : otherMouse) ? EmptyPs2Port : null;
+    }
+
     [GeneratedRegex(@"\b(?:Ethernet|RmNet|Network Adapter|NDIS|QMI)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NetworkName();
 

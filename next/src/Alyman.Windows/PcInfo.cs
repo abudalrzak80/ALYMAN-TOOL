@@ -60,7 +60,7 @@ public static class PcInfo
             if (p.IsReal) bad.Add(p);
         }
         if (bad.Count == 0) return bad;
-        var rows = bad.Select(p => p with { Minor = DeviceProblem.Triage(p.InstanceId, p.Name, DeviceProps.CompatibleIds(p.InstanceId), working) }).ToList();
+        var rows = bad.Select(p => p with { Minor = MinorOf(p.InstanceId, p.Name, p.Code, DeviceProps.CompatibleIds(p.InstanceId), working) }).ToList();
         // a refused driver (48, 52): which one, by name and file, and why on this PC
         if (rows.Any(p => p.Code is 48 or 52 && p.Minor is null))
         {
@@ -80,7 +80,24 @@ public static class PcInfo
 
     /// <summary>Why this device's mark does not matter, or null (it is a real problem). See <see cref="DeviceProblem.Triage"/>.</summary>
     public static string? MinorFor(string instanceId, string name, IReadOnlyList<string> ids) =>
-        DeviceProblem.Triage(instanceId, name, ids, DeviceProps.PresentIds().Where(id => DeviceProps.Look(id) is { Code: 0 }).ToList());
+        MinorOf(instanceId, name, DeviceProps.Look(instanceId)?.Code ?? 0, ids, DeviceProps.PresentIds().Where(id => DeviceProps.Look(id) is { Code: 0 }).ToList());
+
+    private static readonly Guid KeyboardClass = new("4d36e96b-e325-11ce-bfc1-08002be10318");
+    private static readonly Guid MouseClass = new("4d36e96f-e325-11ce-bfc1-08002be10318");
+
+    private static string? MinorOf(string instanceId, string name, int code, IReadOnlyList<string> ids, List<string> working)
+    {
+        if (DeviceProblem.Triage(instanceId, name, ids, working) is { } minor) return minor;
+        // asked first as if all else fits: the rest is read only for a PS/2 port
+        if (DeviceProblem.EmptyPs2(instanceId, code, otherKeyboard: true, otherMouse: true, laptop: false) is null) return null;
+        bool Has(Guid kind) => working.Any(id => Guid.TryParse(DeviceProps.Part(id)?.ClassGuid, out var g) && g == kind);
+        return DeviceProblem.EmptyPs2(instanceId, code, Has(KeyboardClass), Has(MouseClass), IsLaptop());
+    }
+
+    /// <summary>Windows calls it mobile, or it has a battery.</summary>
+    private static bool IsLaptop() =>
+        Query("SELECT PCSystemType FROM Win32_ComputerSystem").Any(o => N(o["PCSystemType"]) == 2)
+        || Query("SELECT DeviceID FROM Win32_Battery").Count > 0;
 
     private static List<ManagementBaseObject> Query(string wql, string ns = @"root\cimv2")
     {
