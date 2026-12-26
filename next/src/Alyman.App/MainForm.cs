@@ -404,7 +404,12 @@ internal sealed class MainForm : Form
             DropPage();
             if (_exiting) return;
             AppLog.Error("ما انفتحت صفحة البرنامج", e);
-            PageFailed(e is TimeoutException ? "محرك الصفحة (WebView2) ما عم يرد" : e.Message);
+            PageFailed(e switch
+            {
+                TimeoutException => "محرك الصفحة (WebView2) ما عم يرد",
+                DllNotFoundException => "ملف WebView2Loader.dll ناقص: في برنامج حماية أو تنضيف عم يمسحه أو يمنعه",
+                _ => e.Message,
+            });
         }
 #pragma warning restore CA1031
         finally { _opening = false; }
@@ -478,6 +483,7 @@ internal sealed class MainForm : Form
         _opens.BringToFront();
         _ = web.Handle;                // also in a window that was never shown (a trial beside the clock)
         step("تشغيل المتصفح");
+        BrowserLoader.Ready();
         var making = CoreWebView2Environment.CreateAsync(null, folder, new CoreWebView2EnvironmentOptions(BrowserArguments));
         await Within(making).ConfigureAwait(true);
         step("وصل المتصفح بالنافذة");

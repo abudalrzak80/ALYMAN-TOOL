@@ -89,6 +89,8 @@ try {
     Get-ChildItem $folder -Filter 'WebView2*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
   }
   Part 'temp' {
+    # only Windows' own folders: a tool of the build machine must not lend its copy of the file
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     # started beside the clock, and the temporary folder is emptied before the window is opened for the first time
     Start-Process $app '--tray'
     Start-Sleep 8
@@ -99,6 +101,7 @@ try {
     Start-Process $app
     $t = WaitUp 40
     if ($t -lt 0) { $bad.Add("the temporary folder was emptied: no page after 40 s, $(Now)") } else { 'the temporary folder was emptied: opened after {0:N1} s' -f $t }
+    "its loader: $(((Own)[0].Modules | Where-Object ModuleName -eq 'WebView2Loader.dll').FileName)"
     EndAll
   }
   Part 'crash' {

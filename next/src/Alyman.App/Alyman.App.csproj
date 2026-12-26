@@ -11,6 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- the logo (phone + bolt), built from wwwroot/logo.svg: 16 to 256 px, so the desktop and taskbar show it sharp -->
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <WebView2NeverCopyLoaderDllToOutputDirectory>true</WebView2NeverCopyLoaderDllToOutputDirectory>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Alyman.Windows.Tests" />
@@ -23,7 +24,9 @@
     <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" PrivateAssets="all" ExcludeAssets="native" GeneratePathProperty="true" />
+    <!-- not beside the exe, nor unpacked into the temporary folder by .NET: see BrowserLoader -->
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="WebView2Loader.dll" Visible="false" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Alyman.Core\Alyman.Core.csproj" />

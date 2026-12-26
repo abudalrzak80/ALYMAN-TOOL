@@ -54,7 +54,7 @@ internal static class SelfTestRunner
 
         await Do("webview2", "WebView2 (محرك الصفحة)", _ =>
         {
-            try { return R(CheckState.Ok, CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+            try { BrowserLoader.Ready(); return R(CheckState.Ok, CoreWebView2Environment.GetAvailableBrowserVersionString()); }
             catch (WebView2RuntimeNotFoundException) { return R(CheckState.Warn, "مو منصّب: البرنامج بيعرض تنصيبه من مايكروسوفت أول ما ينفتح"); }
         }).ConfigureAwait(false);
 

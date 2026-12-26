@@ -80,7 +80,6 @@ internal static class Program
         Application.ThreadException += (_, e) => AppLog.Error("خطأ بنافذة الفلاشة", e.Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { AppLog.Error("خطأ في مهمة خلفية", e.Exception); e.SetObserved(); };
         Application.Run(new NetStickForm(stick));
-        NetStickDoctor.LeaveNothing();
         AppLog.Info("إغلاق");
     }
 

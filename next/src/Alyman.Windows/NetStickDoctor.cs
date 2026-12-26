@@ -171,19 +171,6 @@ public static class NetStickDoctor
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogKind.Warn, "ما قدرت احفظ التعاريف القديمة: " + e.Message); }
     }
 
-    /// <summary>
-    /// The program unpacks a part it does not even use here into the temporary folder when it starts: gone when it closes,
-    /// so nothing of ours stays on a customer's PC. On the shop's PC the ordinary program shares that folder: while one
-    /// runs it stays, and otherwise that one unpacks it again.
-    /// </summary>
-    public static void LeaveNothing()
-    {
-        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) is not { Length: > 0 } name) return;
-        var same = Process.GetProcessesByName(name);
-        try { if (same.Length <= 1) CatalogFetcher.TryDelete(Path.Combine(Path.GetTempPath(), ".net", name)); }
-        finally { foreach (var p in same) p.Dispose(); }
-    }
-
     /// <summary>The list of Wi-Fi networks beside the clock; Windows' settings page when that one does not open.</summary>
     public static bool OpenWifi()
     {
