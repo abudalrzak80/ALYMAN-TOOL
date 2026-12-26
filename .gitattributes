@@ -3,3 +3,6 @@
 *.png binary
 *.ico binary
 dist/** -text
+*.7z binary
+*.bin binary
+*.zip binary

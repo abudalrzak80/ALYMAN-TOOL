@@ -8,8 +8,8 @@ namespace Alyman.Windows;
 
 /// <summary>
 /// The whole PC's drivers, on any PC: asks Windows Update what it has for this PC and looks every part up in Microsoft's
-/// drivers library (<see cref="PcCatalog"/>), compares each with the installed one, and installs only what the technician
-/// ticks, after a restore point and a backup of the drivers being replaced.
+/// drivers library (<see cref="PcCatalog"/>), then the PC maker's own site for what neither has (<see cref="MakerStore"/>),
+/// compares each with the installed one, and installs only what the technician ticks, after a restore point and a backup of the drivers being replaced.
 /// </summary>
 public static partial class PcDriverUpdates
 {
@@ -17,6 +17,9 @@ public static partial class PcDriverUpdates
 
     /// <summary>True when the last scan went to its end: only then does an empty list mean that every driver is up to date.</summary>
     public static bool Scanned { get; private set; }
+
+    /// <summary>The parts without a working driver that the last scan found nothing for, in any of the places.</summary>
+    public static IReadOnlyList<string> Unserved { get; private set; } = [];
 
     /// <summary>The result of the last scan; the page picks from these by Id.</summary>
     public static IReadOnlyList<PcDriverUpdate> Last => Volatile.Read(ref _last);
@@ -63,6 +66,7 @@ public static partial class PcDriverUpdates
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "فحص تعاريف الكمبيوتر كاملة");
         Scanned = false;
+        Unserved = [];
         Volatile.Write(ref _last, []);
         var parts = await Task.Run(PcCatalog.ReadParts, ct).ConfigureAwait(false);
         log.Write(LogKind.Info, N(parts.Count) + " جهاز بالكمبيوتر");
@@ -77,8 +81,11 @@ public static partial class PcDriverUpdates
         if (fromUpdate is null) log.Write(LogKind.Warn, "ويندوز أبديت ما ردّ (يمكن خدمته مطفية). النتيجة من مكتبة مايكروسوفت بس");
         if (fromLibrary is null) log.Write(LogKind.Warn, "مكتبة مايكروسوفت ما ردّت. النتيجة من ويندوز أبديت بس");
         var found = PcDrivers.Merge(fromUpdate ?? [], fromLibrary?.Found ?? []);
-        Volatile.Write(ref _last, found);
         Scanned = fromUpdate is not null && fromLibrary is { Unanswered: 0 };
+        Volatile.Write(ref _last, found);      // stays when the maker's site makes trouble
+        found = PcDrivers.Sorted([.. found, .. await MakerStore.ScanAsync(parts, found, Scanned, log, ct).ConfigureAwait(false)]);
+        Volatile.Write(ref _last, found);
+        Unserved = PcDrivers.LeftOut(parts, found).Select(p => (p.Name.Length > 0 ? p.Name : "جهاز بلا اسم") + " (" + PcParts.OwnIds(p).FirstOrDefault() + ")").ToList();
 
         foreach (var u in found)
         {
@@ -87,9 +94,10 @@ public static partial class PcDriverUpdates
         }
         int rec = found.Count(u => u.Advice == UpdateAdvice.Recommended);
         if (found.Count == 0 && !Scanned) log.Write(LogKind.Warn, "ما لقيت شي أحدث لحد هلّق، بس الفحص ما كمل: جرّب مرة تانية");
-        else log.Write(found.Count == 0 ? LogKind.Ok : LogKind.Note, found.Count == 0
+        else if (found.Count > 0 || Unserved.Count == 0) log.Write(found.Count == 0 ? LogKind.Ok : LogKind.Note, found.Count == 0
             ? "كل تعاريف الكمبيوتر محدّثة حسب ويندوز أبديت ومكتبة مايكروسوفت"
             : "مستحسن " + N(rec) + " · اختياري " + N(found.Count(u => u.Advice == UpdateAdvice.Optional)) + " · بحذر " + N(found.Count(u => u.Advice == UpdateAdvice.Risky)) + ". اختار من القائمة واكبس «ثبّت المحدد»");
+        if (Unserved.Count > 0) log.Write(LogKind.Warn, "ما لقيت تعريف لـ " + N(Unserved.Count) + ": " + string.Join(" · ", Unserved.Take(6)) + (Unserved.Count > 6 ? "…" : string.Empty));
         var links = PcDrivers.VendorLinks(PcInfo.Read()).Select(l => new JobLink("url", l.Url, l.Label)).ToList();
         return new JobResult(true, false, links);
     }
@@ -145,6 +153,16 @@ public static partial class PcDriverUpdates
             // a network driver that was just installed cuts the internet for some seconds
             if (fromUpdate.Any(u => u.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))) await CatalogFetcher.WaitOnlineAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
             var (good, not, again) = await PcCatalog.InstallAsync(stationRoot, fromLibrary, log, ct).ConfigureAwait(false);
+            ok += good; bad += not; reboot |= again;
+        }
+
+        var fromMaker = chosen.Where(u => u.Source == DriverSource.Maker).ToList();
+        if (fromMaker.Count > 0)
+        {
+            log.Write(LogKind.Head, "من موقع " + fromMaker[0].Manufacturer + " الرسمي: " + N(fromMaker.Count));
+            if (chosen.Any(u => u.Source != DriverSource.Maker && u.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))) await CatalogFetcher.WaitOnlineAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            using var maker = new MakerStore(stationRoot);
+            var (good, not, again) = await maker.InstallAsync(fromMaker, log, ct).ConfigureAwait(false);
             ok += good; bad += not; reboot |= again;
         }
 

@@ -73,6 +73,13 @@ public static partial class PcParts
     [GeneratedRegex(@"&CC_[0-9A-F]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ClassCode();
 
+    /// <summary>The part's IDs that name this very device: a driver chosen by one of the others would be one for a whole kind of device.</summary>
+    public static IEnumerable<string> OwnIds(PcPart p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        return p.Ids.Select(i => i.Trim()).Where(i => OwnId().IsMatch(i));
+    }
+
     /// <summary>Microsoft's own driver, the one that comes with Windows.</summary>
     public static bool IsWindowsOwn(string provider, string inf) =>
         provider.StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase) || inf.Length > 0 && !inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase);

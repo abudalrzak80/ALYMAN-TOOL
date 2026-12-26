@@ -118,16 +118,20 @@ public static class CatalogFetcher
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
 
     /// <summary>Downloads to <paramref name="to"/> and checks the SHA-1 the catalog stated; a redirect off Microsoft's hosts is refused.</summary>
-    internal static async Task<bool> DownloadAsync(CatalogFile f, string to, long maxBytes, IJobLog log, CancellationToken ct)
+    internal static Task<bool> DownloadAsync(CatalogFile f, string to, long maxBytes, IJobLog log, CancellationToken ct) =>
+        DownloadAsync(f.Url, DriverCatalog.IsTrustedDownload, HashAlgorithmName.SHA1, f.Sha1, to, maxBytes, log, ct);      // the catalog states SHA-1; it is checked, not trusted for anything else
+
+    /// <summary>Downloads to <paramref name="to"/>: only from hosts that are allowed, also after a redirect, and only what matches the sum.</summary>
+    internal static async Task<bool> DownloadAsync(Uri url, Func<Uri?, bool> hostOk, HashAlgorithmName algorithm, byte[] sum, string to, long maxBytes, IJobLog log, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(Silence);
-        using var r = await Http.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-        if (!DriverCatalog.IsTrustedDownload(r.RequestMessage?.RequestUri)) { log.Write(LogKind.Warn, "    الرابط حوّل لموقع غير مايكروسوفت: انرفض"); return false; }
+        using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        if (!hostOk(r.RequestMessage?.RequestUri)) { log.Write(LogKind.Warn, "    الرابط حوّل لموقع تاني غير الرسمي: انرفض"); return false; }
         r.EnsureSuccessStatusCode();
         long all = r.Content.Headers.ContentLength ?? 0;
         if (all > maxBytes) { log.Write(LogKind.Info, "    الحزمة كبيرة كتير: تجاوزتها"); return false; }
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);   // the catalog states SHA-1; it is checked, not trusted for anything else
+        using var sha = IncrementalHash.CreateHash(algorithm);
         await using (var src = await r.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false))
         await using (var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
         {
@@ -148,8 +152,8 @@ public static class CatalogFetcher
                 }
             }
         }
-        if (CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), f.Sha1)) return true;
-        log.Write(LogKind.Warn, "    الملف المنزّل ما بيطابق بصمته بالمكتبة: انرفض");
+        if (CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), sum)) return true;
+        log.Write(LogKind.Warn, "    الملف المنزّل ما بيطابق بصمته الرسمية: انرفض");
         return false;
     }
 

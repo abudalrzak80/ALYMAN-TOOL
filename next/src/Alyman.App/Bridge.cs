@@ -129,6 +129,7 @@ internal sealed class Bridge : IDisposable
                 "pcdrivers.list" => new
                 {
                     scanned = PcDriverUpdates.Scanned,
+                    left = PcDriverUpdates.Unserved,
                     rows = PcDriverUpdates.Last.Select(u => new
                     {
                         u.Id, u.Title, cls = u.ClassName, u.Manufacturer, u.Device, u.CurrentVersion, u.CurrentDate, u.NewVersion, u.NewDate, u.Bytes,

@@ -120,7 +120,9 @@ public static partial class PcCatalog
 
     // ---------- installing ----------
 
-    internal sealed record Package(PcDriverUpdate Update, IReadOnlyList<PcPart> Before, IReadOnlyList<string> Infs);
+    /// <param name="Extras">What only adds to the driver, and is given to Windows once it took that.</param>
+    /// <param name="Trial">Another driver may be tried after this one: when it does not help it is taken out again, because Windows would go on preferring it.</param>
+    internal sealed record Package(PcDriverUpdate Update, IReadOnlyList<PcPart> Before, IReadOnlyList<string> Infs, IReadOnlyList<string>? Extras = null, bool Trial = false);
 
     /// <summary>
     /// Everything is downloaded and checked first, then installed, the network's driver last: its installation cuts the
@@ -221,15 +223,17 @@ public static partial class PcCatalog
         var worked = (await Task.Run(ReadParts).ConfigureAwait(false)).Where(x => x.Code == 0).ToDictionary(x => x.InstanceId, StringComparer.OrdinalIgnoreCase);
         var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool restart = false, taken = false;
-        foreach (var inf in p.Infs)
+        async Task PutInAsync(string inf)
         {
             var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/add-driver", inf, "/install"], TimeSpan.FromMinutes(20), ProcessRunner.Oem, CancellationToken.None).ConfigureAwait(false);
-            if (!InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Warn, "  ويندوز رفض " + Path.GetFileName(inf) + " (رمز " + N(r.ExitCode) + ")"); continue; }
+            if (!InstallResult.PnpAddOk(r.ExitCode)) { log.Write(LogKind.Warn, "  ويندوز رفض " + Path.GetFileName(inf) + " (رمز " + N(r.ExitCode) + ")"); return; }
             taken = true;
             restart |= InstallResult.PnpNeedsRestart(r.ExitCode);
             foreach (Match m in Published().Matches(string.Join('\n', r.Lines))) if (!before.Contains(m.Value)) added.Add(m.Value);
         }
+        foreach (var inf in p.Infs) await PutInAsync(inf).ConfigureAwait(false);
         if (!taken) return (false, false);
+        foreach (var inf in p.Extras ?? []) await PutInAsync(inf).ConfigureAwait(false);
 
         var after = await SettleAsync(p.Before, restart).ConfigureAwait(false);
         // Windows gives the new driver to every part it fits, not only to those on the list: a part that stopped working counts, whichever it is
@@ -259,18 +263,24 @@ public static partial class PcCatalog
             return (true, false);
         }
         log.Write(LogKind.Warn, "  انثبّت، بس الجهاز لسّا فيه مشكلة" + (now.FirstOrDefault(x => x.Is is { Code: not 0 }).Is is { } s ? " (رمز " + N(s.Code) + ")" : string.Empty));
+        if (p.Trial && added.Count > 0)
+        {
+            await TakeOutAsync(added, p.Before).ConfigureAwait(false);
+            log.Write(LogKind.Info, "  شلته من ويندوز لأنه ما نفع");
+        }
         return (false, false);
     }
 
-    /// <summary>Takes a driver that was just added out of Windows, which then goes back to the one before. True when all its parts work.</summary>
+    /// <summary>Takes a driver that was just added out of Windows, which then goes back to the one before. True when all its parts that worked before work.</summary>
     /// <param name="infs">Published names ("oem12.inf") that were not there before the install: never one of the PC's own.</param>
     internal static async Task<bool> TakeOutAsync(IEnumerable<string> infs, IReadOnlyList<PcPart> parts)
     {
         foreach (var inf in infs)
             await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/delete-driver", inf, "/uninstall", "/force"], TimeSpan.FromMinutes(5), ProcessRunner.Oem, CancellationToken.None).ConfigureAwait(false);
         foreach (var p in parts) if (DeviceProps.ParentId(p.InstanceId) is { } parent) DeviceProps.Reenumerate(parent);
-        var back = await SettleAsync(parts, restart: false).ConfigureAwait(false);
-        return parts.All(p => back.GetValueOrDefault(p.InstanceId) is { Code: 0 });
+        var worked = parts.Where(p => p.Code == 0).ToList();      // one that had a problem before has it again: nothing to wait for
+        var back = await SettleAsync(worked, restart: false).ConfigureAwait(false);
+        return worked.All(p => back.GetValueOrDefault(p.InstanceId) is { Code: 0 });
     }
 
     /// <summary>The parts once Windows is done with them: a graphics or network device is gone for some seconds meanwhile.</summary>

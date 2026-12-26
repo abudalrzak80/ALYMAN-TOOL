@@ -6,8 +6,8 @@ namespace Alyman.Core.Pc;
 /// <summary>How a driver update is offered: picked by default, left for the technician, or only on purpose.</summary>
 public enum UpdateAdvice { Recommended, Optional, Risky }
 
-/// <summary>Where a driver is offered: both are Microsoft's.</summary>
-public enum DriverSource { WindowsUpdate, Catalog }
+/// <summary>Where a driver is offered: Microsoft's two places, and the PC maker's own site for what neither has.</summary>
+public enum DriverSource { WindowsUpdate, Catalog, Maker }
 
 /// <summary>
 /// One driver offered for this PC, next to what the device has now.
@@ -141,7 +141,7 @@ public static partial class PcDrivers
             return (UpdateAdvice.Optional, "ما لقيت الجهاز موصول هلّق");
         if (u.CurrentDate is null && u.CurrentVersion.Length == 0)
             return (UpdateAdvice.Recommended, "الجهاز ما عليه تعريف");
-        if (u.Code != 0 && u.Source == DriverSource.Catalog)
+        if (u.Code != 0 && u.Source != DriverSource.WindowsUpdate)
             return (UpdateAdvice.Recommended, "التعريف المثبّت مو شغّال (رمز " + u.Code.ToString(CultureInfo.InvariantCulture) + ")، وهاد تعريف تاني إله");
         if (!IsNewer(u))
             return (UpdateAdvice.Optional, "المثبّت أحدث أو بنفس العمر");
@@ -178,8 +178,29 @@ public static partial class PcDrivers
             foreach (var w in rivals) list.Remove(w);
             list.Add(c);
         }
+        return Sorted(list);
+    }
+
+    /// <summary>What is worth doing first; the page's handles are given anew.</summary>
+    public static IReadOnlyList<PcDriverUpdate> Sorted(IEnumerable<PcDriverUpdate> list)
+    {
         return list.OrderBy(u => u.Advice).ThenBy(u => u.ClassName, StringComparer.Ordinal).ThenBy(u => u.Device, StringComparer.Ordinal)
             .Select((u, i) => u with { Id = "u" + (i + 1).ToString(CultureInfo.InvariantCulture) }).ToList();
+    }
+
+    /// <summary>The parts without a working driver that nothing on the list is for.</summary>
+    public static IReadOnlyList<PcPart> LeftOut(IEnumerable<PcPart> parts, IEnumerable<PcDriverUpdate> found)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        var served = Served(found);
+        return parts.Where(p => PcParts.Need(p) == PartNeed.Missing && !served.Contains(p.InstanceId)).ToList();
+    }
+
+    /// <summary>The devices the list has a driver for; an add-on or firmware is none.</summary>
+    internal static HashSet<string> Served(IEnumerable<PcDriverUpdate> found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        return found.Where(u => !Is(u.Class, "Extension", "SoftwareComponent", "Firmware")).SelectMany(u => u.Parts ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Official driver pages for the GPU, CPU/chipset and board maker of this PC.</summary>

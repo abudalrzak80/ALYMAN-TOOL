@@ -4,6 +4,7 @@ using System.Text.Json;
 using Alyman.Core;
 using Alyman.Core.Devices;
 using Alyman.Core.Drivers;
+using Alyman.Core.Makers;
 using Alyman.Core.Pc;
 using Microsoft.Win32;
 
@@ -159,6 +160,7 @@ public static class AutoHealer
         var links = new List<JobLink>();
         int healed = 0, left = 0, notDriver = 0, leftAlone = 0;
         bool restart = false;
+        using var pcMaker = new MakerStore(stationRoot);      // keeps what it opened: one package often serves several parts
 
         foreach (var id in targets)
         {
@@ -344,6 +346,17 @@ public static class AutoHealer
                 else if (got == 0) log.Write(LogKind.Info, "  ويندوز أبديت ما عنده تعريف لهالمعرّف");
             }
             else if (offline && !fixedIt && now is not null) log.Write(LogKind.Warn, "  ما في إنترنت: ويندوز أبديت ومكتبة مايكروسوفت ما بيشتغلوا");
+
+            // 6) a part of a Dell, HP or Lenovo that Microsoft has nothing for: its maker's own site
+            if (!fixedIt && now is not null && !offline && mode is null && await Task.Run(MakerSite.Model, ct).ConfigureAwait(false) is { Maker: not PcMaker.None } model
+                && await Task.Run(() => DeviceProps.Part(id), ct).ConfigureAwait(false) is { } own && PcParts.Need(own) == PartNeed.Missing)
+            {
+                log.Write(LogKind.Progress, "الخطوة 6: موقع " + model.MakerName + " الرسمي (" + model.Name + ")…");
+                var (site, again) = await pcMaker.FixAsync(model, own, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                restart |= again;
+                if (site == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 6 حلّتها: تعريف " + model.MakerName + " الرسمي موقّع من مايكروسوفت"); fixedIt = true; }
+                else if (site == WebOutcome.Gone) now = null;
+            }
 
             if (fixedIt)
             {
