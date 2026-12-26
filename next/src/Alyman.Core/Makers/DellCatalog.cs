@@ -82,7 +82,13 @@ public static class DellCatalog
         foreach (var p in device.Elements(Ns + "PnPInfo"))
         {
             string product = ((string?)p.Element(Ns + "PnPProductID") ?? string.Empty).Trim();
-            if (((string?)p.Element(Ns + "ACPIID"))?.Trim() is { Length: > 0 } acpi) { yield return @"ACPI\" + acpi + product; yield return @"ACPI\VEN_" + acpi + "&DEV_" + product; }
+            if (((string?)p.Element(Ns + "ACPIID"))?.Trim() is { Length: > 0 } acpi)
+            {
+                yield return @"ACPI\" + acpi + product;
+                yield return @"ACPI\VEN_" + acpi + "&DEV_" + product;
+                // Dell writes Intel's USB Bluetooth (8087:0AAA) as a board device in most of its lists; Realtek's sound chips really are ACPI\10EC…, so it stays both
+                if (acpi.Length == 4 && acpi.All(char.IsAsciiHexDigit)) yield return "VID_" + acpi + "&PID_" + product;
+            }
             else if (((string?)p.Element(Ns + "PNPID"))?.Trim() is { Length: > 0 } vendor) yield return "VID_" + vendor + "&PID_" + product;
         }
     }

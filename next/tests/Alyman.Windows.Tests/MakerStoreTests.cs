@@ -55,7 +55,7 @@ public sealed class MakerStoreTests : IDisposable
 
     private static PcPart[] PartsOf(PcMaker maker) => maker switch
     {
-        PcMaker.Dell => [Pci("LAN", "VEN_8086&DEV_15D8", "08161028", "21"), Missing("Intel HID events", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5")],
+        PcMaker.Dell => [Usb("Bluetooth", "VID_8087&PID_0AAA", "0002"), Pci("LAN", "VEN_8086&DEV_15D8", "08161028", "21"), Missing("Intel HID events", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5")],
         PcMaker.Hp => [Missing("Intel HID events", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5"), Usb("Bluetooth", "VID_8087&PID_0026", "0002"), Usb("Smart card", "VID_058F&PID_9540", "0120"), Usb("Fingerprint", "VID_06CB&PID_00C4", "0000")],
         _ => [Pci("LAN", "VEN_8086&DEV_15D8", "225D17AA", "21"), Usb("Card reader", "VID_0BDA&PID_0316", "0204"), Missing("Power management", @"ACPI\VEN_LEN&DEV_0268", @"ACPI\LEN0268", "*LEN0268")],
     };

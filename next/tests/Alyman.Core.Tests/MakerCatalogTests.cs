@@ -76,14 +76,14 @@ public sealed class MakerCatalogTests
     public void Dells_packages_carry_their_devices_in_windows_own_words()
     {
         const string pci = "<PCIInfo deviceID=\"8168\" vendorID=\"10EC\" subDeviceID=\"0810\" subVendorID=\"1028\"/><PCIInfo deviceID=\"15BC\" vendorID=\"8086\" subDeviceID=\"\" subVendorID=\"\"/>";
-        const string pnp = "<PnPInfo><PNPID><![CDATA[0BDA]]></PNPID><PnPProductID><![CDATA[8153]]></PnPProductID></PnPInfo><PnPInfo><ACPIID>INT</ACPIID><PnPProductID>33D5</PnPProductID></PnPInfo><PnPInfo><ACPIID>PNP</ACPIID><PnPProductID>0C09</PnPProductID></PnPInfo>";
+        const string pnp = "<PnPInfo><PNPID><![CDATA[0BDA]]></PNPID><PnPProductID><![CDATA[8153]]></PnPProductID></PnPInfo><PnPInfo><ACPIID>INT</ACPIID><PnPProductID>33D5</PnPProductID></PnPInfo><PnPInfo><ACPIID>PNP</ACPIID><PnPProductID>0C09</PnPProductID></PnPInfo><PnPInfo><ACPIID>8087</ACPIID><PnPProductID>0AAA</PnPProductID></PnPInfo>";
         const string seven = "<OperatingSystem osArch=\"x64\" majorVersion=\"6\" minorVersion=\"1\"/>", both = "<OperatingSystem osArch=\"x64\" majorVersion=\"10\"><Display>Windows 10</Display></OperatingSystem><OperatingSystem osArch=\"x64\" majorVersion=\"10\"><Display>Windows 11</Display></OperatingSystem>";
         var all = DellCatalog.Packages(Xml("<Manifest xmlns=\"openmanage/cm/dm\">" + Dell("GOOD1", pci + pnp) + Dell("BOTH1", pci, os: both, category: "Chipset") + Dell("BIOS1", pci, type: "BIOS") + Dell("OLD01", pci, os: seven)
             + Dell("NODEV", "") + Dell("AWAY1", pci, path: "https://evil.example/x.exe") + Dell("PLAIN", pci, path: "http://downloads.dell.com/x.exe") + Dell("NOEXE", pci, path: "F2/x.zip") + Dell("SIZE0", pci, size: "0") + "</Manifest>"));
         Assert.Equal(["GOOD1", "BOTH1"], all.Select(p => p.Id));
         var p = all[0];
         Assert.Equal(("GOOD1 Driver", "Net", "1.2, A03", new DateTime(2022, 4, 1), "https://downloads.dell.com/F2/x.EXE", 1000L, S('a'), 10), (p.Title, p.Class, p.Version, p.Date, p.Url.AbsoluteUri, p.Bytes, p.Sum, p.ForWindows));
-        Assert.Equal(["VEN_10EC&DEV_8168&SUBSYS_08101028", "VEN_10EC&DEV_8168&SUBSYS_10280810", "VEN_8086&DEV_15BC", "VID_0BDA&PID_8153", @"ACPI\INT33D5", @"ACPI\VEN_INT&DEV_33D5"], p.Ids);
+        Assert.Equal(["VEN_10EC&DEV_8168&SUBSYS_08101028", "VEN_10EC&DEV_8168&SUBSYS_10280810", "VEN_8086&DEV_15BC", "VID_0BDA&PID_8153", @"ACPI\INT33D5", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\80870AAA", @"ACPI\VEN_8087&DEV_0AAA", "VID_8087&PID_0AAA"], p.Ids);
         Assert.Equal((0, "System"), (all[1].ForWindows, all[1].Class));
     }
 
