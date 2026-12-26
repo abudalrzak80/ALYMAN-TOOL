@@ -42,8 +42,8 @@ public enum PartVerdict
 /// </summary>
 public static partial class PcParts
 {
-    /// <summary>Virtual devices (ROOT, SWD), disks and screens have no driver to look for.</summary>
-    private static readonly HashSet<string> Buses = new(StringComparer.OrdinalIgnoreCase) { "PCI", "USB", "HDAUDIO", "INTELAUDIO", "ACPI", "HID" };
+    /// <summary>Virtual devices (ROOT, SWD), disks and screens have no driver to look for. ACP is the sound part inside AMD's processors (the microphones of a Ryzen laptop).</summary>
+    private static readonly HashSet<string> Buses = new(StringComparer.OrdinalIgnoreCase) { "PCI", "USB", "HDAUDIO", "INTELAUDIO", "ACP", "ACPI", "HID" };
 
     /// <summary>Kinds whose maker's driver does more than Windows' general one.</summary>
     private static readonly HashSet<string> BetterFromMaker = new(StringComparer.OrdinalIgnoreCase) { "Display", "Net", "MEDIA", "Bluetooth", "Biometric" };
@@ -60,7 +60,7 @@ public static partial class PcParts
 
     private static string Bus(PcPart p) => p.InstanceId.IndexOf('\\', StringComparison.Ordinal) is > 0 and var i ? p.InstanceId[..i] : string.Empty;
 
-    [GeneratedRegex(@"^(?:PCI|HDAUDIO|INTELAUDIO)\\.*\bVEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|^(?:USB|HID)\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}|^ACPI\\(?!PNP|VEN_PNP)[A-Z0-9_&]{6,}$",
+    [GeneratedRegex(@"^(?:PCI|HDAUDIO|INTELAUDIO|ACP)\\.*\bVEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|^(?:USB|HID)\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}|^ACPI\\(?!PNP|VEN_PNP)[A-Z0-9_&]{6,}$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex OwnId();
 
@@ -113,6 +113,8 @@ public static partial class PcParts
         if (own.Count == 0) return q;
         // drivers name a board device by its short ID, and the library finds nothing for the long one
         if (LongAcpi().Match(own[0]) is { Success: true } acpi) Add(@"ACPI\" + acpi.Groups[1].Value + acpi.Groups[2].Value);
+        // and AMD's sound part by its revision, not by the board it is on
+        if (own.FirstOrDefault(i => i.StartsWith(@"ACP\", StringComparison.Ordinal) && Rev().IsMatch(i) && !Subsys().IsMatch(i)) is { } sound) Add(sound);
         Add(own[0]);
         Add(Rev().Replace(own[0], string.Empty));
         Add(ClassCode().Replace(Subsys().Replace(Rev().Replace(own[0], string.Empty), string.Empty), string.Empty));

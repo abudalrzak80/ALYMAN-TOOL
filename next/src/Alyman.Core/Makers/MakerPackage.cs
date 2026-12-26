@@ -63,7 +63,7 @@ public static partial class MakerPackages
     internal static string KindOf(PcPart part)
     {
         if (part.Class.Length > 0) return part.Class;
-        if (part.Ids.Any(i => i.StartsWith("HDAUDIO", StringComparison.OrdinalIgnoreCase) || i.StartsWith("INTELAUDIO", StringComparison.OrdinalIgnoreCase))) return "MEDIA";
+        if (part.Ids.Any(i => i.StartsWith("HDAUDIO", StringComparison.OrdinalIgnoreCase) || i.StartsWith("INTELAUDIO", StringComparison.OrdinalIgnoreCase) || i.StartsWith(@"ACP\", StringComparison.OrdinalIgnoreCase))) return "MEDIA";
         string code = part.Ids.Select(i => PciClass().Match(i)).FirstOrDefault(m => m.Success)?.Groups[1].Value ?? string.Empty;
         return code.ToUpperInvariant() switch
         {

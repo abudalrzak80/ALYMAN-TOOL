@@ -85,6 +85,10 @@ public sealed class PcPartsTests
         Assert.Equal(PartNeed.Generic, PcParts.Need(OnWindowsOwn("Display", gpu, "display.inf")));
         string[] sound = [@"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_1458A182&REV_1003", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887", @"HDAUDIO\FUNC_01"];
         Assert.Equal(PartNeed.Generic, PcParts.Need(OnWindowsOwn("MEDIA", sound, "hdaudio.inf")));
+        // the microphones of a Ryzen laptop
+        string[] amd = [@"ACP\DEVTYPE_0003&DEVREV_0000&VEN_1022&DEV_15E2&SUBSYS_103C8D08&REV_60", @"ACP\DEVTYPE_0003&DEVREV_0000&VEN_1022&DEV_15E2&SUBSYS_103C8D08", @"ACP\DEVTYPE_0003&DEVREV_0000&VEN_1022&DEV_15E2&REV_60", @"ACP\DEVTYPE_0003"];
+        Assert.Equal(PartNeed.Missing, PcParts.Need(Bare(amd)));
+        Assert.Equal([amd[2], amd[0], amd[1], @"ACP\DEVTYPE_0003&DEVREV_0000&VEN_1022&DEV_15E2"], PcParts.Queries(Bare(amd)));
     }
 
     [Theory]
