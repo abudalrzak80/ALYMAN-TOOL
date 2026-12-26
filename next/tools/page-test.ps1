@@ -1,5 +1,6 @@
 # The window must never stay at «لحظة…». Runs the exe on a real Windows and does to its page what happens on a shop's PC:
-# closed and opened again at once, a browser of the last run that hangs, a damaged browser folder, a browser that crashes.
+# closed and opened again at once, a browser of the last run that hangs, a damaged browser folder, a browser that crashes,
+# an emptied temporary folder.
 param([Parameter(Mandatory)][string]$Exe, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $station = Join-Path ([IO.Path]::GetTempPath()) ('alyman-page-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -20,6 +21,18 @@ public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int id);
+  /// What a message box of this program says, or empty when there is none.
+  public static string Box(int process) {
+    string said = "";
+    EnumWindows((w, p) => {
+      int id; GetWindowThreadProcessId(w, out id); if (id != process) return true;
+      var s = new StringBuilder(256); GetClassName(w, s, 256);
+      if (s.ToString() == "#32770" && IsWindowVisible(w)) said = Says(w);
+      return true; }, IntPtr.Zero);
+    return said;
+  }
   /// What the window says in the page's place, or empty when the page is there.
   public static string Says(IntPtr h) {
     string said = "";
@@ -36,7 +49,7 @@ function Own { @(Get-Process ALYMAN -ErrorAction SilentlyContinue | Where-Object
 function Pages { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue) }
 function Up { $o = Own; if ($o.Count -ne 1) { return $false }; $h = $o[0].MainWindowHandle; $h -ne 0 -and [Win]::IsWindowVisible($h) -and [Win]::Says($h) -eq '' -and (Pages).Count -ge 3 }
 function WaitUp([int]$sec) { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.Elapsed.TotalSeconds -lt $sec) { if (Up) { return $c.Elapsed.TotalSeconds }; Start-Sleep -Milliseconds 200 }; -1 }
-function Now { $o = Own; if ($o.Count -ne 1) { return 'the program is not running' }; $h = $o[0].MainWindowHandle; "it says '$([Win]::Says($h))', hung: $([Win]::IsHungAppWindow($h)), $((Pages).Count) page processes" }
+function Now { $o = Own; if ($o.Count -ne 1) { return 'the program is not running' }; $h = $o[0].MainWindowHandle; "it says '$([Win]::Says($h))', its message box '$([Win]::Box($o[0].Id))', hung: $([Win]::IsHungAppWindow($h)), $((Pages).Count) page processes" }
 function Part([string]$name, [scriptblock]$do) { if (-not $Only -or $Only -eq $name) { "== $name"; & $do } }
 function EndAll { Own | Stop-Process -Force; Pages | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
 
@@ -74,6 +87,19 @@ try {
     if ($t -lt 0) { $bad.Add("a damaged browser folder: no page after 90 s, $(Now)") } else { 'a damaged browser folder: opened after {0:N1} s' -f $t }
     EndAll
     Get-ChildItem $folder -Filter 'WebView2*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+  }
+  Part 'temp' {
+    # started beside the clock, and the temporary folder is emptied before the window is opened for the first time
+    Start-Process $app '--tray'
+    Start-Sleep 8
+    $unpacked = Join-Path $env:TEMP '.net\ALYMAN'
+    "unpacked there: $((Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue).Name -join ', ')"
+    Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    "still there after it was emptied: $((Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue).Name -join ', ')"
+    Start-Process $app
+    $t = WaitUp 40
+    if ($t -lt 0) { $bad.Add("the temporary folder was emptied: no page after 40 s, $(Now)") } else { 'the temporary folder was emptied: opened after {0:N1} s' -f $t }
+    EndAll
   }
   Part 'crash' {
     Start-Process $app
