@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Alyman.Core;
 using Alyman.Core.Drivers;
 using Alyman.Core.Pc;
@@ -168,40 +167,17 @@ public static class NetStickDoctor
     }
 
     /// <summary>
-    /// The program unpacks a few of its own parts into the temporary folder when it starts. What is not in use
-    /// goes now, and Windows deletes the rest at its next start: nothing of ours stays on a customer's PC.
+    /// The program unpacks a part it does not even use here into the temporary folder when it starts: gone when it closes,
+    /// so nothing of ours stays on a customer's PC. On the shop's PC the ordinary program shares that folder: while one
+    /// runs it stays, and otherwise that one unpacks it again.
     /// </summary>
     public static void LeaveNothing()
     {
-        string temp = Path.GetFullPath(Path.Combine(Path.GetTempPath(), ".net")) + Path.DirectorySeparatorChar;      // written out in full, as below
-        foreach (var dir in (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
-                if (!full.StartsWith(temp, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(full)) continue;
-                foreach (var f in Directory.GetFiles(full, "*", SearchOption.AllDirectories)) Gone(f);
-                foreach (var d in Directory.GetDirectories(full, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) Gone(d);
-                Gone(full);
-                Gone(Path.GetDirectoryName(full)!);      // only goes when it is empty
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-        }
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) is not { Length: > 0 } name) return;
+        var same = Process.GetProcessesByName(name);
+        try { if (same.Length <= 1) CatalogFetcher.TryDelete(Path.Combine(Path.GetTempPath(), ".net", name)); }
+        finally { foreach (var p in same) p.Dispose(); }
     }
-
-    /// <summary>Deletes a file or an empty folder; when it is in use, at the next start of Windows.</summary>
-    private static void Gone(string path)
-    {
-        try { if (Directory.Exists(path)) Directory.Delete(path); else File.Delete(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MoveFileEx(path, null, DelayUntilReboot); }      // a folder that still has something in it stays then too
-    }
-
-    private const int DelayUntilReboot = 4;
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "MoveFileExW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool MoveFileEx(string from, string? to, int flags);
 
     /// <summary>The list of Wi-Fi networks beside the clock; Windows' settings page when that one does not open.</summary>
     public static bool OpenWifi()
