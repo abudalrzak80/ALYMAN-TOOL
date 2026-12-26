@@ -76,7 +76,7 @@ internal sealed class MainForm : Form
         Controls.Add(_opens);
         _updates = new UpdateService(s =>
         {
-            PostEvent(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json));
+            SayUpdate(s);
             OnUi(RestartIfIdleInBackground);
         });
         _bridge = new Bridge(AppContext.BaseDirectory, PostEvent, () => OnUi(Restart), _updates, () => (string?)Invoke(new Func<string?>(PickExe)));
@@ -98,11 +98,13 @@ internal sealed class MainForm : Form
         {
             _pageReady = true;
             OnUi(() => _opens.Visible = false);
+            if (_updates.Staged is { } waiting) SayUpdate(waiting);       // made ready while there was no page to say it
             _engine.Replay();        // at once what was last seen, then a fresh look with the cable check
             _engine.Refresh();
         };
         // quiet mode starts or ends: the page says so
         ToolLauncher.Changed += SendQuiet;
+        ToolLauncher.Changed += RestartWhenQuietEnds;
         _letGo.Tick += (_, _) => LetPageGo();
         Activated += (_, _) => _engine.CameToFront();
         VisibleChanged += (_, _) => _onScreen = Visible && WindowState != FormWindowState.Minimized;
@@ -163,6 +165,8 @@ internal sealed class MainForm : Form
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
         if (_pageReady) _engine.Refresh();        // the cable check and the models that wait for an open window
+        var closing = _closing.Token;
+        _ = Task.Run(() => _updates.OpenedAsync(closing));
         _ = OpenPageAsync();
     }
 
@@ -173,13 +177,22 @@ internal sealed class MainForm : Form
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
-    /// <summary>A new version is ready and nobody is looking: start it now, in the background again, when no job runs.</summary>
+    /// <summary>
+    /// A new version is ready and nobody is looking: start it now, in the background again, when no job runs. Never while
+    /// a tool ALYMAN opened is running: the new copy would not know of it, and quiet mode would end in the middle of a flash.
+    /// </summary>
     private void RestartIfIdleInBackground()
     {
-        if (Visible || _exiting || !_updates.Ready || _bridge.Busy || _link.Engaged) return;
+        if (Visible || _exiting || !_updates.Ready || _bridge.Busy || _link.Engaged || ToolLauncher.IsQuiet) return;
         AppLog.Info("نسخة جديدة جاهزة والبرنامج بالخلفية: إعادة تشغيل هادية");
         Restart();
     }
+
+    /// <summary>The page's line «تحديث جديد جاهز» with its restart button.</summary>
+    private void SayUpdate(StagedUpdate s) => PostEvent(System.Text.Json.JsonSerializer.Serialize(new { ev = "update", data = s }, Bridge.Json));
+
+    /// <summary>An update that waited for a flashing tool.</summary>
+    private void RestartWhenQuietEnds() => OnUi(RestartIfIdleInBackground);
 
     /// <summary>The tray menu's «إغلاق نهائي». A running job (a driver install) is asked about first.</summary>
     private void ExitForGood()
@@ -536,6 +549,7 @@ internal sealed class MainForm : Form
         if (disposing)
         {
             ToolLauncher.Changed -= SendQuiet;
+            ToolLauncher.Changed -= RestartWhenQuietEnds;
             _letGo.Dispose();
             _link.Dispose();
             _engine.Dispose();

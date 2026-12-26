@@ -1,9 +1,11 @@
+using Alyman.Core.Updates;
 using Alyman.Windows;
 
 namespace Alyman.App;
 
 /// <summary>
-/// Runs the silent update: a check 5 s after start, then every 6 hours, and on demand from the About page.
+/// Runs the silent update: a check 5 s after start, then every hour (sooner after one that got no answer, see
+/// <see cref="UpdateSchedule"/>), when the window is opened, and on demand from the About page.
 /// Keeps what the last check found so the page can show it. One check at a time.
 /// </summary>
 internal sealed class UpdateService : IDisposable
@@ -15,6 +17,8 @@ internal sealed class UpdateService : IDisposable
     private DateTimeOffset? _lastCheck;
     private string _lastResult = "لم يُفحص بعد";
     private StagedUpdate? _ready;
+    /// <summary>Looks in a row that got no answer.</summary>
+    private int _failures;
 
     /// <param name="staged">Called once a new version is in place (from a worker thread).</param>
     public UpdateService(Action<StagedUpdate> staged) => _staged = staged;
@@ -25,11 +29,13 @@ internal sealed class UpdateService : IDisposable
         _gate.Dispose();
     }
 
-    /// <summary>A new version is in place and starts with the next start.</summary>
-    public bool Ready { get { lock (_state) return _ready is not null; } }
+    /// <summary>The new version that is in place and starts with the next start, or null.</summary>
+    public StagedUpdate? Staged { get { lock (_state) return _ready; } }
+
+    public bool Ready => Staged is not null;
 
     /// <summary>The version that waits for a restart, or null.</summary>
-    public string? ReadyVersion { get { lock (_state) return _ready?.Version; } }
+    public string? ReadyVersion => Staged?.Version;
 
     /// <summary>What the last check found, in one sentence.</summary>
     public string LastWords { get { lock (_state) return _updater is null ? "مطفي بهالنسخة (نسخة تجريبية)" : _lastResult; } }
@@ -64,11 +70,13 @@ internal sealed class UpdateService : IDisposable
             lock (_state) already = _ready is not null;
             if (already) return Status();
             string result;
+            bool answered = false;
             StagedUpdate? staged = null;
             try
             {
                 staged = await _updater.CheckAndStageAsync(ct).ConfigureAwait(false);
                 result = Words(_updater.LastOutcome, staged);
+                answered = _updater.LastOutcome != UpdateOutcome.FeedUnavailable;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
@@ -88,6 +96,7 @@ internal sealed class UpdateService : IDisposable
             {
                 _lastCheck = DateTimeOffset.Now;
                 _lastResult = result;
+                _failures = answered ? 0 : _failures + 1;
                 if (staged is not null) _ready = staged;
             }
             AppLog.Info("فحص التحديث: " + result);
@@ -110,12 +119,25 @@ internal sealed class UpdateService : IDisposable
             await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             while (true)
             {
-                await CheckNowAsync(ct).ConfigureAwait(false);
-                lock (_state) { if (_ready is not null) return; }
-                await Task.Delay(TimeSpan.FromHours(6), ct).ConfigureAwait(false);
+                bool due;
+                lock (_state)
+                {
+                    if (_ready is not null) return;
+                    due = UpdateSchedule.IsDue(_lastCheck, DateTimeOffset.Now, UpdateSchedule.After(_failures));
+                }
+                if (due) await CheckNowAsync(ct).ConfigureAwait(false);
+                else await Task.Delay(TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);      // short: it stands still while the PC sleeps
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>The window was opened: somebody may be waiting for the new version, so an older look is made again now.</summary>
+    public async Task OpenedAsync(CancellationToken ct)
+    {
+        lock (_state) { if (_updater is null || _ready is not null || !UpdateSchedule.IsDue(_lastCheck, DateTimeOffset.Now, UpdateSchedule.WhenOpened)) return; }
+        try { await CheckNowAsync(ct).ConfigureAwait(false); }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }      // the program closes
     }
 
     private static string Words(UpdateOutcome o, StagedUpdate? s) => o switch

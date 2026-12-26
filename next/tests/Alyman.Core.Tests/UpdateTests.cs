@@ -116,4 +116,18 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(UpdateManifest.Parse(Json(size: 0)));
         Assert.Null(UpdateManifest.Parse(Json(sig: "")));
     }
+
+    [Fact]
+    public void The_program_looks_every_hour_and_soon_again_when_there_was_no_internet()
+    {
+        Assert.Equal(TimeSpan.FromHours(1), UpdateSchedule.After(0));
+        Assert.Equal([1, 2, 5, 15, 30, 60, 60, 60], Enumerable.Range(1, 8).Select(n => (int)UpdateSchedule.After(n).TotalMinutes));
+        Assert.Equal(TimeSpan.FromHours(1), UpdateSchedule.After(int.MaxValue));
+        var noon = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.FromHours(3));
+        Assert.True(UpdateSchedule.IsDue(null, noon, UpdateSchedule.Every));
+        Assert.False(UpdateSchedule.IsDue(noon.AddMinutes(-59), noon, UpdateSchedule.Every));
+        Assert.True(UpdateSchedule.IsDue(noon.AddHours(-9), noon, UpdateSchedule.Every));       // it slept through the night
+        Assert.True(UpdateSchedule.IsDue(noon.AddYears(4), noon, UpdateSchedule.Every));        // the clock was wrong before
+        Assert.False(UpdateSchedule.IsDue(noon.AddHours(-1).ToUniversalTime().AddMinutes(1), noon, UpdateSchedule.Every));
+    }
 }
