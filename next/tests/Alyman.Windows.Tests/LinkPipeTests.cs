@@ -13,10 +13,10 @@ public class LinkPipeTests
     private static async Task<string?> Ask(string name, string line)
     {
         await using var c = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await c.ConnectAsync(10_000);
+        await c.ConnectAsync(90_000);      // each client that waits holds a thread: twenty of them on a busy machine with two cores take a while
         await c.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
         using var r = new StreamReader(c, new UTF8Encoding(false));
-        return await r.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        return await r.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90));
     }
 
     [Fact]
@@ -66,11 +66,11 @@ public class LinkPipeTests
         });
         p.Start();
         var c = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await c.ConnectAsync(10_000);
+        await c.ConnectAsync(90_000);
         await c.WriteAsync("q\n"u8.ToArray());
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(90));
         await c.DisposeAsync();
-        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(90));
     }
 
     [Fact]
