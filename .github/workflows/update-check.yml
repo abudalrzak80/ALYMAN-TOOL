@@ -1,0 +1,64 @@
+# After every release, and by hand: the version before it, started on a real Windows as a shop's PC starts it (beside
+# the clock), must find the new one, take it, restart into it and confirm it, all by itself.
+name: Update path
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Start from this version, e.g. v11.41.0 (empty: the one before the latest)'
+        required: false
+permissions:
+  contents: read
+jobs:
+  update:
+    name: The version before takes the new one
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update by itself
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          FROM: ${{ github.event.inputs.from }}
+        run: |
+          if ($env:UPDATES_REPO -notmatch '^[\w.-]+/[\w.-]+$') { throw 'UPDATES_REPO is not set' }
+          $latest = (gh api "repos/$env:UPDATES_REPO/releases/latest" --jq .tag_name)
+          $from = $env:FROM
+          if (-not $from) {
+            $from = gh api "repos/$env:UPDATES_REPO/releases?per_page=30" --jq '.[] | select(.draft | not) | .tag_name' |
+              Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and [version]$_.Substring(1) -lt [version]$latest.Substring(1) } |
+              Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+          }
+          if ($latest -notmatch '^v\d+\.\d+\.\d+$' -or $from -notmatch '^v\d+\.\d+\.\d+$') { throw "versions: from '$from' to '$latest'" }
+          $dir = Join-Path $env:RUNNER_TEMP 'ALYMAN'
+          New-Item -ItemType Directory $dir | Out-Null
+          $exe = Join-Path $dir 'ALYMAN.exe'
+          gh release download $from --repo $env:UPDATES_REPO --pattern ALYMAN.exe --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw "no ALYMAN.exe in $from" }
+          "from $from to $latest"
+          # a bare build machine has no phone drivers at all: nothing is to be repaired meanwhile
+          Set-Content (Join-Path $dir 'settings.json') '{ "autoHeal": false }' -Encoding utf8
+          $want = $latest.Substring(1)
+          Start-Process $exe '--tray'
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $log = Join-Path $dir 'logs'
+          function Lines { Get-ChildItem $log -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -Encoding utf8 } }
+          $done = $false
+          while (-not $done -and $clock.Elapsed.TotalMinutes -lt 5) {
+            Start-Sleep 3
+            $now = try { (Get-Item $exe -ErrorAction Stop).VersionInfo.ProductVersion } catch { '' }
+            # in place, its trial over, and running
+            $done = "$now" -like "$want*" -and -not (Test-Path "$exe.pending") -and -not (Test-Path "$exe.old") -and (Get-Process ALYMAN -ErrorAction SilentlyContinue)
+          }
+          '--- its log'
+          Lines
+          '--- its folder'
+          Get-ChildItem $dir | Format-Table Name, Length | Out-String
+          Get-Process ALYMAN -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $done) { throw "$from did not become $latest by itself" }
+          "UPDATED from $from to $latest in $([int]$clock.Elapsed.TotalSeconds) s"
