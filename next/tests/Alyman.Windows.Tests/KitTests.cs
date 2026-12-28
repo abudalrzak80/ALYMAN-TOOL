@@ -200,7 +200,7 @@ public sealed class KitTests : IDisposable
         {
             string folder = $@"Files\Users\{user}\Desktop";
             Put(folder + @"\a.txt", "from the kit"); Put(folder + @"\sub\b.txt", "b");
-            var kit = new KitManifest(2, "OLD", "", "", DateTime.Now, "", "", 0, [], Personal: [new KitFiles(folder, "desktop", "Desktop", user, false, 2, 13), new KitFiles(@"Files\C\Windows", "root", "Windows", "", false, 1, 1)]);
+            var kit = new KitManifest(2, "OLD", "", "", DateTime.Now, "", "", 0, [], Personal: [new KitFiles(folder, "desktop", "Desktop", user, false, 2, 13), new KitFiles(@"Files\C\Windows", "root", "Windows", "", false, 0, 0)]);
             Assert.True(ShopKitStore.FilesBack(_dir, kit, _log, default), _log.Text);
             Assert.Equal("b", File.ReadAllText(Path.Combine(place, "Desktop", "sub", "b.txt")));
 
@@ -210,6 +210,8 @@ public sealed class KitTests : IDisposable
             Assert.Equal("from the kit", File.ReadAllText(Path.Combine(place, "Desktop", "a (من الحقيبة).txt")));
             Assert.Equal(2, Directory.GetFiles(Path.Combine(place, "Desktop")).Length);
 
+            Directory.CreateDirectory(At("moved"));                                  // the station on C: has the list, not the folders
+            Assert.False(ShopKitStore.FilesBack(At("moved"), kit, _log, default));
             Put(@"Files\C\Windows\evil.dll", "x");
             Assert.False(ShopKitStore.FilesBack(_dir, kit, _log, default));
             Assert.False(File.Exists(@"C:\Windows\evil.dll"));

@@ -220,7 +220,10 @@ public static partial class ShopKitStore
     internal static bool FilesBack(string kitRoot, KitManifest kit, IJobLog log, CancellationToken ct)
     {
         var all = (kit.Personal ?? []).Select(f => (Item: f, From: Path.Combine(kitRoot, f.Folder), To: PlaceOf(f))).Where(x => Directory.Exists(x.From)).ToList();
-        if (all.Count == 0) { log.Write(LogKind.Info, "ما في ملفات شخصية بالحقيبة"); return true; }
+        // the station that was moved to C: has the kit's list but not these folders: they lie in the kit alone
+        bool whole = !(kit.Personal ?? []).Any(f => f.Files > 0 && !Directory.Exists(Path.Combine(kitRoot, f.Folder)));
+        if (!whole) log.Write(LogKind.Warn, "ملفاتك مو بهالمجلد، هي بالحقيبة على الهارد: إذا لسّا ما رجعت، وصّله وشغّل ALYMAN.exe منه واكبس «ركّب المحل»");
+        if (all.Count == 0) { if (whole) log.Write(LogKind.Info, "ما في ملفات شخصية بالحقيبة"); return whole; }
         long bytes = all.Sum(x => x.Item.Bytes), free = new DriveInfo(FormatCheck.SystemRoot).AvailableFreeSpace;
         if (!ShopKit.Fits(free, bytes))
         {
@@ -228,7 +231,6 @@ public static partial class ShopKitStore
             return false;
         }
         var pace = new KitCopy.Pace(log, "رجع", bytes);
-        bool whole = true;
         foreach (var (item, from, to) in all)
         {
             if (to is null) { log.Write(LogKind.Warn, "  " + item.Folder + ": ما عرفت مكانه، ضلّ بالحقيبة"); whole = false; continue; }

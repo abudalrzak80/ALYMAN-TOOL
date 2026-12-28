@@ -159,6 +159,7 @@ public static partial class ShopKit
             "  2. بالصفحة الرئيسية اكبس «ركّب المحل»: بيركّب البرنامج على C:\\ALYMAN، وبيرجّع الشغل والخزنة والتعاريف وملفاتك.",
             "  3. أعد التشغيل، وخلّي Windows Update يخلص.",
             "  4. نصّب أدوات المحل من ملف " + AppsName + " (" + tools.ToString(CultureInfo.InvariantCulture) + " أداة).",
+            "  وإذا ويندوز منع ALYMAN.exe: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ (قرارك إنت).",
             "  وإذا وقّف تنصيب ويندوز لأن كرت الشبكة أو القرص بلا تعريف: اختار مجلد " + KitRules.SetupFolder + ".",
             string.Empty,
             "شو بالحقيبة:",
