@@ -117,8 +117,8 @@ h2.section { margin: 30px 0 12px; font-size: 16px; display: flex; align-items: c
 .pane > h2.section:first-child { margin-top: 0; }
 h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 18px; border-radius: 4px; background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); flex: none; }
 
-.tabs { display: flex; gap: 2px; margin: -4px 0 22px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 10px 16px; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; transition: color .15s, border-color .15s; }
+.tabs { display: flex; gap: 2px; margin: -4px 0 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 10px 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; transition: color .15s, border-color .15s; }
 .tabs button:hover { color: var(--text); }
 .tabs button.on { color: var(--gold-hi); border-bottom-color: var(--gold); font-weight: 600; }
 :root[data-theme="light"] .tabs button.on { color: var(--gold-lo); }

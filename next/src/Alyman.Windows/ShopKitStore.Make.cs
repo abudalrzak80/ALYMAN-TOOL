@@ -49,7 +49,7 @@ public static partial class ShopKitStore
         {
             try
             {
-                foreach (var dir in Directory.EnumerateDirectories(t.Root, "ALYMAN-Kit_*"))
+                foreach (var dir in Directory.EnumerateDirectories(t.Root, ShopKit.FolderPrefix + "*"))
                     // without kit.json it was cut off half way (the program was closed, the PC switched off): it is shown as what it is
                     list.Add(Read(dir) is { } k ? new KitFound(dir, k.Machine, k.Created, k.Files, k.Bytes, k.Complete, k.Source.Equals(here, StringComparison.OrdinalIgnoreCase))
                         : new KitFound(dir, string.Empty, Directory.GetCreationTime(dir), 0, 0, false, false));
@@ -183,7 +183,8 @@ public static partial class ShopKitStore
         log.Write(LogKind.Head, "٦. القوائم");
         var apps = Apps();
         var personal = own.Select(o => new KitFiles(o.Part.To, o.Item.Kind, o.Item.Name, o.Item.User, o.Item.Mine, o.Part.Look.Files.Count, o.Part.Look.Bytes)).ToList();
-        var manifest = new KitManifest(2, Environment.MachineName, Here(), WindowsName(), now, AppVersion(), backup, vault, apps, Environment.OSVersion.Version.Build, personal);
+        var manifest = new KitManifest(2, Environment.MachineName, Here(), WindowsName(), now, AppVersion(), backup, vault, apps, Environment.OSVersion.Version.Build, personal,
+            WithWindows: await AutoStart.IsOnAsync(ct).ConfigureAwait(false));
         await File.WriteAllTextAsync(Path.Combine(kit, ShopKit.AppsName), ShopKit.AppsText(manifest), Utf8Bom, ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(kit, ShopKit.ReadmeName), ShopKit.Readme(manifest), Utf8Bom, ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(kit, KitRules.MapName), FormatPlan.MapText(FormatCheck.Read()), Utf8Bom, ct).ConfigureAwait(false);

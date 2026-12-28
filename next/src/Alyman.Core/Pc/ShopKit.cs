@@ -16,6 +16,7 @@ public sealed record InstalledApp(string Name, string Version, string Publisher)
 /// <param name="Personal">The technician's own folders in it.</param>
 /// <param name="Files">How many files the list names.</param>
 /// <param name="Complete">Everything that was to go in is there, and was read back from the drive as it was written.</param>
+/// <param name="WithWindows">ALYMAN started together with Windows there.</param>
 public sealed record KitManifest(
     int Version,
     string Machine,
@@ -30,7 +31,8 @@ public sealed record KitManifest(
     IReadOnlyList<KitFiles>? Personal = null,
     int Files = 0,
     long Bytes = 0,
-    bool Complete = false);
+    bool Complete = false,
+    bool WithWindows = false);
 
 /// <summary>A kit that lies on a drive.</summary>
 /// <param name="Here">Made on this very Windows (else on another PC, or before a format).</param>
@@ -46,6 +48,8 @@ public sealed record KitTarget(string Root, string Label, string Kind, long Free
 /// </summary>
 public static partial class ShopKit
 {
+    /// <summary>What the name of every kit's folder begins with.</summary>
+    public const string FolderPrefix = "ALYMAN-Kit_";
     public const string ManifestName = "kit.json";
     public const string RestoredName = "kit-restored.txt";
     public const string ReadmeName = "READ-ME.txt";
@@ -75,7 +79,7 @@ public static partial class ShopKit
         string m = Unsafe().Replace(machine ?? string.Empty, "-").Trim('-');
         if (m.Length == 0) m = "PC";
         if (m.Length > 30) m = m[..30];
-        return "ALYMAN-Kit_" + m + "_" + when.ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture);
+        return FolderPrefix + m + "_" + when.ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture);
     }
 
     [GeneratedRegex(@"\(build (?<b>\d{5})\)", RegexOptions.CultureInvariant)]

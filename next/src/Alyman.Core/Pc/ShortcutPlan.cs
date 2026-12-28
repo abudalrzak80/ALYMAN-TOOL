@@ -28,8 +28,8 @@ public static class ShortcutPlan
         string dir = Parent(exe);
         string temp = tempDir.TrimEnd('\\', '/');
         if (temp.Length > 0 && (dir.Equals(temp, StringComparison.OrdinalIgnoreCase) || dir.StartsWith(temp + "\\", StringComparison.OrdinalIgnoreCase))) return false;
-        // a browser download or a zip opened in place
-        return !dir.Split('\\').Any(p => p.Equals("Downloads", StringComparison.OrdinalIgnoreCase) || p.Equals("Temp", StringComparison.OrdinalIgnoreCase));
+        // a browser download, a zip opened in place, or a shop kit on an external disk (Windows calls those fixed too)
+        return !dir.Split('\\').Any(p => p.StartsWith(ShopKit.FolderPrefix, StringComparison.OrdinalIgnoreCase) || p.Equals("Downloads", StringComparison.OrdinalIgnoreCase) || p.Equals("Temp", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The icon a shortcut to <paramref name="exe"/> should show.</summary>

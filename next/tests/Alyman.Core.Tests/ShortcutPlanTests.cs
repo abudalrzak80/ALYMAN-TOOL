@@ -71,6 +71,7 @@ public sealed class ShortcutPlanTests
     [InlineData(@"C:\ALYMAN\ALYMAN.exe", true, true)]
     [InlineData(@"D:\Shop\Tools\ALYMAN.exe", true, true)]
     [InlineData(@"E:\ALYMAN-Kit_SHOP_2026-12-09_1200\ALYMAN.exe", false, false)]   // the USB kit
+    [InlineData(@"E:\ALYMAN-Kit_SHOP_2026-12-09_1200\ALYMAN.exe", true, false)]    // …on an external disk
     [InlineData(@"C:\Users\shop\Downloads\ALYMAN.exe", true, false)]
     [InlineData(@"C:\Users\shop\AppData\Local\Temp\x\ALYMAN.exe", true, false)]
     [InlineData(@"C:\Users\shop\AppData\Local\Temp\ALYMAN.exe", true, false)]

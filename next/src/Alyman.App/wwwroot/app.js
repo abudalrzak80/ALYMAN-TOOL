@@ -720,7 +720,7 @@
     if (f.kind === 'files') return ['ملفات بـ ', ltr('C:\\')];
     if (f.kind === 'homefiles') return ['ملفات بمجلد ', ltr(f.user)];
     if (f.kind === 'root') return [ltr('C:\\' + f.name)];
-    return [WIPED[f.kind] || ltr(f.name), f.mine ? '' : [' (', ltr(f.user), ')']];
+    return [WIPED[f.kind] || ltr(f.name), ...(f.mine ? [] : [' (', ltr(f.user), ')'])];
   }
 
   async function loadKit() {
@@ -768,7 +768,7 @@
         !kitFiles ? chip('plain', 'عم احسب ملفاتك…')
           : fits ? h('button', { class: 'link', on: { click: () => {
             // what stays behind is named: after the format it is too late to notice
-            const left = kitFiles.filter((f) => !chosen.includes(f) && !inCloud(f)).map((f) => wipedName(f).flat().map((x) => x.textContent || x).join(''));
+            const left = kitFiles.filter((f) => !chosen.includes(f) && !inCloud(f)).map((f) => wipedName(f).map((x) => x.textContent || x).join(''));
             if (!window.confirm('تجهيز الحقيبة على ' + t.root + '  (حوالي ' + GB(need) + ')\n\n' + (left.length ? '⚠ هدول ما اخترتهم، ورح ينمسحوا مع الفورمات: ' + left.join('، ') + '\n\n' : 'البرنامج والخزنة والأدوات والتعاريف وكل ملفاتك.\n\n') + 'بعد النسخ بينقرأ كل ملف من القرص وبيتقارن بالأصل. حسب الحجم والقرص ممكن ياخد من ربع ساعة لساعة وأكتر.\nسكّر البرامج يلي فاتحة ملفاتك قبل ما تبلّش.\n\nمتابعة؟')) return;
             startJob('kit.create', t.root + '|' + chosen.map((f) => f.id).join(','), 'حقيبة نقل المحل', loadKit);
           } } }, 'جهّز الحقيبة هون') : chip('bad', 'المساحة ما بتكفي'));
@@ -1461,6 +1461,7 @@
           { id: 'k2', kind: 'documents', name: 'Documents', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\Documents', files: 1290, bytes: 2100000000, cloud: 37 },
           { id: 'k3', kind: 'downloads', name: 'Downloads', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\Downloads', files: 873, bytes: 61800000000, cloud: 0 },
           { id: 'k4', kind: 'home', name: 'OneDrive', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\OneDrive', files: 64, bytes: 310000000, cloud: 220 },
+          { id: 'k6', kind: 'desktop', name: 'Desktop', user: 'Public', mine: false, path: 'C:\\Users\\Public\\Desktop', files: 4, bytes: 9000, cloud: 0 },
           { id: 'k5', kind: 'root', name: 'Firmware', user: '', mine: false, path: 'C:\\Firmware', files: 96, bytes: 44700000000, cloud: 0 }])), 500));
         case 'format.check': return ok({ media: 'https://www.microsoft.com/software-download/windows11', cpus: 'https://learn.microsoft.com/',
           verdict: { level: 'Warn', text: 'لا تفرمت لسّا: في شغلة لازم تنحل قبل' },

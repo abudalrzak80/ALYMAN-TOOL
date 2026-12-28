@@ -39,7 +39,7 @@ public static class KitRules
     { ShopKit.ManifestName, ShopKit.RestoredName, ShopKit.ReadmeName, ShopKit.AppsName, ListName, MapName };
 
     /// <summary>Whether a folder right under the station goes into the kit. Everything the technician put there does.</summary>
-    public static bool TakesFolder(string name) => !Leave.Contains(name ?? string.Empty) && !(name ?? string.Empty).StartsWith("ALYMAN-Kit_", StringComparison.OrdinalIgnoreCase);
+    public static bool TakesFolder(string name) => !Leave.Contains(name ?? string.Empty) && !(name ?? string.Empty).StartsWith(ShopKit.FolderPrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a file right under the station goes into the kit; the program itself is copied on its own.</summary>
     public static bool TakesFile(string name)

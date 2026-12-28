@@ -32,6 +32,11 @@ public static partial class ShopKitStore
             if (!await Task.Run(() => MoveIn(stationRoot, HomeStation, Environment.ProcessPath, log, ct), ct).ConfigureAwait(false)) return JobResult.Done(false);
             home = HomeStation;
             moved = true;
+            if (kit.WithWindows && File.Exists(AppExe(home)))
+            {
+                string? why = await AutoStart.SetAsync(true, AppExe(home), ct).ConfigureAwait(false);
+                log.Write(why is null ? LogKind.Ok : LogKind.Note, why is null ? "بيقلع مع ويندوز، متل ما كان على القديم" : "ما قدرت خلّيه يقلع مع ويندوز: " + why + ". شغّلها من أيقونة الساعة");
+            }
         }
 
         Head("ملفاتك");

@@ -16,6 +16,9 @@ function Running([string]$path) { @(Get-Process ALYMAN -ErrorAction SilentlyCont
 
 # the page's debugging port, on this build machine only: an elevated program takes it from the machine's policy
 $port = '--remote-debugging-port=9333 --remote-allow-origins=*'
+# where the desktop's icons of ALYMAN lead
+function Links { $sh = New-Object -ComObject WScript.Shell; @(Get-ChildItem $desktop -Filter *.lnk | ForEach-Object { $sh.CreateShortcut($_.FullName).TargetPath } | Where-Object { $_ -like '*ALYMAN*' }) }
+
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $port
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
 $null = New-Item $policy -Force
@@ -83,6 +86,7 @@ assign letter=K
   Check ((Ask "document.querySelectorAll('#fmt-steps li').length") -ge 12) 'the steps are there'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Check (WaitFor { (Ask "document.querySelectorAll('#fmt-files input').length") -gt 0 } 300) 'the technician''s folders are listed'
+  Check (-not (Ask "document.getElementById('fmt-files').innerText.includes('[object')")) 'each by its name'
   'the look at C: took {0:N0} s' -f $clock.Elapsed.TotalSeconds
   Ask "document.getElementById('fmt-files').innerText"
   if ($Shot) {
@@ -92,6 +96,7 @@ assign letter=K
   }
 
   '== the kit'
+  schtasks /Create /TN 'ALYMAN TOOL' /TR "$app --tray" /SC ONLOGON /F | Out-Host       # it starts with Windows, as the shop's does
   # of the build machine's own folders only what this test put there
   $n = Ask "(() => { let n = 0; for (const i of document.querySelectorAll('#fmt-files input')) { const t = i.closest('.row').innerText; const on = t.includes('$name-files') || t.includes($(ConvertTo-Json $desktop)); if (i.checked !== on) i.click(); if (on) n++; } return n; })()"
   Check ($n -eq 2) "two folders chosen ($n)"
@@ -134,7 +139,10 @@ assign letter=K
 
   '== the new Windows'
   # another install of Windows (its own number differs), nothing of the technician's on it, something at the place of the station
-  Remove-Item $station, $own, $mark -Recurse -Force
+  Check (@(Links).Count -eq 1 -and @(Links)[0] -eq $app) "one icon of ALYMAN on the desktop: $(Links)"
+  Remove-Item $station, $own, $mark, (Join-Path $desktop 'ALYMAN TOOL.lnk') -Recurse -Force
+  Remove-Item "$env:LOCALAPPDATA\ALYMAN\desktop-shortcut.txt" -Force
+  schtasks /Delete /TN 'ALYMAN TOOL' /F | Out-Host
   Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography' MachineGuid ([Guid]::NewGuid().ToString())
   New-Item -ItemType Directory 'C:\ALYMAN' -Force | Out-Null
   [IO.File]::WriteAllText('C:\ALYMAN\settings.json', '{ "autoHeal": true }', $utf8)
@@ -142,6 +150,7 @@ assign letter=K
   $text = [IO.File]::ReadAllText("$kit\kit.json"); [IO.File]::WriteAllText("$kit\kit.json", ($text -replace '"build": \d+', '"build": 19044'), $utf8)
   Open "$kit\ALYMAN.exe"
   Check (WaitFor { Ask "!document.getElementById('kit-banner').hidden" } 30) 'the exe in the kit offers to set up the shop'
+  Check (@(Links).Count -eq 0) "the copy in the kit puts no icon on the desktop: $(Links)"
   Press "document.getElementById('kit-restore')"
   $clock.Restart(); WaitJob 900; 'setting up took {0:N0} s' -f $clock.Elapsed.TotalSeconds
   Check ((JobText).Contains('المحل تركّب على')) 'the shop is set up'
@@ -159,6 +168,8 @@ assign letter=K
   Check (WaitFor { Ask "document.getElementById('ver').textContent.length > 1" } 90) 'and its page opens'
   Start-Sleep 2
   Check (Ask "document.getElementById('kit-banner').hidden") 'the shop is set up there: no offer'
+  Check (WaitFor { @(Links).Count -eq 1 -and @(Links)[0] -eq 'C:\ALYMAN\ALYMAN.exe' } 20) "one icon on the desktop, and it opens the program on C: $(Links)"
+  Check (([xml](schtasks /Query /TN 'ALYMAN TOOL' /XML | Out-String)).Task.Actions.Exec.Command.Trim('"') -eq 'C:\ALYMAN\ALYMAN.exe') 'it starts with Windows, from C:'
   Close 'C:\ALYMAN\ALYMAN.exe'
 }
 finally {
