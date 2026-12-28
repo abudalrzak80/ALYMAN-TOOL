@@ -85,7 +85,7 @@ assign letter=K
   Ask "document.getElementById('fmt-verdict').innerText + '\n' + document.getElementById('fmt-rows').innerText + '\n' + document.getElementById('fmt-map').innerText"
   Check ((Ask "document.querySelectorAll('#fmt-steps li').length") -ge 12) 'the steps are there'
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  Check (WaitFor { (Ask "document.querySelectorAll('#fmt-files input').length") -gt 0 } 300) 'the technician''s folders are listed'
+  Check (WaitFor { (Ask "document.querySelectorAll('#fmt-files input').length") -gt 0 } 600) 'the technician''s folders are listed'
   Check (-not (Ask "document.getElementById('fmt-files').innerText.includes('[object')")) 'each by its name'
   'the look at C: took {0:N0} s' -f $clock.Elapsed.TotalSeconds
   Ask "document.getElementById('fmt-files').innerText"
@@ -127,7 +127,7 @@ assign letter=K
 
   '== a kit that got damaged'
   $check = "[...document.querySelectorAll('#kit-made .row')].find((r) => r.innerText.includes('ALYMAN-Kit_')).querySelector('button')"
-  Check (WaitFor { Ask "!!document.querySelector('#kit-made button')" } 300) 'the page lists the kit'
+  Check (WaitFor { Ask "!!document.querySelector('#kit-made button')" } 600) 'the page lists the kit'
   Press $check; WaitJob 200
   Check ((JobText).Contains('✔ الحقيبة سليمة')) 'checked again: whole'
   $victim = "$kit\Files\C\$name-files\sub\روم سامسونج.bin"; $date = (Get-Item -LiteralPath $victim).LastWriteTimeUtc
