@@ -99,12 +99,13 @@ public sealed class CatalogTests
     [InlineData("Windows 10 and later drivers, Windows 10 Creators Update and Later Servicing Drivers", 10240)]
     [InlineData("Windows 7, Windows 8, Windows 8.1 and later drivers", 9600)]
     [InlineData("Windows 7, Windows 8.1 Drivers", null)]
+    [InlineData("Windows 11 Client, version 26H2 and later, Servicing Drivers", 26300)]
     [InlineData("Windows Server Drivers", null)]
     [InlineData("", null)]
     public void Product_names_give_the_first_windows_they_are_for(string products, int? build) => Assert.Equal(build, WindowsFit.MinBuild(products));
 
     [Theory]
-    [InlineData(19044, "Vibranium"), InlineData(19045, "Vibranium"), InlineData(22000, "21H2"), InlineData(22631, "22H2"), InlineData(26100, "24H2"), InlineData(26200, "25H2"), InlineData(10240, "")]
+    [InlineData(19044, "Vibranium"), InlineData(19045, "Vibranium"), InlineData(22000, "21H2"), InlineData(22631, "22H2"), InlineData(26100, "24H2"), InlineData(26200, "25H2"), InlineData(26300, "25H2"), InlineData(28000, "26H1"), InlineData(10240, "")]
     public void Each_windows_has_its_word(int build, string word) => Assert.Equal(word, WindowsFit.Word(build));
 
     private const string TwoWindows = """

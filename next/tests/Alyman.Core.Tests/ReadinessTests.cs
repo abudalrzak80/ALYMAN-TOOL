@@ -13,33 +13,42 @@ public sealed class ReadinessTests
     {
         var rows = FlashReadiness.Evaluate(Stable());
         Assert.DoesNotContain(rows, r => r.Level == Readiness.Warn);
-        Assert.Equal("ويندوز 11 (build 26100.4349)", FlashReadiness.Name(Stable()));
+        Assert.Equal("ويندوز 11 24H2 (build 26100.4349)", FlashReadiness.Name(Stable()));
         Assert.DoesNotContain(rows, r => r.Key == "testsign");
     }
 
     [Fact]
     public void Insider_and_Windows_10_are_flagged()
     {
-        var insider = Row(Stable(26300) with { InsiderBranch = "Dev" }, "insider");
+        var insider = Row(Stable(26340) with { InsiderBranch = "Dev" }, "insider");
         Assert.Equal(Readiness.Warn, insider.Level);
         Assert.Contains("Dev", insider.Detail, StringComparison.Ordinal);
         var w10 = Row(Stable(19045), "insider");
         Assert.Equal(Readiness.Warn, w10.Level);
         Assert.StartsWith("ويندوز 10", w10.Detail, StringComparison.Ordinal);
-        Assert.Equal(Readiness.Info, Row(Stable(26300) with { InsiderBranch = " " }, "insider").Level);
+        Assert.Equal(Readiness.Info, Row(Stable(26340) with { InsiderBranch = " " }, "insider").Level);
     }
 
     [Fact]
     public void A_preview_build_after_leaving_insider_is_still_flagged()
     {
-        var left = Row(Stable(26300) with { InsiderLeft = true }, "insider");
+        var left = Row(Stable(26340) with { InsiderLeft = true }, "insider");
         Assert.Equal(Readiness.Warn, left.Level);
         Assert.Contains("طلعت من Insider", left.Detail, StringComparison.Ordinal);
-        var unknown = Row(Stable(26300), "insider");
+        var unknown = Row(Stable(26340), "insider");
         Assert.Equal(Readiness.Info, unknown.Level);
-        Assert.Contains("26200", unknown.Detail, StringComparison.Ordinal);
-        Assert.Equal(Readiness.Ok, Row(Stable(26200), "insider").Level);
+        Assert.Contains("تجريبية", unknown.Detail, StringComparison.Ordinal);
+        Assert.Contains("أحدث", Row(Stable(29100), "insider").Detail, StringComparison.Ordinal);
         Assert.Equal(Readiness.Ok, Row(Stable(26100) with { InsiderLeft = true }, "insider").Level);   // back on a released build
+    }
+
+    [Theory]
+    [InlineData(22000, "21H2"), InlineData(22631, "23H2"), InlineData(26200, "25H2"), InlineData(26300, "26H2"), InlineData(28000, "26H1")]
+    public void Every_released_windows_11_is_a_normal_one(int build, string version)
+    {
+        var row = Row(Stable(build), "insider");
+        Assert.Equal(Readiness.Ok, row.Level);
+        Assert.Contains(version, row.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -49,7 +58,7 @@ public sealed class ReadinessTests
         Assert.Equal(Readiness.Info, Row(Stable() with { MemoryIntegrity = null }, "hvci").Level);
         var sac = Row(Stable() with { SmartAppControl = 1 }, "sac");
         Assert.Equal(Readiness.Warn, sac.Level);
-        Assert.Contains("ما بيرجع", sac.Fix, StringComparison.Ordinal);    // turning it off cannot be undone: say so
+        Assert.Contains("ترجع تشغّله", sac.Fix, StringComparison.Ordinal);    // since 2026 it can be turned on again without a new Windows
         Assert.Equal(Readiness.Info, Row(Stable() with { SmartAppControl = 2 }, "sac").Level);
         Assert.Equal(Readiness.Info, Row(Stable() with { SmartAppControl = null }, "sac").Level);
         Assert.Equal(Readiness.Info, Row(Stable() with { TestSigning = true }, "testsign").Level);

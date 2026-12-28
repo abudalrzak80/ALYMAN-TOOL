@@ -33,6 +33,7 @@ public class LegacyDriversTests
         Assert.True(LegacyDrivers.Policy(26100).Applies);           // Windows 11 24H2 and later
         Assert.Contains("ما في شي يتأثر", LegacyDrivers.Plan(false, 0)[0], StringComparison.Ordinal);
         Assert.Contains("BROM", LegacyDrivers.Plan(true, 3)[1], StringComparison.Ordinal);
+        Assert.Contains("250", LegacyDrivers.Policy(26300).Words, StringComparison.Ordinal);
     }
 
     [Fact]

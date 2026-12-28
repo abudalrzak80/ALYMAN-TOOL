@@ -39,8 +39,16 @@ public static class FlashReadiness
     /// <summary>The first Windows 11 build.</summary>
     public const int Windows11 = 22000;
 
-    /// <summary>The newest Windows 11 build released to everyone (25H2). A higher build is almost always a preview.</summary>
-    public const int LatestRelease = 26200;
+    /// <summary>The Windows 11 versions released to everyone, by their builds (Microsoft's release information).</summary>
+    private static readonly Dictionary<int, string> Released = new()
+    {
+        [22000] = "21H2", [22621] = "22H2", [22631] = "23H2", [26100] = "24H2", [26200] = "25H2", [26300] = "26H2", [28000] = "26H1",
+    };
+
+    /// <summary>The newest build of the table above: another one below it is a preview, one above it a preview or newer than this ALYMAN.</summary>
+    private const int NewestKnown = 28000;
+
+    private static bool IsReleased(int build) => build < Windows11 || Released.ContainsKey(build);
 
     /// <summary>
     /// The last day of security updates of a long-term (LTSC) Windows 10, from Microsoft's lifecycle pages; null for
@@ -61,7 +69,7 @@ public static class FlashReadiness
     public static string Name(WindowsFacts f)
     {
         ArgumentNullException.ThrowIfNull(f);
-        return (f.Build >= Windows11 ? "ويندوز 11" : "ويندوز 10") + " (build " + f.Build.ToString(CultureInfo.InvariantCulture)
+        return (f.Build >= Windows11 ? "ويندوز 11" : "ويندوز 10") + (Released.TryGetValue(f.Build, out var version) ? " " + version : string.Empty) + " (build " + f.Build.ToString(CultureInfo.InvariantCulture)
             + (f.Ubr > 0 ? "." + f.Ubr.ToString(CultureInfo.InvariantCulture) : string.Empty) + ")";
     }
 
@@ -74,11 +82,12 @@ public static class FlashReadiness
         if (!string.IsNullOrWhiteSpace(f.InsiderBranch))
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": نسخة تجريبية Insider، قناة " + f.InsiderBranch.Trim(),
                 "النسخ التجريبية بتتغيّر كل كم أسبوع وبتكسر تعاريف التفليش. ارجع لنسخة عادية: الإعدادات ← Windows Update ← Windows Insider Program"));
-        else if (f.InsiderLeft && f.Build > LatestRelease)
+        else if (f.InsiderLeft && !IsReleased(f.Build))
             rows.Add(new("insider", "نسخة ويندوز", Readiness.Warn, Name(f) + ": طلعت من Insider، بس النسخة المركّبة لسّا تجريبية",
                 "إيقاف النسخ التجريبية ما بيرجّع النسخة لحاله. للرجوع لويندوز 11 العادي: نسخة احتياطية ثم تنصيب نظيف من موقع مايكروسوفت"));
-        else if (f.Build > LatestRelease)
-            rows.Add(new("insider", "نسخة ويندوز", Readiness.Info, Name(f) + ": رقمها أعلى من آخر نسخة عادية (" + LatestRelease.ToString(CultureInfo.InvariantCulture) + ")، غالباً تجريبية",
+        else if (!IsReleased(f.Build))
+            rows.Add(new("insider", "نسخة ويندوز", Readiness.Info, Name(f) + (f.Build > NewestKnown
+                    ? ": أحدث من كل النسخ يلي بتعرفها هالنسخة من ALYMAN، ممكن تكون تجريبية" : ": رقمها مو من أرقام النسخ العادية، غالباً تجريبية"),
                 "تأكد من: الإعدادات ← Windows Update ← Windows Insider Program"));
         else if (LongTermEnd(f.Build, f.Edition) is { } end && (today ?? DateTime.Today) <= end)
         {
@@ -104,7 +113,7 @@ public static class FlashReadiness
         rows.Add(f.SmartAppControl switch
         {
             1 => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Warn, "مفعّل: بيمنع برامج التفليش غير الموقّعة",
-                "إطفاؤه من أمان ويندوز ← التحكم بالتطبيقات والمتصفح. انتبه: بعد إطفائه ما بيرجع يشتغل إلا بتنصيب ويندوز من جديد"),
+                "إطفاؤه من أمان ويندوز ← التحكم بالتطبيقات والمتصفح. وبويندوز 11 المحدّث فيك ترجع تشغّله من نفس المكان إيمت ما بدك"),
             2 => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Info, "بوضع التقييم: ممكن يتفعّل لحاله", "إذا انمنعت أداة تفليش، أطفئه من أمان ويندوز"),
             0 => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Ok, "مطفأ", string.Empty),
             _ => new("sac", "التحكم الذكي بالتطبيقات (Smart App Control)", Readiness.Info, "غير موجود على هذه النسخة", string.Empty),
@@ -114,7 +123,7 @@ public static class FlashReadiness
         if (appSigned is false)
             rows.Add(f.SmartAppControl is 1 or 2
                 ? new("appsign", "توقيع ALYMAN", Readiness.Warn, "ALYMAN.exe مو موقّع رقمياً، و Smart App Control " + (f.SmartAppControl == 1 ? "مفعّل" : "بوضع التقييم") + ": ممكن يمنعه هو كمان",
-                    "إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبعد الإطفاء ممكن ما يرجع إلا بتنصيب ويندوز من جديد")
+                    "إذا انمنع ALYMAN أو أداة تفليش: أمان ويندوز ← التحكم بالتطبيقات والمتصفح ← Smart App Control ← مطفأ. قرارك إنت، وبويندوز 11 المحدّث فيك ترجع تشغّله من نفس المكان")
                 : new("appsign", "توقيع ALYMAN", Readiness.Info, "ALYMAN.exe مو موقّع رقمياً (التحديثات موقّعة بمفتاح اليمان)",
                     "SmartScreen ممكن يقول «برنامج غير معروف» أول مرة: «مزيد من المعلومات» ← «تشغيل على أي حال»"));
 

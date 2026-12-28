@@ -10,7 +10,12 @@ public sealed record InstalledApp(string Name, string Version, string Publisher)
     public bool ShopTool => ShopKit.IsShopTool(Name, Publisher);
 }
 
-/// <summary>What a shop kit holds; written next to it as kit.json.</summary>
+/// <summary>What a shop kit holds; written next to it as kit.json, last of all: a folder without it is no kit.</summary>
+/// <param name="Version">1: never read back. 2: every file is in <see cref="KitRules.ListName"/> with its fingerprint.</param>
+/// <param name="Build">The Windows build it was made on; 0 in version 1.</param>
+/// <param name="Personal">The technician's own folders in it.</param>
+/// <param name="Files">How many files the list names.</param>
+/// <param name="Complete">Everything that was to go in is there, and was read back from the drive as it was written.</param>
 public sealed record KitManifest(
     int Version,
     string Machine,
@@ -20,10 +25,20 @@ public sealed record KitManifest(
     string AppVersion,
     string DriverBackup,
     int VaultPackages,
-    IReadOnlyList<InstalledApp> Apps);
+    IReadOnlyList<InstalledApp> Apps,
+    int Build = 0,
+    IReadOnlyList<KitFiles>? Personal = null,
+    int Files = 0,
+    long Bytes = 0,
+    bool Complete = false);
+
+/// <summary>A kit that lies on a drive.</summary>
+/// <param name="Here">Made on this very Windows (else on another PC, or before a format).</param>
+public sealed record KitFound(string Folder, string Machine, DateTime Created, int Files, long Bytes, bool Complete, bool Here);
 
 /// <summary>A drive the kit can be written to.</summary>
-public sealed record KitTarget(string Root, string Label, string Kind, long FreeBytes);
+/// <param name="SameDisk">On the very disk Windows is on: a slip while formatting takes the kit with it.</param>
+public sealed record KitTarget(string Root, string Label, string Kind, long FreeBytes, string Format = "", bool SameDisk = false);
 
 /// <summary>
 /// The shop kit: everything the shop needs on a new PC (or after a format) in one folder: the station (vault,
@@ -35,9 +50,6 @@ public static partial class ShopKit
     public const string RestoredName = "kit-restored.txt";
     public const string ReadmeName = "READ-ME.txt";
     public const string AppsName = "Programs.txt";
-
-    /// <summary>Station folders the kit carries (Jobs: the customer log). Logs, screenshots and old removal backups stay behind.</summary>
-    public static IReadOnlyList<string> Folders { get; } = ["Drivers", "Tools", "Reports", "Jobs"];
 
     /// <summary>Room kept free on the target beyond what the kit needs.</summary>
     public const long Margin = 512L * 1024 * 1024;
@@ -65,6 +77,22 @@ public static partial class ShopKit
         if (m.Length > 30) m = m[..30];
         return "ALYMAN-Kit_" + m + "_" + when.ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture);
     }
+
+    [GeneratedRegex(@"\(build (?<b>\d{5})\)", RegexOptions.CultureInvariant)]
+    private static partial Regex BuildInName();
+
+    /// <summary>The Windows build the kit was made on; 0 when it does not say.</summary>
+    public static int BuildOf(KitManifest kit)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        return kit.Build > 0 ? kit.Build : BuildInName().Match(kit.Windows) is { Success: true } m ? int.Parse(m.Groups["b"].Value, CultureInfo.InvariantCulture) : 0;
+    }
+
+    /// <summary>
+    /// The old PC's drivers all go back only on the same Windows (10 or 11) they come from. On another one Windows Update
+    /// has newer ones, and an old one must not take their place: then they are only for parts that have none.
+    /// </summary>
+    public static bool SameWindows(int from, int to) => from > 0 && from >= FlashReadiness.Windows11 == to >= FlashReadiness.Windows11;
 
     /// <summary>Enough room for <paramref name="needBytes"/> plus the margin.</summary>
     public static bool Fits(long freeBytes, long needBytes) => needBytes >= 0 && freeBytes - Margin >= needBytes;
@@ -127,15 +155,20 @@ public static partial class ShopKit
             "التاريخ: " + kit.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "  ·  ALYMAN " + kit.AppVersion,
             string.Empty,
             "على الكمبيوتر الجديد (أو بعد الفورمات):",
-            "  1. انسخ هالمجلد كامل لـ C:\\ALYMAN (أو شغّل من الفلاشة نفسها).",
-            "  2. شغّل ALYMAN.exe.",
-            "  3. بالصفحة الرئيسية اكبس «ركّب المحل»: بيرجّع التعاريف، بيفحص الخزنة، وبيجهّز تعاريف كل أوضاع الجوال.",
+            "  1. شغّل ALYMAN.exe من هالمجلد نفسه (ما في داعي تنسخ شي بإيدك).",
+            "  2. بالصفحة الرئيسية اكبس «ركّب المحل»: بيركّب البرنامج على C:\\ALYMAN، وبيرجّع الشغل والخزنة والتعاريف وملفاتك.",
+            "  3. أعد التشغيل، وخلّي Windows Update يخلص.",
             "  4. نصّب أدوات المحل من ملف " + AppsName + " (" + tools.ToString(CultureInfo.InvariantCulture) + " أداة).",
+            "  وإذا وقّف تنصيب ويندوز لأن كرت الشبكة أو القرص بلا تعريف: اختار مجلد " + KitRules.SetupFolder + ".",
             string.Empty,
             "شو بالحقيبة:",
             "  Drivers\\Vault    خزنة اليمان (" + kit.VaultPackages.ToString(CultureInfo.InvariantCulture) + " حزمة، كل ملف مختوم ببصمته)",
             "  Drivers, Tools    تعاريف المحل وأدوات ADB/Fastboot",
             "  DriverBackup\\" + kit.DriverBackup + "    نسخة من كل تعاريف الكمبيوتر القديم",
+            "  " + KitRules.SetupFolder + "    تعاريف الشبكة والقرص لبرنامج تنصيب ويندوز",
+            "  " + KitRules.FilesFolder + "    ملفاتك (" + (kit.Personal?.Count ?? 0).ToString(CultureInfo.InvariantCulture) + " مجلد)",
+            "  " + KitRules.MapName + "    خريطة الأقراص: شو بينمسح وشو لا",
+            "  " + KitRules.ListName + "    بصمة كل ملف بالحقيبة",
             "  " + AppsName + "    البرامج المنصّبة، وأدوات المحل أولاً");
     }
 }

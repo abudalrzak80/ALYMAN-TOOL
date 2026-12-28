@@ -83,14 +83,13 @@
 
     <section class="page" id="page-drivers" hidden>
       <header class="head">
-        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span><div><h1>تعاريف الجوال</h1><p class="muted">كل شي بخص تعاريف الجوال بمكان واحد: الفحص، الأوضاع، الخزنة، النقل، النسخ الاحتياطي والتنظيف</p></div></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span><div><h1>تعاريف الجوال</h1><p class="muted">كل شي بخص تعاريف الجوال بمكان واحد: الفحص، الأوضاع، الخزنة، النسخ الاحتياطي والتنظيف</p></div></div>
       </header>
       <nav class="tabs" data-tabs="drivers" role="tablist">
         <button role="tab" data-tab="scan" class="on">الفحص</button>
         <button role="tab" data-tab="guard">الحارس</button>
         <button role="tab" data-tab="modes">أوضاع الجوال</button>
         <button role="tab" data-tab="vault">الخزنة</button>
-        <button role="tab" data-tab="kit">نقل المحل</button>
         <button role="tab" data-tab="backup">النسخ الاحتياطي</button>
         <button role="tab" data-tab="clean">التنظيف</button>
       </nav>
@@ -123,13 +122,6 @@
       </div>
       <div id="vault-list" class="list"></div>
       </div>
-      <div class="pane" data-pane="kit" hidden>
-      <div class="head section-head">
-        <div><h2>نقل المحل لكمبيوتر جديد</h2><p class="muted">حقيبة وحدة على فلاشة أو هارد: البرنامج، الخزنة، مجلد Drivers والأدوات، نسخة من كل تعاريف هالكمبيوتر، وقائمة البرامج المنصّبة (أدوات المحل أولاً). على الكمبيوتر الجديد أو بعد الفورمات: شغّل البرنامج من الحقيبة واكبس «ركّب المحل»</p></div>
-        <button id="kit-refresh" class="link">حدّث الأقراص</button>
-      </div>
-      <div id="kit-list" class="list"></div>
-      </div>
       <div class="pane" data-pane="backup" hidden>
       <div class="head section-head">
         <div><h2>النسخ الاحتياطي للتعاريف</h2><p class="muted">احفظ كل تعاريف الكمبيوتر قبل الفورمات، ثم أرجعها بضغطة بعده</p></div>
@@ -149,13 +141,14 @@
 
     <section class="page" id="page-pc" hidden>
       <header class="head">
-        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span><div><h1>الكمبيوتر</h1><p class="muted">العتاد والأقراص، الأجهزة يلي عليها علامة صفرا، تعاريف الكمبيوتر وجاهزية ويندوز للتفليش</p></div></div>
+        <div class="h-title"><span class="h-ic" aria-hidden="true"><svg class="i"><use href="#i-pc"/></svg></span><div><h1>الكمبيوتر</h1><p class="muted">العتاد والأقراص، الأجهزة يلي عليها علامة صفرا، تعاريف الكمبيوتر، جاهزية ويندوز للتفليش، والفورمات ونقل المحل</p></div></div>
         <button id="pc-run" class="primary">تحديث</button>
       </header>
       <nav class="tabs" data-tabs="pc" role="tablist">
         <button role="tab" data-tab="hw" class="on">العتاد والأقراص</button>
         <button role="tab" data-tab="faults">الأعطال<span class="tab-n" id="tab-n-faults" hidden></span></button>
         <button role="tab" data-tab="pcd">تعاريف الكمبيوتر</button>
+        <button role="tab" data-tab="format">الفورمات والنقل</button>
         <button role="tab" data-tab="netstick">فلاشة الشبكة</button>
         <button role="tab" data-tab="ready">جاهزية التفليش</button>
         <button role="tab" data-tab="tools">أدوات الإصلاح</button>
@@ -187,6 +180,32 @@
       <div id="pcd-links" class="vendor-links"></div>
       <div id="pcd-list" class="list"></div>
       <div class="actions cln-actions" id="pcd-actions" hidden><button id="pcd-apply" class="primary">ثبّت المحدد</button><span class="muted" id="pcd-count"></span></div>
+      </div>
+      <div class="pane" data-pane="format" hidden>
+      <div class="head section-head">
+        <div><h2>١. الكمبيوتر جاهز لويندوز 11 برو؟</h2><p class="muted">قراءة بس. بيفحص المعالج وشريحة الأمان والإقلاع والقرص والرخصة قبل ما تفرمت، وبيقلّك شو لازم ينحل وكيف</p></div>
+        <button id="fmt-run" class="link">افحص من جديد</button>
+      </div>
+      <div id="fmt-verdict"></div>
+      <div id="fmt-rows" class="list"></div>
+      <div id="fmt-links" class="vendor-links"></div>
+      <div class="head section-head">
+        <div><h2>٢. الحقيبة: كل شي رح ينمسح، بمكان واحد</h2><p class="muted">البرنامج والخزنة والأدوات وسجل الشغل ونسخة من كل تعاريف هالكمبيوتر بتندخل لحالها. وهون اختار ملفاتك إنت. بالآخر كل ملف بينقرأ من القرص وبيتقارن بالأصل، وما بيقلّك «صار فيك تفرمت» إلا إذا طلع كله سليم. بتنفع كمان لنقل المحل لكمبيوتر جديد</p></div>
+        <button id="kit-refresh" class="link">حدّث</button>
+      </div>
+      <h2 class="section">ملفاتك على قرص ويندوز</h2>
+      <div id="fmt-files" class="list"></div>
+      <h2 class="section">وين تنحط الحقيبة</h2>
+      <div id="kit-list" class="list"></div>
+      <div id="kit-made"></div>
+      <div class="head section-head">
+        <div><h2>٣. خريطة الأقراص</h2><p class="muted">هيك رح تشوفها بشاشة التقسيم وقت التنصيب. نفس الخريطة مكتوبة بالحقيبة بملف <bdi dir="ltr">Disk-Map.txt</bdi>: افتحها على جوالك أو اطبعها</p></div>
+      </div>
+      <div id="fmt-map" class="list"></div>
+      <div class="head section-head">
+        <div><h2>٤. الخطوات بالترتيب</h2></div>
+      </div>
+      <div id="fmt-steps"></div>
       </div>
       <div class="pane" data-pane="netstick" hidden>
       <div class="head section-head">

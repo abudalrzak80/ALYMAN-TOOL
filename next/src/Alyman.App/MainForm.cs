@@ -86,7 +86,7 @@ internal sealed class MainForm : Form
             SayUpdate(s);
             OnUi(RestartIfIdleInBackground);
         });
-        _bridge = new Bridge(AppContext.BaseDirectory, PostEvent, () => OnUi(Restart), _updates, () => (string?)Invoke(new Func<string?>(PickExe)));
+        _bridge = new Bridge(AppContext.BaseDirectory, PostEvent, () => OnUi(Restart), exe => OnUi(() => OpenCopy(exe)), _updates, () => (string?)Invoke(new Func<string?>(PickExe)));
         _tray = BuildTray(out _startupItem);
         _engine = new Engine(AppContext.BaseDirectory, new EngineHost(
             PostEvent, () => _onScreen, () => _onScreen && NativeMethods.GetForegroundWindow() == _handle,
@@ -378,6 +378,15 @@ internal sealed class MainForm : Form
             string args = SingleInstance.RestartArg + (Visible ? string.Empty : " " + StartupTask.TrayArg);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = args })?.Dispose();
         }
+        Quit();
+    }
+
+    /// <summary>Closes this window and opens another copy of the program: the one the kit has just put in its place.</summary>
+    private void OpenCopy(string exe)
+    {
+        AppLog.Info("فتح النسخة يلي بمكانها: " + exe);
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, Arguments = SingleInstance.RestartArg, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception e) { AppLog.Error("ما انفتحت النسخة", e); return; }
         Quit();
     }
 

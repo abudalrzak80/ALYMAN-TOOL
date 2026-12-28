@@ -25,6 +25,7 @@ internal sealed class Bridge : IDisposable
     private readonly string _stationRoot;
     private readonly Action<string> _push;
     private readonly Action _restart;
+    private readonly Action<string> _openCopy;
     private readonly UpdateService _updates;
     private readonly SemaphoreSlim _adbLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _openable = new(StringComparer.OrdinalIgnoreCase);
@@ -55,15 +56,17 @@ internal sealed class Bridge : IDisposable
 
     /// <param name="push">Sends an event to the page (job lines, job end). Must be safe to call from any thread.</param>
     /// <param name="restart">Starts the app again (after an update was installed).</param>
+    /// <param name="openCopy">Closes this program and opens the copy at that path (the kit's program, once it is in its place on the PC).</param>
     /// <param name="updates">The silent update, for the About page.</param>
     /// <param name="pickExe">Shows Windows' own file picker for an .exe on the window's thread; null when cancelled.</param>
-    public Bridge(string stationRoot, Action<string> push, Action restart, UpdateService updates, Func<string?>? pickExe = null)
+    public Bridge(string stationRoot, Action<string> push, Action restart, Action<string> openCopy, UpdateService updates, Func<string?>? pickExe = null)
     {
         _pickExe = pickExe;
         _updates = updates;
         _stationRoot = stationRoot;
         _push = push;
         _restart = restart;
+        _openCopy = openCopy;
     }
 
     public void Dispose()
@@ -150,7 +153,13 @@ internal sealed class Bridge : IDisposable
                 "needs.forget" => AutoHealer.ForgetNeed(_stationRoot, Str(args, "id")) ? new { } : throw new BridgeException("مش موجود بالقائمة"),
                 "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),
                 "vault.inbox" => OpenInbox(),
-                "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.Targets(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
+                "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.KitTargets(), kits = ShopKitStore.Kits(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
+                "format.check" => await Task.Run(FormatStatus, ct).ConfigureAwait(false),
+                "format.contents" => await Task.Run(() =>
+                {
+                    using var activity = Doing.Begin("حساب ملفات قرص ويندوز");
+                    return FormatCheck.Look(_stationRoot, ct);
+                }, ct).ConfigureAwait(false),
                 "netstick.targets" => await Task.Run(() => new { targets = NetStickStore.Targets(), need = NetStickStore.Need() + NetStick.Margin, packages = NetPackages.All.Count }, ct).ConfigureAwait(false),
                 "kit.status" => await Task.Run(KitStatus, ct).ConfigureAwait(false),
                 "modes.status" => await Task.Run(ModeDriverStore.Status, ct).ConfigureAwait(false),
@@ -423,9 +432,12 @@ internal sealed class Bridge : IDisposable
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
                 ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
-            "kit.create" => ShopKit.IsDriveRoot(arg)
-                ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, arg, log, ct)
-                : throw new BridgeException("قرص غير صالح"),
+            "kit.create" => KitArgs(arg) is { } what
+                ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, what.Drive, what.Items, log, ct)
+                : throw new BridgeException("قرص غير صالح، أو قائمة الملفات قديمة: حدّث الصفحة"),
+            "kit.verify" => ShopKitStore.LastKits.FirstOrDefault(k => k.Folder.Equals(arg, StringComparison.OrdinalIgnoreCase)) is { } made
+                ? (log, ct) => ShopKitStore.VerifyAsync(made.Folder, log, ct)
+                : throw new BridgeException("الحقيبة مش موجودة: حدّث القائمة"),
             "netstick.create" => ShopKit.IsDriveRoot(arg)
                 ? (log, ct) => NetStickStore.CreateAsync(_stationRoot, arg, log, ct)
                 : throw new BridgeException("قرص غير صالح"),
@@ -517,6 +529,32 @@ internal sealed class Bridge : IDisposable
         }
         : null;
 
+    /// <summary>Whether this PC can take Windows 11 Pro, the disk map, and what to do in which order.</summary>
+    private object FormatStatus()
+    {
+        using var activity = Doing.Begin("فحص الجاهزية لويندوز 11 برو");
+        var f = FormatCheck.Read();
+        var rows = FormatPlan.Evaluate(f);
+        foreach (var url in new[] { FormatPlan.MediaUrl, FormatPlan.IntelUrl, FormatPlan.AmdUrl }) _openable["url|" + url] = 0;
+        return new
+        {
+            rows, verdict = FormatPlan.Verdict(rows), map = FormatPlan.Map(f),
+            disks = f.Disks.Select(d => new { d.Number, d.Name, d.Bytes, d.External, windows = d.HasWindows }).ToList(),
+            steps = FormatPlan.Steps.Select(s => new { s.When, s.Steps }).ToList(),
+            media = FormatPlan.MediaUrl, cpus = f.Cpu.Contains("AMD", StringComparison.OrdinalIgnoreCase) ? FormatPlan.AmdUrl : FormatPlan.IntelUrl,
+        };
+    }
+
+    /// <summary>"E:\|k1,k4": a drive, and folders of the last look only: the page never names a folder itself.</summary>
+    private static (string Drive, IReadOnlyList<WipedItem> Items)? KitArgs(string arg)
+    {
+        string[] p = arg.Split('|');
+        if (p.Length != 2 || !ShopKit.IsDriveRoot(p[0])) return null;
+        var ids = p[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        var items = FormatCheck.Last.Where(i => ids.Contains(i.Id)).ToList();
+        return items.Count == ids.Count ? (p[0], items) : null;
+    }
+
     private async Task<IReadOnlyList<CleanItem>> CleanScanAsync(CancellationToken ct)
     {
         var items = await DriverCleanStore.ScanAsync(ct).ConfigureAwait(false);
@@ -572,6 +610,11 @@ internal sealed class Bridge : IDisposable
         string kind = Str(args, "kind"), target = Str(args, "target");
         if (!_openable.ContainsKey(kind + "|" + target)) throw new BridgeException("غير مسموح");
         if (kind == "folder" || (kind == "url" && target.StartsWith("https://", StringComparison.Ordinal))) OpenUnelevated(target);
+        else if (kind == "app" && File.Exists(target))
+        {
+            lock (_jobGate) { if (_job is not null) throw new BridgeException("انتظر حتى تنتهي المهمة الجارية"); }
+            _openCopy(target);
+        }
         else throw new BridgeException("غير مسموح");
         return new { };
     }

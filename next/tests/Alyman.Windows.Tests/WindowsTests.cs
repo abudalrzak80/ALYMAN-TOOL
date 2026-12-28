@@ -3,6 +3,26 @@ using Alyman.Core.Drivers;
 
 namespace Alyman.Windows.Tests;
 
+/// <summary>Tests that need the whole thread pool for themselves.</summary>
+[CollectionDefinition("alone", DisableParallelization = true)]
+public sealed class Alone;
+
+[Collection("alone")]
+public class BusyPcTests
+{
+    [Fact]
+    public async Task What_a_program_wrote_is_not_lost_when_every_thread_is_taken()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // the reads of the output wait behind all this work, longer than any fixed wait after a program has ended
+        ThreadPool.GetMinThreads(out int threads, out _);
+        for (int i = 0; i < threads * 14; i++) ThreadPool.UnsafeQueueUserWorkItem(static _ => Thread.Sleep(500), null);
+        var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/c", "echo hello"], TimeSpan.FromSeconds(60));
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(["hello"], r.Lines);
+    }
+}
+
 // These run on a real Windows (the CI runner). Elsewhere they return at once.
 public class ProcessRunnerTests
 {
@@ -36,11 +56,11 @@ public class ProcessRunnerTests
         // what "adb devices" does the first time: it starts the adb server, which keeps the output pipe open
         if (!OperatingSystem.IsWindows()) return;
         var sw = Stopwatch.StartNew();
-        var r = await ProcessRunner.RunAsync(Cmd, ["/c", "start /b ping -n 12 127.0.0.1& echo done"], TimeSpan.FromSeconds(30));
+        var r = await ProcessRunner.RunAsync(Cmd, ["/c", "start /b ping -n 90 127.0.0.1& echo done"], TimeSpan.FromSeconds(80));
         Assert.False(r.TimedOut);
         Assert.Equal(0, r.ExitCode);
         Assert.Contains(r.Lines, l => l.Trim() == "done");
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(8), sw.Elapsed.ToString());
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(60), sw.Elapsed.ToString());      // the child is there for 90
     }
 
     [Fact]

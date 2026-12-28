@@ -78,7 +78,7 @@
   function show(page) {
     for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadKit(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); loadNet(); runPc(); if ($('page-pc').querySelector('[data-tab=security]').classList.contains('on')) openSecurity(); } if (page === 'about') loadAbout(); }
+    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); loadNet(); runPc(); openPcTab(); } if (page === 'about') loadAbout(); }
     if (page === 'jobs') loadJobs();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
@@ -90,13 +90,19 @@
     if (key === 'vault' && !loaded.vault) loadVault();
   }
 
+  function openPcTab() {
+    const key = $('page-pc').querySelector('.tabs .on').dataset.tab;
+    if (key === 'security') openSecurity();
+    if (key === 'format') openFormat();
+  }
+
   // ---------- tabs inside a page (the last one opened is remembered) ----------
   function showTab(bar, key) {
     const page = bar.closest('.page');
     if (!bar.querySelector(`[data-tab="${key}"]`)) return;
     for (const b of bar.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
     for (const p of page.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
-    if (key === 'security' && loaded.pc) openSecurity();
+    if (page.id === 'page-pc' && loaded.pc) openPcTab();
     if (page.id === 'page-drivers' && loaded.drivers) openDriversTab();
     try { localStorage.setItem('tab-' + bar.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
   }
@@ -665,29 +671,118 @@
   }
   $('bak-run').addEventListener('click', () => startJob('drivers.backup', '', 'نسخ احتياطي للتعاريف', loadBackups));
 
-  // ---------- shop kit: move the shop to a new PC ----------
+  // ---------- format and move: is this PC ready, the kit, the disk map, the steps ----------
   const GB = (b) => (b / 1073741824).toFixed(1) + ' GB';
+  const SIZE = (b) => (b >= 1073741824 ? GB(b) : b >= 1048576 ? Math.round(b / 1048576) + ' MB' : b > 0 ? '1 MB' : '0 MB');
+  const LEVEL = { Ok: 'ok', Info: 'warn', Warn: 'bad' };
+  const WIPED = { desktop: 'سطح المكتب', documents: 'المستندات', downloads: 'التنزيلات', pictures: 'الصور', videos: 'الفيديو', music: 'الموسيقى' };
+  let kitDrives = null, kitFiles = null;
+  // read when the tab is opened for the first time: adding up every folder of the drive is work
+  let formatRead = false;
+  function openFormat() { if (!formatRead) { formatRead = true; checkFormat(); loadKit(); } }
+
+  async function checkFormat() {
+    const btn = $('fmt-run'); btn.disabled = true;
+    fill($('fmt-verdict')); fill($('fmt-links'));
+    fill($('fmt-rows'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم افحص الكمبيوتر…'));
+    try {
+      const r = await call('format.check');
+      const [bar, mark] = { Ok: ['update', '✔ '], Info: ['warn', ''], Warn: ['bad', '⛔ '] }[r.verdict.level];
+      fill($('fmt-verdict'), h('div', { class: 'banner ' + bar }, h('span', null, mark + r.verdict.text)));
+      fill($('fmt-rows'), r.rows.map((x) => h('div', { class: 'row' },
+        h('span', { class: 'dot ' + LEVEL[x.level] }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, x.title), h('div', { class: 'sub' }, x.detail),
+          x.fix ? h('div', { class: 'hint' }, x.fix) : null),
+        chip(LEVEL[x.level], x.level === 'Ok' ? 'تمام' : x.level === 'Info' ? 'انتبه' : 'لازم ينحل'))));
+      const open = (url) => call('shell.open', { kind: 'url', target: url }).catch((e) => toast(e.message));
+      fill($('fmt-links'), h('button', { class: 'link', on: { click: () => open(r.media) } }, 'فلاشة ويندوز 11 من موقع مايكروسوفت'),
+        h('button', { class: 'link', on: { click: () => open(r.cpus) } }, 'قائمة المعالجات عند مايكروسوفت'));
+      fill($('fmt-map'), r.disks.length ? r.disks.map((d) => h('div', { class: 'card flat map' },
+        h('div', { class: 'card-head' }, h('h2', null, 'القرص ', ltr(String(d.number)), '  ·  ', ltr(d.name), '  ·  ', ltr(SIZE(d.bytes))),
+          chip(d.windows ? 'warn' : 'plain', d.windows ? 'عليه ويندوز' : d.external ? 'خارجي: اشلحه' : 'لا تلمسه')),
+        r.map.filter((l) => l.disk === d.number).map((l) => h('div', { class: 'part' },
+          h('span', null, ltr('Partition ' + l.partition)), h('span', null, ltr(SIZE(l.bytes))), h('span', null, l.letter ? ltr(l.letter) : ''), h('span', { class: 'what' }, l.what),
+          chip(l.wipe ? 'bad' : 'ok', l.wipe ? 'امسحه' : 'لا تلمسه')))))
+        : h('div', { class: 'empty' }, 'ما قدرت اقرأ الأقراص. شوفها من ', ltr('diskmgmt.msc')));
+      let n = 0;
+      fill($('fmt-steps'), r.steps.map((s) => h('div', { class: 'card' }, h('h2', null, s.when),
+        h('ol', { class: 'steps', start: n + 1 }, s.steps.map((t) => { n++; return h('li', null, t); })))));
+    } catch (e) {
+      fill($('fmt-rows'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message));
+    } finally { btn.disabled = false; }
+  }
+  $('fmt-run').addEventListener('click', checkFormat);
+
+  // OneDrive has these already; its folder fills again by itself
+  const inCloud = (f) => f.kind === 'home' && f.name.toLowerCase().startsWith('onedrive');
+  const kitChosen = () => [...document.querySelectorAll('#fmt-files input:checked')].map((x) => kitFiles.find((f) => f.id === x.dataset.id)).filter(Boolean);
+  function wipedName(f) {
+    if (f.kind === 'files') return ['ملفات بـ ', ltr('C:\\')];
+    if (f.kind === 'homefiles') return ['ملفات بمجلد ', ltr(f.user)];
+    if (f.kind === 'root') return [ltr('C:\\' + f.name)];
+    return [WIPED[f.kind] || ltr(f.name), f.mine ? '' : [' (', ltr(f.user), ')']];
+  }
+
   async function loadKit() {
     const btn = $('kit-refresh'); btn.disabled = true;
+    kitDrives = null; kitFiles = null;
+    fill($('kit-made'));
     fill($('kit-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    fill($('fmt-files'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم احسب ملفاتك… ممكن ياخد دقيقة'));
     try {
-      const r = await call('kit.targets');
-      const need = r.need + r.margin;
-      fill($('kit-list'), r.targets.length ? r.targets.map((t) => {
-        const fits = t.freeBytes >= need;
-        return h('div', { class: 'row' },
-          h('span', { class: 'dot ' + (fits ? 'ok' : 'warn') }),
-          h('div', { class: 'body' },
-            h('div', { class: 'title' }, ltr(t.root), t.label ? ' ' : '', t.label ? ltr(t.label) : ''),
-            h('div', { class: 'sub' }, (t.kind === 'usb' ? 'فلاشة' : 'قرص') + '  ·  فاضي ', ltr(GB(t.freeBytes)), '  ·  الحقيبة بدها حوالي ', ltr(GB(need)))),
-          fits ? h('button', { class: 'link', on: { click: () => {
-            if (!window.confirm('تجهيز حقيبة النقل على ' + t.root + '\n\nبيجمع تعاريف الجوالات يلي على الكمبيوتر بالخزنة، بينسخ البرنامج والخزنة والأدوات، وبيصدّر كل تعاريف الكمبيوتر. ممكن ياخد ربع ساعة.\n\nمتابعة؟')) return;
-            startJob('kit.create', t.root, 'حقيبة نقل المحل', loadKit);
-          } } }, 'جهّز الحقيبة هون') : chip('warn', 'المساحة ما بتكفي'));
-      }) : h('div', { class: 'empty' }, h('b', null, 'ما في فلاشة ولا هارد خارجي'), 'وصّل فلاشة (حجمها ', ltr(GB(need)), ' أو أكثر) واكبس «حدّث الأقراص». قرص الويندوز ما بينفع: الفورمات بيمسحه'));
+      const wiped = call('format.contents'), r = await call('kit.targets');
+      kitDrives = r;
+      drawKits();
+      drawDrives();
+      kitFiles = await wiped;
+      fill($('fmt-files'), kitFiles.length ? kitFiles.map((f) => {
+        const cloud = inCloud(f);
+        return h('label', { class: 'row' },
+          h('input', { type: 'checkbox', checked: !cloud, 'data-id': f.id, on: { change: drawDrives } }),
+          h('div', { class: 'body' }, h('div', { class: 'title' }, wipedName(f)),
+            h('div', { class: 'sub' }, ltr(f.path), '  ·  ', ltr(String(f.files)), ' ملف'),
+            cloud ? h('div', { class: 'hint' }, 'محفوظ بالسحابة وبيرجع لحاله لما تسجّل دخولك بعد الفورمات')
+              : f.cloud ? h('div', { class: 'hint' }, ltr(String(f.cloud)), ' ملف منه بالسحابة بس، بيرجع لما تسجّل دخولك بـ ', ltr('OneDrive')) : null),
+          chip('plain', ltr(SIZE(f.bytes))));
+      }) : h('div', { class: 'empty' }, 'ما في ملفات إلك على قرص ويندوز'));
     } catch (e) {
-      fill($('kit-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
-    } finally { btn.disabled = false; }
+      const why = h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message);
+      if (!kitDrives) fill($('kit-list'), why);
+      if (!kitFiles) fill($('fmt-files'), kitDrives ? why : null);
+    } finally { btn.disabled = false; drawDrives(); }
+  }
+
+  function drawDrives() {
+    if (!kitDrives) return;
+    const r = kitDrives, chosen = kitFiles ? kitChosen() : [];
+    const own = chosen.reduce((sum, f) => sum + f.bytes, 0), need = r.need + r.margin + own;
+    fill($('kit-list'), r.targets.length ? r.targets.map((t) => {
+      const fits = t.freeBytes >= need;
+      return h('div', { class: 'row' },
+        h('span', { class: 'dot ' + (!fits ? 'bad' : t.sameDisk ? 'warn' : 'ok') }),
+        h('div', { class: 'body' },
+          h('div', { class: 'title' }, ltr(t.root), t.label ? ' ' : '', t.label ? ltr(t.label) : ''),
+          h('div', { class: 'sub' }, (t.kind === 'usb' ? 'فلاشة' : 'قرص') + (t.format ? '  ·  ' : ''), t.format ? ltr(t.format) : '', '  ·  فاضي ', ltr(GB(t.freeBytes)), '  ·  الحقيبة بدها حوالي ', ltr(GB(need))),
+          t.sameDisk ? h('div', { class: 'hint' }, 'على نفس قرص ويندوز: غلطة وحدة وقت الفورمات بتمسحه. الأأمن هارد خارجي أو فلاشة') : null,
+          t.format === 'FAT32' && chosen.length ? h('div', { class: 'hint' }, 'نوعه ', ltr('FAT32'), ': ما بيقبل ملف أكبر من ', ltr('4 GB'), '. إذا في منه، رح قلّك قبل ما ابدأ') : null),
+        !kitFiles ? chip('plain', 'عم احسب ملفاتك…')
+          : fits ? h('button', { class: 'link', on: { click: () => {
+            // what stays behind is named: after the format it is too late to notice
+            const left = kitFiles.filter((f) => !chosen.includes(f) && !inCloud(f)).map((f) => wipedName(f).flat().map((x) => x.textContent || x).join(''));
+            if (!window.confirm('تجهيز الحقيبة على ' + t.root + '  (حوالي ' + GB(need) + ')\n\n' + (left.length ? '⚠ هدول ما اخترتهم، ورح ينمسحوا مع الفورمات: ' + left.join('، ') + '\n\n' : 'البرنامج والخزنة والأدوات والتعاريف وكل ملفاتك.\n\n') + 'بعد النسخ بينقرأ كل ملف من القرص وبيتقارن بالأصل. حسب الحجم والقرص ممكن ياخد من ربع ساعة لساعة وأكتر.\nسكّر البرامج يلي فاتحة ملفاتك قبل ما تبلّش.\n\nمتابعة؟')) return;
+            startJob('kit.create', t.root + '|' + chosen.map((f) => f.id).join(','), 'حقيبة نقل المحل', loadKit);
+          } } }, 'جهّز الحقيبة هون') : chip('bad', 'المساحة ما بتكفي'));
+    }) : h('div', { class: 'empty' }, h('b', null, 'ما في فلاشة ولا هارد خارجي'), 'وصّل واحد فاضي عليه ', ltr(GB(need)), ' أو أكتر واكبس «حدّث». قرص الويندوز ما بينفع: الفورمات بيمسحه'));
+  }
+
+  function drawKits() {
+    const kits = kitDrives.kits || [];
+    fill($('kit-made'), kits.length ? [h('h2', { class: 'section' }, 'حقائب جاهزة'), h('div', { class: 'list' }, kits.map((k) => h('div', { class: 'row' },
+      h('span', { class: 'dot ' + (k.complete ? 'ok' : 'bad') }),
+      h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(k.folder)),
+        h('div', { class: 'sub' }, k.machine ? ['من ', ltr(k.machine), '  ·  '] : '', ltr(detectedAt(k.created)), k.files ? ['  ·  ', ltr(String(k.files)), ' ملف  ·  ', ltr(SIZE(k.bytes))] : ''),
+        k.complete ? null : h('div', { class: 'hint' }, k.machine ? 'ناقصة، أو من إصدار قديم ما كان يفحصها: اعمل وحدة جديدة' : 'انقطعت بنص الشغل: ما بتنفع، امسح مجلدها')),
+      k.files ? h('button', { class: 'link', on: { click: () => startJob('kit.verify', k.folder, 'فحص الحقيبة') } }, 'افحص الحقيبة') : null)))] : null);
   }
   $('kit-refresh').addEventListener('click', loadKit);
 
@@ -729,7 +824,7 @@
     } catch (_) { /* the banner is a shortcut only */ }
   }
   $('kit-restore').addEventListener('click', async () => {
-    if (!window.confirm('تركيب المحل على هالكمبيوتر\n\nبيرجّع تعاريف الكمبيوتر القديم، بيفحص الخزنة، بيجهّز تعاريف كل أوضاع الجوال، وبيقلّك أي أدوات محل لسا ما انصّبت. ممكن ياخد ربع ساعة.\n\nمتابعة؟')) return;
+    if (!window.confirm('تركيب المحل على هالكمبيوتر\n\nبيركّب البرنامج على C:\\ALYMAN، بيرجّع ملفاتك لمكانها (وما بيمسح شي موجود)، وبيرجّع الخزنة والتعاريف، وبيقلّك أي أدوات محل لسا ما انصّبت. ممكن ياخد نص ساعة. خلّي الحقيبة موصولة لتخلص.\n\nمتابعة؟')) return;
     $('kit-banner').hidden = true;
     if (!await startJob('kit.restore', '', 'تركيب المحل', checkKit)) checkKit();
   });
@@ -1356,8 +1451,31 @@
         case 'phone.reboot': return ok({ ok: true, lines: [] });
         case 'report.phone': return ok({ path: 'D:\\ALYMAN\\Reports\\Report_2026-12-03_SM-A515F.html', folder: 'D:\\ALYMAN\\Reports' });
         case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, targets: [
-          { root: 'E:\\', label: 'SANDISK', kind: 'usb', freeBytes: 57200000000 },
-          { root: 'F:\\', label: '', kind: 'usb', freeBytes: 1900000000 }] });
+          { root: 'D:\\', label: 'DATA', kind: 'disk', freeBytes: 88000000000, format: 'NTFS', sameDisk: true },
+          { root: 'E:\\', label: 'SEAGATE', kind: 'disk', freeBytes: 657200000000, format: 'NTFS', sameDisk: false },
+          { root: 'F:\\', label: 'KINGSTON', kind: 'usb', freeBytes: 1900000000, format: 'FAT32', sameDisk: false }],
+          kits: [{ folder: 'E:\\ALYMAN-Kit_SHOP-OLD_2026-12-27_2140', machine: 'SHOP-OLD', created: '2026-12-27T21:40:00', files: 14382, bytes: 31400000000, complete: true, here: true },
+            { folder: 'F:\\ALYMAN-Kit_SHOP-OLD_2026-12-10_1430', machine: 'SHOP-OLD', created: '2026-12-10T14:30:00', files: 0, bytes: 0, complete: false, here: true }] });
+        case 'format.contents': return new Promise((res) => setTimeout(() => res(ok([
+          { id: 'k1', kind: 'desktop', name: 'Desktop', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\Desktop', files: 412, bytes: 5300000000, cloud: 0 },
+          { id: 'k2', kind: 'documents', name: 'Documents', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\Documents', files: 1290, bytes: 2100000000, cloud: 37 },
+          { id: 'k3', kind: 'downloads', name: 'Downloads', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\Downloads', files: 873, bytes: 61800000000, cloud: 0 },
+          { id: 'k4', kind: 'home', name: 'OneDrive', user: 'Shop', mine: true, path: 'C:\\Users\\Shop\\OneDrive', files: 64, bytes: 310000000, cloud: 220 },
+          { id: 'k5', kind: 'root', name: 'Firmware', user: '', mine: false, path: 'C:\\Firmware', files: 96, bytes: 44700000000, cloud: 0 }])), 500));
+        case 'format.check': return ok({ media: 'https://www.microsoft.com/software-download/windows11', cpus: 'https://learn.microsoft.com/',
+          verdict: { level: 'Warn', text: 'لا تفرمت لسّا: في شغلة لازم تنحل قبل' },
+          rows: [
+            { key: 'cpu', title: 'المعالج', level: 'Ok', detail: 'Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz: مدعوم بويندوز 11', fix: '' },
+            { key: 'tpm', title: 'شريحة الأمان TPM 2.0', level: 'Warn', detail: 'مطفية أو مو موجودة', fix: 'ادخل البيوس وشغّلها: Intel اسمها PTT، و AMD اسمها fTPM. احفظ، أقلع ويندوز، وارجع افحص هون' },
+            { key: 'uefi', title: 'وضع الإقلاع', level: 'Ok', detail: 'UEFI', fix: '' },
+            { key: 'licence', title: 'رخصة Windows 11 Pro', level: 'Info', detail: 'رخصة ويندوز الحالي (LTSC) ما بتفعّل Windows 11 Pro', fix: 'جهّز مفتاح Windows 10/11 Pro أصلي قبل الفورمات (بيتفعّل فيه ويندوز 11 برو). من متجر مايكروسوفت أو بيّاع موثوق' }],
+          disks: [{ number: 0, name: 'KINGSTON SA400S37480G', bytes: 480103981056, external: false, windows: true }, { number: 1, name: 'ST1000DM010', bytes: 1000204886016, external: false, windows: false }],
+          map: [{ disk: 0, partition: 1, bytes: 104857600, letter: '', what: 'إقلاع (EFI)', wipe: true }, { disk: 0, partition: 2, bytes: 16777216, letter: '', what: 'محجوز (MSR)', wipe: true },
+            { disk: 0, partition: 3, bytes: 214748364800, letter: 'C:', what: 'ويندوز الحالي', wipe: true }, { disk: 0, partition: 4, bytes: 264000000000, letter: 'D:', what: 'ملفات', wipe: false },
+            { disk: 1, partition: 1, bytes: 1000204886016, letter: 'E:', what: 'ملفات', wipe: false }],
+          steps: [{ when: 'قبل الفورمات', steps: ['حلّ كل سطر أحمر بالفحص، واقرأ الأصفر', 'اعمل الحقيبة على هارد أو فلاشة، واستنّى لتشوف «صار فيك تفرمت»'] },
+            { when: 'وقت الفورمات', steps: ['اطفي الكمبيوتر، وشلح الحقيبة وكل هارد تاني بتقدر تشلحه', 'اختار Windows 11 Pro، وبعدها «Custom»'] },
+            { when: 'بعد الفورمات', steps: ['وصّل الحقيبة، افتح مجلدها، شغّل ALYMAN.exe واكبس «ركّب المحل»'] }] });
         case 'netstick.targets': return ok({ need: 1100000000, packages: 85, targets: [
           { root: 'E:\\', label: 'ALYMAN', kind: 'usb', freeBytes: 12400000000, made: '2026-12-25T21:10:00', packages: 85, needs: 1 },
           { root: 'F:\\', label: 'KINGSTON', kind: 'usb', freeBytes: 30900000000, made: null, packages: 0, needs: 0 },
@@ -1421,6 +1539,7 @@
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
+  if (location.hash === '#format') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'format'); }
   if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
   if (location.hash === '#about') show('about');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);

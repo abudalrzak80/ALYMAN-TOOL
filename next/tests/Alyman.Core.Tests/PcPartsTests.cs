@@ -255,6 +255,7 @@ public sealed class PcPartsTests
     {
         Assert.Equal(["Vibranium", "1903", "1809"], WindowsFit.Words(19044));
         Assert.Equal(["25H2", "24H2", "22H2"], WindowsFit.Words(26200).Take(3));
+        Assert.Equal(["25H2", "24H2", "22H2"], WindowsFit.Words(26300).Take(3));      // 26H2
     }
 
     // ---------- one list from both sources ----------

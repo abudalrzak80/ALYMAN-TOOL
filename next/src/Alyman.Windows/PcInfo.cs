@@ -99,7 +99,7 @@ public static class PcInfo
         Query("SELECT PCSystemType FROM Win32_ComputerSystem").Any(o => N(o["PCSystemType"]) == 2)
         || Query("SELECT DeviceID FROM Win32_Battery").Count > 0;
 
-    private static List<ManagementBaseObject> Query(string wql, string ns = @"root\cimv2")
+    internal static List<ManagementBaseObject> Query(string wql, string ns = @"root\cimv2")
     {
         var list = new List<ManagementBaseObject>();
         try
@@ -114,7 +114,7 @@ public static class PcInfo
         return list;
     }
 
-    private static string S(ManagementBaseObject o, string p) => (o[p]?.ToString() ?? string.Empty).Trim();
+    internal static string S(ManagementBaseObject o, string p) => (o[p]?.ToString() ?? string.Empty).Trim();
 
     private static long? N(object? v) => v switch
     {

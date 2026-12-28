@@ -13,7 +13,7 @@ public static partial class WindowsFit
     /// <summary>What a product name of the catalog stands for: its first Windows build.</summary>
     private static readonly (Regex Name, int Build)[] Names =
     [
-        (Rx(@"\b26H1\b"), 28000), (Rx(@"\b25H2\b"), 26200), (Rx(@"\b24H2\b"), 26100), (Rx(@"\b23H2\b"), 22631), (Rx(@"\b22H2\b"), 22621),
+        (Rx(@"\b26H1\b"), 28000), (Rx(@"\b26H2\b"), 26300), (Rx(@"\b25H2\b"), 26200), (Rx(@"\b24H2\b"), 26100), (Rx(@"\b23H2\b"), 22631), (Rx(@"\b22H2\b"), 22621),
         (Rx(@"Windows - Client[^,]*, version 21H2|Windows 11[^,]*, version 21H2"), 22000), (Rx(@"Vibranium|version 2004|version 20H2|version 21H1"), 19041),
         (Rx(@"version 1909"), 18363), (Rx(@"version 1903"), 18362), (Rx(@"version 1809"), 17763), (Rx(@"version 1803"), 17134),
         (Rx(@"Fall Creators|version 1709"), 16299), (Rx(@"(?<!Fall )Creators Update|version 1703"), 15063), (Rx(@"Anniversary|version 1607"), 14393),
@@ -35,6 +35,7 @@ public static partial class WindowsFit
     /// <summary>
     /// The word the catalog's product names use for this build. A common part has a thousand rows there and a search shows
     /// 25, mostly for the newest Windows 11: with this word in the search they are the ones for this Windows. Empty when none.
+    /// 26H2 is 25H2 with its features turned on, and the catalog has no drivers of its own for it: its word is still 25H2.
     /// </summary>
     public static string Word(int build) => build switch
     {

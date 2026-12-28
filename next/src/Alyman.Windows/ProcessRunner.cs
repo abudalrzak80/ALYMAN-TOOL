@@ -20,7 +20,7 @@ public static class ProcessRunner
     /// background server (adb does, the first time) hands its output pipe to that server, so the pipe
     /// never closes; waiting for it would hang forever.
     /// </summary>
-    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(1.5);
 
     /// <summary>The console code page of this Windows (720 Arabic, 857 Turkish, 437 English…): what dism and chkdsk write.</summary>
     public static Encoding Oem { get; } = MakeOem();
@@ -84,7 +84,7 @@ public static class ProcessRunner
             timedOut = !ct.IsCancellationRequested;
             try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
         }
-        await Task.WhenAny(Task.WhenAll(outEnd.Task, errEnd.Task), Task.Delay(DrainLimit, CancellationToken.None)).ConfigureAwait(false);
+        await DrainAsync(Task.WhenAll(outEnd.Task, errEnd.Task), () => Count(outLines) + Count(errLines)).ConfigureAwait(false);
 
         var lines = new List<string>();
         lock (outLines) lines.AddRange(outLines);
@@ -113,6 +113,29 @@ public static class ProcessRunner
         {
             reg.Unregister(null);
         }
+    }
+
+    /// <summary>
+    /// The process is gone, but what it wrote may still be on its way: Windows tells of the end at once, while the reads
+    /// wait in the thread pool's queue like any other work, and on a busy PC longer than <see cref="DrainLimit"/>. So the
+    /// clock alone does not end the wait: the pool must have come past them, and nothing new may have arrived meanwhile.
+    /// A background child can hold the output open, and write to it, for ever: after some rounds it is over anyway.
+    /// </summary>
+    private static async Task DrainAsync(Task ended, Func<int> count)
+    {
+        for (int round = 0, quiet = 0; round < 6 && !ended.IsCompleted; round++)
+        {
+            int before = count();
+            var pool = Task.Factory.StartNew(static () => { }, CancellationToken.None, TaskCreationOptions.PreferFairness, TaskScheduler.Default);
+            await Task.WhenAny(ended, Task.WhenAll(pool, Task.Delay(DrainLimit, CancellationToken.None))).ConfigureAwait(false);
+            // not a word at all: once more, to be sure that it had none
+            if (count() == before && (before > 0 || ++quiet == 2)) return;
+        }
+    }
+
+    private static int Count(List<string> lines)
+    {
+        lock (lines) return lines.Count;
     }
 
     private static void Collect(List<string> into, TaskCompletionSource end, string? data)
