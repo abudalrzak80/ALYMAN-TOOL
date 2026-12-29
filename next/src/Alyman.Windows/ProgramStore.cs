@@ -219,7 +219,7 @@ public static class ProgramStore
             return await RunAsync(".NET 3.5", setup.File, "/quiet /norestart", NetFx3, log, ct).ConfigureAwait(false);
         }
         log.Write(LogKind.Progress, "    ويندوز عم يجيبه من Windows Update. ممكن ياخد دقيقة وممكن نص ساعة، وويندوز ما بيبيّن شي لحتى يخلص…");
-        // one, eleven and seventeen minutes of silence were measured on real Windows: long enough to look dead
+        // one, eleven and fifteen minutes of silence were measured on real Windows: long enough to look dead
         var clock = Stopwatch.StartNew();
         await using var beat = new Timer(_ => log.Write(LogKind.Info, "    لسّا عم يشتغل (" + N((int)clock.Elapsed.TotalMinutes) + " دقيقة)…"), null, StillThere, StillThere);
         var r = await ProcessRunner.RunAsync(Sys("dism.exe"), ["/Online", "/Enable-Feature", "/FeatureName:NetFx3", "/All", "/NoRestart", "/Quiet"], FeatureLimit, ProcessRunner.Oem, ct).ConfigureAwait(false);
