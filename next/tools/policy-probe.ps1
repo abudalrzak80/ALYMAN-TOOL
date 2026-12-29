@@ -35,11 +35,19 @@ if ((Get-FileHash "$dir\a.zip").Hash -ne 'AC19715E6ACE496D1A41DF3714038AB0AD9B80
 Expand-Archive "$dir\a.zip" "$dir\x"
 $sys = "$env:windir\System32\drivers\alyman-old.sys"; Copy-Item "$dir\x\libusb-win32-bin-1.2.6.0\bin\amd64\libusb0.sys" $sys
 Get-AuthenticodeSignature $sys | Format-List Status, StatusMessage, @{ n = 'Signer'; e = { $_.SignerCertificate.Subject } }
-sc.exe create alymanold type= kernel start= demand binPath= $sys
-for ($i = 1; $i -le 2; $i++) { "-- start $i"; sc.exe start alymanold; Start-Sleep 2; sc.exe query alymanold; sc.exe stop alymanold; Start-Sleep 1 }
+# and one that is not on Microsoft's list: USBPcap 1.5.4 of 2020 (open source), only loaded, never put on a device
+Invoke-WebRequest 'https://github.com/desowin/usbpcap/releases/download/1.5.4.0/USBPcapSetup-1.5.4.0.exe' -OutFile "$dir\b.exe" -MaximumRetryCount 3 -RetryIntervalSec 5
+if ((Get-FileHash "$dir\b.exe").Hash -ne '87A7EDF9BBBCF07B5F4373D9A192A6770D2FF3ADD7AA1E276E82E38582CCB622') { throw 'not the file that was examined' }
+& 7z.exe x -y "-o$dir\y" "$dir\b.exe" USBPcap.sys | Out-Null
+$sys2 = "$env:windir\System32\drivers\alyman-new.sys"; Copy-Item "$dir\y\USBPcap.sys" $sys2
+foreach ($d in @(@('alymanold', $sys), @('alymannew', $sys2))) {
+  "-- $($d[0])"
+  sc.exe create $d[0] type= kernel start= demand binPath= $d[1]
+  sc.exe start $d[0]; Start-Sleep 2; sc.exe query $d[0]
+}
 '== events after'
 Events '3076,3077,3089,3004,3033,3082' 12
 '== registry after'
 Key 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\WhqlOnlyEvaluation'
-sc.exe delete alymanold; Remove-Item $sys -Force -ErrorAction SilentlyContinue   # stays loaded until the machine goes
+sc.exe delete alymanold; sc.exe delete alymannew; Remove-Item $sys, $sys2 -Force -ErrorAction SilentlyContinue   # stays loaded until the machine goes
 exit 0
