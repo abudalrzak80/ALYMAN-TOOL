@@ -32,6 +32,7 @@ try {
   $text = Look; $text
   Check ($text.Contains('وضع التقييم')) 'it sees that Windows evaluates the policy'
   Check ($text.Contains('الحكم من لائحة هالويندوز نفسه')) 'it judges by the list of this very Windows'
+  Check (-not $text.Contains('ما انقرأ ملفه')) 'it finds the files of every driver in the store'
   Check (Ask "document.getElementById('policy-prepare').hidden") 'nothing to prepare: no button'
   Check (Ask "document.getElementById('policy-notice').hidden") 'the first page is quiet'
 
@@ -61,7 +62,7 @@ try {
   $null = New-Item -ItemType Directory "$work\old"; [IO.File]::WriteAllBytes("$work\old\oldspd.sys", [byte[]]$b[0..($end - 1)])
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Old Maker Ltd.' -CertStoreLocation Cert:\LocalMachine\My
   $null = Export-Certificate $cert -FilePath "$work\old.cer"; foreach ($s in 'Root', 'TrustedPublisher') { $null = Import-Certificate "$work\old.cer" -CertStoreLocation "Cert:\LocalMachine\$s" }
-  $sign = Set-AuthenticodeSignature "$work\old\oldspd.sys" $cert -HashAlgorithm SHA256; "  oldspd.sys: $($sign.Status)"
+  $sign = Set-AuthenticodeSignature -FilePath "$work\old\oldspd.sys" -Certificate $cert -HashAlgorithm SHA256; "  oldspd.sys: $($sign.Status)"
   @'
 [Version]
 Signature="$Windows NT$"
@@ -98,7 +99,7 @@ Name="Old SPRD Port"
   "[CatalogHeader]`nName=oldspd.cat`nPublicVersion=0x0000001`nEncodingType=0x00010001`nCATATTR1=0x10010001:OSAttr:2:10.0`n[CatalogFiles]`n<hash>oldspd.inf=oldspd.inf`n<hash>oldspd.sys=oldspd.sys`n" | Set-Content "$work\old\oldspd.cdf" -Encoding ascii
   $makecat = @(Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makecat.exe' | Sort-Object FullName)[-1].FullName
   Push-Location "$work\old"; & $makecat oldspd.cdf | Out-Host; Pop-Location
-  $sign = Set-AuthenticodeSignature "$work\old\oldspd.cat" $cert -HashAlgorithm SHA256; "  oldspd.cat: $($sign.Status)"
+  $sign = Set-AuthenticodeSignature -FilePath "$work\old\oldspd.cat" -Certificate $cert -HashAlgorithm SHA256; "  oldspd.cat: $($sign.Status)"
   $add = pnputil.exe /add-driver "$work\old\oldspd.inf"; $add
   if (-not ($add -match 'oem\d+\.inf')) { throw 'Windows did not take the test driver' }
   $text = Look; $text

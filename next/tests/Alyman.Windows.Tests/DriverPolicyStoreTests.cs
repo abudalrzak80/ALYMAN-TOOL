@@ -34,6 +34,7 @@ public sealed class DriverPolicyStoreTests(ITestOutputHelper output) : IDisposab
         output.WriteLine($"{r.Drivers.Count} drivers in {clock.ElapsedMilliseconds} ms, {r.Look.Mode}");
         foreach (var d in r.Drivers) output.WriteLine($"  {d.Fate} {d.Published} {d.Provider} {d.Version} [{d.ClassName}] {string.Join(' ', d.Files)} signer '{d.Signer}'{(d.Loose ? " loose" : "")}{(d.Recorded ? " recorded" : "")}");
         Assert.DoesNotContain(r.Drivers, d => d.Risk && !d.Recorded && (d.Provider.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) || d.Signer.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(r.Drivers, d => d.Fate == DriverFate.Unread);                     // each package was found in the driver store
         Assert.Equal(r.Look.Mode != PolicyMode.NotHere, File.Exists(DriverPolicyStore.FilePath(_shop)));
     }
 

@@ -156,23 +156,29 @@ public static class DriverPolicyStore
 
     // ---------- the drivers ----------
 
-    /// <summary>The package folder(s) Windows keeps for oemNN.inf (DriverDatabase\DriverInfFiles), newest last.</summary>
-    private static List<string> PackageFolders(string published)
+    /// <summary>
+    /// The folder in the driver store Windows keeps for oemNN.inf; null when it has none. Asked from Windows itself: its
+    /// registry shows only the drivers it needs to start, the others are in a part it opens for itself alone.
+    /// </summary>
+    internal static string? PackageFolder(string published)
     {
-        string repo = Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository");
-        try
-        {
-            using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\DriverDatabase\DriverInfFiles\" + published);
-            return k?.GetValue(string.Empty) is string[] ids
-                ? ids.Where(i => i.Length > 0 && i.IndexOfAny(['\\', '/']) < 0 && i != "..").Select(i => Path.Combine(repo, i)).Where(Directory.Exists).ToList() : [];
-        }
-        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return []; }
+        var path = new char[1024];
+        return Native.SetupGetInfDriverStoreLocationW(Path.Combine(WinDir, "INF", published), IntPtr.Zero, null, path, path.Length, out _)
+            && Path.GetDirectoryName(new string(path, 0, Math.Max(0, Array.IndexOf(path, '\0')))) is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
     }
 
-    private static CodeSignature? Catalog(string published, string infText, List<string> folders)
+    private static class Native
+    {
+        [DllImport("setupapi.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetupGetInfDriverStoreLocationW(string file, IntPtr platform, string? locale, [Out] char[] buffer, int size, out int required);
+    }
+
+    private static CodeSignature? Catalog(string published, string infText, string? folder)
     {
         var cats = DriverCatalog.InfCatalogs(infText);
-        var files = Enumerable.Reverse(folders).SelectMany(f => cats.Select(c => Path.Combine(f, c)))
+        var files = cats.Where(_ => folder is not null).Select(c => Path.Combine(folder!, c))
             .Append(Path.Combine(WinDir, "INF", Path.ChangeExtension(published, ".cat")));      // the store's own copy beside the INF
         foreach (var file in files.Where(File.Exists))
         {
@@ -192,18 +198,11 @@ public static class DriverPolicyStore
     }
 
     /// <summary>A kernel file of a package, for this kind of processor. A package may bring one for each Windows it knows.</summary>
-    private static List<SignedImage> Images(List<string> folders, string leaf)
+    private static List<SignedImage> Images(string? folder, string leaf)
     {
-        foreach (var folder in Enumerable.Reverse(folders))
-        {
-            try
-            {
-                var all = Directory.EnumerateFiles(folder, leaf, SearchOption.AllDirectories).Take(24).Select(Image).OfType<SignedImage>().Where(i => i.Machine == Here).ToList();
-                if (all.Count > 0) return all;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-        }
-        return [];
+        if (folder is null) return [];
+        try { return Directory.EnumerateFiles(folder, leaf, SearchOption.AllDirectories).Take(24).Select(Image).OfType<SignedImage>().Where(i => i.Machine == Here).ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
     }
 
     private static List<PolicyDriver> Packages(IReadOnlyList<string> pnputil, DriverAllowList list, CancellationToken ct)
@@ -220,15 +219,15 @@ public static class DriverPolicyStore
             var files = inf.ServiceBinaries.Select(DriverPolicy.Leaf).Where(f => f.EndsWith(".sys", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var own = files.Where(f => !DriverPolicy.IsWindowsFile(f)).ToList();
             if (own.Count == 0 && !phone) continue;                                              // a printer, a screen: nothing in the kernel
-            var folders = PackageFolders(p.Published);
-            var catalog = Catalog(p.Published, text, folders);
+            string? folder = PackageFolder(p.Published);
+            var catalog = Catalog(p.Published, text, folder);
             var fates = new List<DriverFate>();
             var hashes = new List<string>();
             if (own.Count > 0 && DriverPolicy.IsMicrosofts(catalog?.Signer)) fates.Add(DriverFate.Microsoft);      // no need to open its files
             else
                 foreach (var leaf in own)
                 {
-                    var images = Images(folders, leaf);
+                    var images = Images(folder, leaf);
                     hashes.AddRange(images.SelectMany(i => i.Hashes));
                     fates.AddRange(images.Count == 0 ? [DriverPolicy.Judge(catalog, null, list)] : images.Select(i => DriverPolicy.Judge(catalog, i, list)));
                 }

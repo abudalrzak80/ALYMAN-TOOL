@@ -7,7 +7,7 @@ on:
     - cron: '23 5 14 * *'
   push:
     branches: [main]
-    paths: [next/tools/policy-probe.ps1, next/src/Alyman.Core/Drivers/CodePolicyFile.cs, next/tests/Alyman.Windows.Tests/DriverPolicyProbeTests.cs, .github/workflows/driver-policy.yml]
+    paths: [next/tools/policy-probe.ps1, next/src/Alyman.Core/Drivers/CodePolicyFile.cs, next/src/Alyman.Core/Data/driver-allow.txt, next/tests/Alyman.Windows.Tests/DriverPolicyProbeTests.cs, next/tests/Alyman.Windows.Tests/DriverPolicyStoreTests.cs, .github/workflows/driver-policy.yml]
 permissions:
   contents: read
 jobs:
@@ -30,4 +30,4 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Read the policy files themselves
         working-directory: next
-        run: dotnet test tests/Alyman.Windows.Tests -c Release --filter "FullyQualifiedName~DriverPolicyProbeTests" --logger "console;verbosity=detailed"
+        run: dotnet test tests/Alyman.Windows.Tests -c Release --filter "FullyQualifiedName~DriverPolicy" --logger "console;verbosity=detailed"
