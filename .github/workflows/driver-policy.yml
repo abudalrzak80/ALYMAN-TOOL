@@ -1,0 +1,27 @@
+# By hand, monthly, or when the probe changes: what Windows itself writes about its driver policy, in case Microsoft
+# changes the names or the events that ALYMAN reads.
+name: Driver policy
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 14 * *'
+  push:
+    branches: [main]
+    paths: [next/tools/policy-probe.ps1, .github/workflows/driver-policy.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: What Windows says on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./next/tools/policy-probe.ps1
