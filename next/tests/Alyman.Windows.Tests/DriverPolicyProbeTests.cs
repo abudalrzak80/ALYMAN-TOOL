@@ -11,7 +11,6 @@ public class DriverPolicyProbeTests(ITestOutputHelper output)
     {
         string dir = Path.Combine(Environment.SystemDirectory, "CodeIntegrity", "CiPolicies", "Active");
         if (!Directory.Exists(dir)) return;
-        string[] names = ["Travis Lee Robinson", "Akeo", "MediaTek", "QUALCOMM", "Spreadtrum", "Unisoc", "Samsung", "libusb", "Google", "Huawei", "LG Elec", "Rockchip", "Fuzhou", "Jungo", "Silicon Lab", "Prolific", "FTDI", "Future Tech", "WCH", "Nanjing", "Allwinner", "Broadcom", "HTC", "Sony", "Zadig", "Pete Batard", "Xiaomi", "Motorola", "Microsoft Windows Hardware"];
         foreach (var f in Directory.EnumerateFiles(dir, "*.cip"))
         {
             output.WriteLine("== " + Path.GetFileName(f) + " " + new FileInfo(f).Length);
@@ -23,10 +22,11 @@ public class DriverPolicyProbeTests(ITestOutputHelper output)
                 output.WriteLine($"  scenario {s.Value}: allowed {s.Allowed.Count} (with exceptions {s.Allowed.Count(a => a.Except.Count > 0)}), denied {s.Denied.Count}, files {s.Files.Count} ({string.Join(' ', s.Files.GroupBy(i => p.Files[i].Kind).Select(g => g.Key + "=" + g.Count()))})");
             foreach (var g in p.Signers.GroupBy(s => (s.WellKnown, Length: s.Root.Length / 2, Publisher: s.Publisher.Length > 0, Files: s.Files.Count > 0, Usages: string.Join('+', s.Usages))))
                 output.WriteLine($"  signers {g.Key}: {g.Count()} {(g.Key.WellKnown ? string.Join(' ', g.Select(s => s.Root)) : "")}");
-            foreach (var n in names)
+            if (Path.GetFileName(f).StartsWith("{784C4414", StringComparison.OrdinalIgnoreCase))
             {
-                var hit = p.Signers.Where(s => s.Publisher.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (hit.Count > 0) output.WriteLine($"  '{n}': {hit.Count} signers, " + string.Join(" | ", hit.Take(4).Select(s => s.Publisher + " " + s.Root[..Math.Min(12, s.Root.Length)] + " files " + string.Join(',', s.Files.Take(6).Select(i => p.Files[i].FileName + " " + CodePolicyFile.VersionText(p.Files[i].From) + "–" + CodePolicyFile.VersionText(p.Files[i].To))))));
+                for (int i = 0; i < p.Signers.Count; i++)
+                    output.WriteLine($"S {i} {(p.Signers[i].WellKnown ? "K" : "T")} {p.Signers[i].Root} {string.Join('+', p.Signers[i].Usages)}");
+                foreach (var x in p.Files) output.WriteLine("F " + x.Hash);
             }
         }
     }
