@@ -26,7 +26,7 @@ public static class ProgramStore
 {
     private static readonly ShopFile<ProgramMemory> Kept = new("قائمة برامج المحل", s => Path.Combine(s, "Tools", ProgramMemory.FileName), ProgramMemory.IsGood, ProgramMemory.Parse, ProgramMemory.Serialize);
 
-    private static readonly TimeSpan SetupLimit = TimeSpan.FromMinutes(25), FeatureLimit = TimeSpan.FromMinutes(45), ListWait = TimeSpan.FromSeconds(90), BusyWait = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan SetupLimit = TimeSpan.FromMinutes(25), FeatureLimit = TimeSpan.FromMinutes(45), ListWait = TimeSpan.FromSeconds(90), BusyWait = TimeSpan.FromSeconds(20), StillThere = TimeSpan.FromMinutes(2);
     private const int BusyTries = 9;
     private const long LeastFree = 1536L << 20;
     /// <summary>From this Windows on .NET Framework 3.5 is no part of Windows any more, but a program to download.</summary>
@@ -218,7 +218,10 @@ public static class ProgramStore
             log.Write(LogKind.Progress, "    عم ينصّب…");
             return await RunAsync(".NET 3.5", setup.File, "/quiet /norestart", NetFx3, log, ct).ConfigureAwait(false);
         }
-        log.Write(LogKind.Progress, "    ويندوز عم يجيبه من Windows Update (ممكن ياخد كم دقيقة)…");
+        log.Write(LogKind.Progress, "    ويندوز عم يجيبه من Windows Update. ممكن ياخد لربع ساعة، وما بيبيّن شي لحتى يخلص…");
+        // eleven minutes of silence were measured on a real Windows: long enough to look dead
+        var clock = Stopwatch.StartNew();
+        await using var beat = new Timer(_ => log.Write(LogKind.Info, "    لسّا عم يشتغل (" + N((int)clock.Elapsed.TotalMinutes) + " دقيقة)…"), null, StillThere, StillThere);
         var r = await ProcessRunner.RunAsync(Sys("dism.exe"), ["/Online", "/Enable-Feature", "/FeatureName:NetFx3", "/All", "/NoRestart", "/Quiet"], FeatureLimit, ProcessRunner.Oem, ct).ConfigureAwait(false);
         if (r.TimedOut) { log.Write(LogKind.Bad, "    ما خلص بـ " + N((int)FeatureLimit.TotalMinutes) + " دقيقة. غالباً ويندوز أبديت معلّق: شغّل «تصفير ويندوز أبديت» من صفحة الأعطال وجرّب من جديد"); return Way.Failed; }
         if (RepairResult.DismOk(r.ExitCode) && (NetFx3() || r.ExitCode == 3010)) return r.ExitCode == 3010 ? Way.Restart : Way.Done;
