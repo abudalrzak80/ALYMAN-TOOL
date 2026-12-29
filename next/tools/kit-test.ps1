@@ -122,7 +122,7 @@ assign letter=K
 
   Press "[...document.querySelectorAll('#job-links button')].find((b) => b.innerText.includes('مكانه الجديد'))"
   Check (WaitFor { (Running 'C:\ALYMAN\ALYMAN.exe').Count -eq 1 -and (Running "$kit\ALYMAN.exe").Count -eq 0 } 60) 'the program on C: took over, the one on the kit is closed'
-  Check (WaitFor { Ask "document.getElementById('ver').textContent.length > 1" } 90) 'and its page opens'
+  Check (WaitFor { Ask "document.getElementById('ver')?.textContent.length > 1" } 90) 'and its page opens'
   Start-Sleep 2
   Check (Ask "document.getElementById('kit-banner').hidden") 'the shop is set up there: no offer'
   Check (WaitFor { @(Links).Count -eq 1 -and @(Links)[0] -eq 'C:\ALYMAN\ALYMAN.exe' } 20) "one icon on the desktop, and it opens the program on C: $(Links)"

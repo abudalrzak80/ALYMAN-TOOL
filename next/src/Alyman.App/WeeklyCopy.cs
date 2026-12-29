@@ -12,7 +12,8 @@ namespace Alyman.App;
 /// </summary>
 /// <param name="held">Something is at work that must not be disturbed.</param>
 /// <param name="ended">A run ended or gave way.</param>
-internal sealed class WeeklyCopy(string station, Func<bool> held, Action<string, string, bool> notify, Action<string> push, Action ended) : IDisposable
+/// <param name="afterStart">How long the program has run before the first one; four minutes unless a test says otherwise.</param>
+internal sealed class WeeklyCopy(string station, Func<bool> held, Action<string, string, bool> notify, Action<string> push, Action ended, TimeSpan? afterStart = null) : IDisposable
 {
     private static readonly TimeSpan AfterStart = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan AfterGivingWay = TimeSpan.FromMinutes(5);
@@ -20,8 +21,8 @@ internal sealed class WeeklyCopy(string station, Func<bool> held, Action<string,
     private static readonly TimeSpan LookAgain = TimeSpan.FromMinutes(10);
 
     private readonly CancellationTokenSource _stop = new();
-    private readonly DateTime _start = DateTime.UtcNow + AfterStart;
-    private DateTime _next = DateTime.UtcNow + AfterStart;
+    private readonly DateTime _start = DateTime.UtcNow + (afterStart ?? AfterStart);
+    private DateTime _next = DateTime.MinValue;
     private string _drives = string.Empty;
     private Task? _run;
 

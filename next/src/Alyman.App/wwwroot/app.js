@@ -877,7 +877,7 @@
       c ? h('div', { class: 'grid' },
         h('div', { class: 'kv' }, h('span', null, 'القرص'), h('b', null, c.disk, ' ', c.there ? chip('ok', 'موصول') : chip('plain', 'مش موصول'))),
         kv('آخر نسخة كاملة', c.at ? when(c.at) : 'لسّا ما في'),
-        h('div', { class: 'kv' }, h('span', null, 'فيها'), h('b', null, ltr(String(c.files)), ' ملف  ·  ', ltr(SIZE(c.bytes)))),
+        c.at ? h('div', { class: 'kv' }, h('span', null, 'فيها'), h('b', null, ltr(String(c.files)), ' ملف  ·  ', ltr(SIZE(c.bytes)))) : null,
         c.folder ? kv('المجلد', c.folder, true) : null) : null,
       c ? h('div', { class: 'actions below' },
         h('label', { class: 'toggle' }, h('input', { type: 'checkbox', id: 'bk-on', checked: c.on, on: { change: (e) => setBackup('backup.set', { on: e.target.checked }) } }), ' كل أسبوع لحالها'),
