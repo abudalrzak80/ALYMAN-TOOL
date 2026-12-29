@@ -34,8 +34,27 @@ public static class CatalogSignature
     /// <summary>Windows trusts this file's Authenticode signature (for an installer the program downloaded).</summary>
     public static bool TrustedFile(string path) => OperatingSystem.IsWindows() && File.Exists(path) && Trusted(path);
 
-    /// <summary>Windows trusts the file's signature (a .cat, or an .exe with its Authenticode signature), offline.</summary>
-    internal static bool Trusted(string path)
+    /// <summary>
+    /// Who signed a program (.exe, .msi, .msix), when Windows trusts the signature; null when it is not signed or not
+    /// trusted. For a file that was just downloaded: a freshly installed Windows has only some of the world's root
+    /// certificates and fetches another the first time it meets it, so when the quick look says no it may go online.
+    /// </summary>
+    internal static string? Signer(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+#pragma warning disable SYSLIB0057 // reading the Authenticode signer of a file; no certificate is loaded from bytes
+            using var cert = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path);
+#pragma warning restore SYSLIB0057
+            return Trusted(path) || Trusted(path, online: true) ? cert.Subject : null;
+        }
+        catch (CryptographicException) { return null; }
+    }
+
+    /// <summary>Windows trusts the file's signature (a .cat, or an .exe with its Authenticode signature).</summary>
+    /// <param name="online">Windows may fetch a certificate it does not have yet.</param>
+    internal static bool Trusted(string path, bool online = false)
     {
         var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");   // WINTRUST_ACTION_GENERIC_VERIFY_V2
         var file = new Native.FileInfo { cbStruct = Marshal.SizeOf<Native.FileInfo>(), pcwszFilePath = path };
@@ -51,7 +70,7 @@ public static class CatalogSignature
                 dwUnionChoice = 1,           // WTD_CHOICE_FILE
                 pFile = pFile,
                 dwStateAction = 0,
-                dwProvFlags = 0x1000,        // WTD_CACHE_ONLY_URL_RETRIEVAL: never go online
+                dwProvFlags = online ? 0 : 0x1000,        // WTD_CACHE_ONLY_URL_RETRIEVAL: never go online
             };
             return Native.WinVerifyTrust(new IntPtr(-1), ref action, ref data) == 0;
         }

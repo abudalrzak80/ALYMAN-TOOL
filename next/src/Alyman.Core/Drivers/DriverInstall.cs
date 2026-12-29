@@ -13,14 +13,15 @@ public enum InstallMethod
 /// <summary>How one driver family is installed.</summary>
 /// <param name="Target">winget id, or the folder name under Drivers\.</param>
 /// <param name="HelpUrl">https page where the INF package can be downloaded (InfFolder only).</param>
-public sealed record DriverInstallPlan(string Key, InstallMethod Method, string Target, string Title, string HelpUrl)
+/// <param name="Program">For a Windows without winget: the program of ALYMAN's own catalogue that brings the driver; empty when one of its driver groups does.</param>
+public sealed record DriverInstallPlan(string Key, InstallMethod Method, string Target, string Title, string HelpUrl, string Program = "")
 {
     private static readonly Dictionary<string, DriverInstallPlan> Plans = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["samsung"] = new("samsung", InstallMethod.Winget, "Samsung.SmartSwitch", "Samsung Smart Switch + تعريف سامسونج", ""),
+        ["samsung"] = new("samsung", InstallMethod.Winget, "Samsung.SmartSwitch", "Samsung Smart Switch + تعريف سامسونج", "", "smartswitch"),
         ["adb"] = new("adb", InstallMethod.Winget, "ClockworkMod.UniversalADBDriver", "Universal ADB Driver", ""),
-        ["huawei"] = new("huawei", InstallMethod.Winget, "Huawei.HiSuite", "Huawei HiSuite + HDB", ""),
-        ["apple"] = new("apple", InstallMethod.Winget, "Apple.AppleMobileDeviceSupport", "Apple Mobile Device Support", ""),
+        ["huawei"] = new("huawei", InstallMethod.Winget, "Huawei.HiSuite", "Huawei HiSuite + HDB", "", "hisuite"),
+        ["apple"] = new("apple", InstallMethod.Winget, "Apple.AppleMobileDeviceSupport", "Apple Mobile Device Support", "", "itunes"),
         ["mtk"] = new("mtk", InstallMethod.InfFolder, "MediaTek", "تعريف MediaTek", "https://www.hovatek.com/forum/thread-16640.html"),
         ["qc"] = new("qc", InstallMethod.InfFolder, "Qualcomm", "تعريف Qualcomm", "https://www.hovatek.com/forum/thread-16965.html"),
         ["spd"] = new("spd", InstallMethod.InfFolder, "Unisoc-SPD", "تعريف Unisoc / SPD", "https://www.hovatek.com/forum/thread-16832.html"),

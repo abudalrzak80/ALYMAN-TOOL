@@ -33,17 +33,7 @@ public static class VendorSuiteStore
     }
 
     /// <summary>The installer is signed by the maker and Windows trusts that signature.</summary>
-    private static bool SignedBy(string exe, VendorSuite suite)
-    {
-        try
-        {
-#pragma warning disable SYSLIB0057 // reading the Authenticode signer of a file; no certificate is loaded from bytes
-            using var cert = X509Certificate.CreateFromSignedFile(exe);
-#pragma warning restore SYSLIB0057
-            return VendorSuites.IsSigner(suite, cert.Subject) && CatalogSignature.Trusted(exe);
-        }
-        catch (CryptographicException) { return false; }
-    }
+    private static bool SignedBy(string exe, VendorSuite suite) => VendorSuites.IsSigner(suite, CatalogSignature.Signer(exe));
 
     /// <summary>Downloads to a file, at most <paramref name="max"/> bytes; the final address (after redirects) must pass <paramref name="hostOk"/>. A line that goes silent is given up.</summary>
     internal static async Task<byte[]?> DownloadAsync(Uri url, string file, long max, Func<Uri?, bool> hostOk, CancellationToken ct)

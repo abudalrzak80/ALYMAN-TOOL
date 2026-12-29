@@ -53,7 +53,7 @@ public static class DriverPolicyStore
     }
 
     /// <summary>The moment this Windows was installed: another number after a format or a big upgrade.</summary>
-    private static string Installation()
+    internal static string Installation()
     {
         try
         {

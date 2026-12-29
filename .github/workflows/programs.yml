@@ -1,0 +1,45 @@
+# Weekly, by hand, or when the catalogue changes: does every program of «برامج المحل» still come from its maker's own
+# address, signed as written down, and does a real Windows end up with it installed?
+name: Shop programs
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 2'
+  push:
+    branches: [main]
+    paths: [next/src/Alyman.Core/Programs/**, next/src/Alyman.Windows/ProgramStore.cs, next/src/Alyman.Windows/ProgramFetcher.cs, next/src/Alyman.Windows/SafeFolder.cs, next/tests/Alyman.Windows.Tests/ProgramStoreTests.cs, .github/workflows/programs.yml]
+permissions:
+  contents: read
+jobs:
+  programs:
+    name: ${{ matrix.part.name }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        part:
+          - { name: Runtimes, ids: 'vc2005,vc2008,vc2010,vc2012,vc2013,vc2015,net8,net10' }
+          - { name: Old .NET, ids: net35 }
+          - { name: Phones, ids: 'smartswitch,hisuite,honorsuite,itunes' }
+          - { name: General, ids: '7zip,winrar,notepadpp,everything,chrome,firefox,telegram,vlc,sumatra' }
+          - { name: Remote, ids: 'anydesk,teamviewer,ultraviewer' }
+    defaults:
+      run:
+        working-directory: next
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build tests/Alyman.Windows.Tests -c Release
+      - name: Remove what this runner brings along
+        run: ./tools/programs-remove.ps1 -Ids '${{ matrix.part.ids }}'
+      - name: Install them
+        env:
+          ALYMAN_REAL_PROGRAMS: ${{ matrix.part.ids }}
+        run: dotnet test tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --logger "console;verbosity=detailed"

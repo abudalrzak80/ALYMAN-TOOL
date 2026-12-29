@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 namespace Alyman.Core.Pc;
 
 /// <summary>A program installed on the PC, as Windows lists it under "Apps".</summary>
-public sealed record InstalledApp(string Name, string Version, string Publisher)
+/// <param name="Site">The address it wrote about itself there; empty when it did not.</param>
+public sealed record InstalledApp(string Name, string Version, string Publisher, string Site = "")
 {
     public bool ShopTool => ShopKit.IsShopTool(Name, Publisher);
 }

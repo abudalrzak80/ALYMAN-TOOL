@@ -1,5 +1,6 @@
 using Alyman.Core;
 using Alyman.Core.Drivers;
+using Alyman.Core.Programs;
 
 namespace Alyman.Windows;
 
@@ -25,7 +26,9 @@ public static class DriverInstaller
         log.Write(LogKind.Head, "تثبيت " + plan.Title);
         switch (plan.Method)
         {
-            case InstallMethod.Winget: return await WingetAsync(plan, log, ct).ConfigureAwait(false);
+            case InstallMethod.Winget:
+                // ALYMAN fetches the maker's program itself where Windows has no winget (LTSC), or it does not work yet (a fresh Windows)
+                return await WingetAsync(plan, log, ct).ConfigureAwait(false) ?? await WithoutWingetAsync(plan, stationRoot, log, ct).ConfigureAwait(false);
             case InstallMethod.InfFolder: return await InfFolderAsync(plan, stationRoot, log, ct).ConfigureAwait(false);
             default:
                 log.Write(LogKind.Note, "هذا التعريف يُثبَّت مع أداة التفليش التي تحتاجه (مثل TR Tools أو Chimera)");
@@ -33,14 +36,10 @@ public static class DriverInstaller
         }
     }
 
-    private static async Task<JobResult> WingetAsync(DriverInstallPlan plan, IJobLog log, CancellationToken ct)
+    /// <summary>Null when winget is not there or did not manage.</summary>
+    private static async Task<JobResult?> WingetAsync(DriverInstallPlan plan, IJobLog log, CancellationToken ct)
     {
-        string? wg = FindWinget();
-        if (wg is null)
-        {
-            log.Write(LogKind.Bad, "أداة winget غير موجودة. ثبّت «App Installer» من متجر مايكروسوفت");
-            return new JobResult(false, false, [new JobLink("url", "https://apps.microsoft.com/detail/9NBLGGH4NNS1", "صفحة App Installer")]);
-        }
+        if (FindWinget() is not { } wg) return null;
         log.Write(LogKind.Progress, "جاري التنزيل والتثبيت… قد يأخذ عدة دقائق");
         var r = await ProcessRunner.RunAsync(wg,
             ["install", "--id", plan.Target, "-e", "--source", "winget", "--silent", "--no-upgrade", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
@@ -52,10 +51,14 @@ public static class DriverInstaller
             case InstallOutcome.AlreadyInstalled: log.Write(LogKind.Ok, "مثبّت مسبقاً: " + plan.Title); return JobResult.Done(true);
             default:
                 foreach (var l in r.Lines.TakeLast(6)) log.Write(LogKind.Info, l);
-                log.Write(LogKind.Bad, "فشل التثبيت (رمز winget " + r.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
-                return JobResult.Done(false);
+                log.Write(LogKind.Info, "winget ما زبط (رمز " + r.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")، بجيبه أنا من موقع الشركة");
+                return null;
         }
     }
+
+    private static Task<JobResult> WithoutWingetAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct) =>
+        ShopPrograms.Asked(plan.Program, ProgramStore.State) is { Count: > 0 } programs ? ProgramStore.InstallAsync(stationRoot, programs, log, ct)
+            : ModeDriverStore.PrepareAsync(stationRoot, plan.Key, log, ct);
 
     private static async Task<JobResult> InfFolderAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct)
     {

@@ -8,6 +8,7 @@ using Alyman.Core;
 using Alyman.Core.Devices;
 using Alyman.Core.Drivers;
 using Alyman.Core.Pc;
+using Alyman.Core.Programs;
 using Microsoft.Win32;
 
 namespace Alyman.Windows;
@@ -114,7 +115,14 @@ public static partial class ShopKitStore
     private static long DriversNeed(string stationRoot) => ShopKit.DriversEstimate(DriverBackupStore.List(stationRoot).Select(b => b.Bytes));
 
     /// <summary>Installed programs, as "Apps" in Settings lists them (no system parts, no updates).</summary>
-    public static IReadOnlyList<InstalledApp> Apps()
+    public static IReadOnlyList<InstalledApp> Apps() => ShopKit.Sort(Listed(hidden: false));
+
+    /// <summary>Where a program writes its own site.</summary>
+    private static readonly string[] SiteNames = ["URLInfoAbout", "HelpLink", "URLUpdateInfo"];
+
+    /// <summary>What Windows' list of installed programs holds.</summary>
+    /// <param name="hidden">Also the parts it does not show: a runtime another program brought along is one of these.</param>
+    internal static List<InstalledApp> Listed(bool hidden)
     {
         var list = new List<InstalledApp>();
         void Scan(RegistryHive hive, RegistryView view)
@@ -128,10 +136,11 @@ public static partial class ShopKitStore
                 {
                     using var k = un.OpenSubKey(n);
                     if (k?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name)) continue;
-                    if (k.GetValue("SystemComponent") is int sc && sc == 1) continue;
+                    if (!hidden && k.GetValue("SystemComponent") is int sc && sc == 1) continue;
                     if (k.GetValue("ParentKeyName") is string) continue;
                     if (k.GetValue("ReleaseType") is string rt && (rt.Contains("Update", StringComparison.OrdinalIgnoreCase) || rt.Equals("Hotfix", StringComparison.OrdinalIgnoreCase))) continue;
-                    list.Add(new InstalledApp(name.Trim(), (k.GetValue("DisplayVersion") as string ?? string.Empty).Trim(), (k.GetValue("Publisher") as string ?? string.Empty).Trim()));
+                    list.Add(new InstalledApp(name.Trim(), (k.GetValue("DisplayVersion") as string ?? string.Empty).Trim(), (k.GetValue("Publisher") as string ?? string.Empty).Trim(),
+                        SiteNames.Select(v => ShopPrograms.Site(k.GetValue(v) as string)).FirstOrDefault(v => v.Length > 0) ?? string.Empty));
                 }
             }
             catch (Exception e) when (e is SecurityException or IOException or UnauthorizedAccessException) { }
@@ -139,7 +148,7 @@ public static partial class ShopKitStore
         Scan(RegistryHive.LocalMachine, RegistryView.Registry64);
         Scan(RegistryHive.LocalMachine, RegistryView.Registry32);
         Scan(RegistryHive.CurrentUser, RegistryView.Default);
-        return ShopKit.Sort(list);
+        return list;
     }
 
     internal static string WindowsName()
