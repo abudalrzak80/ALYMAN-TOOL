@@ -42,6 +42,11 @@ public static partial class MakerInfs
 
         var drivers = Newest(all.Where(i => i.Kind is not (PcParts.ExtensionClass or ComponentClass or FirmwareClass) && parts.Any(p => Names(p, i.Ids) && Helps(p, i.Kind, i.Text)) && isSigned(i.Path, i.Text)));
         if (drivers.Count == 0) return new([], [], texts.Any(i => AutoHeal.InfNames(i.Text, parts.SelectMany(PcParts.OwnIds).ToList())));
+        // one package can hold a driver of another name for every Windows since 7, and not all of them say for which: the one Windows itself
+        // would take is enough, which is the one that names the part most exactly, then the newest
+        var best = parts.Select(p => (Own: PcParts.OwnIds(p).ToList(), Part: p))
+            .Select(p => drivers.Where(i => Names(p.Part, i.Ids) && Helps(p.Part, i.Kind, i.Text)).OrderBy(i => p.Own.FindIndex(i.Ids.Contains)).ThenByDescending(i => Age(i.Text)).Select(i => i.Path).FirstOrDefault()).ToHashSet();
+        drivers.RemoveAll(i => !best.Contains(i.Path));
         var extras = Newest(all.Where(i => i.Kind == PcParts.ExtensionClass && parts.Any(p => Names(p, i.Ids)) && isSigned(i.Path, i.Text)));
         // an app part is asked for by the driver or by its extension
         var wanted = drivers.Concat(extras).SelectMany(i => ComponentIds().Matches(i.Text).SelectMany(m => m.Groups["ids"].Value.Split(',')))
@@ -53,8 +58,15 @@ public static partial class MakerInfs
     /// <summary>The same INF lies in the folder of each Windows: the newest one that fits is enough.</summary>
     private static List<(string Path, string Text, string Kind, IReadOnlySet<string> Ids)> Newest(IEnumerable<(string Path, string Text, string Kind, IReadOnlySet<string> Ids)> infs) => infs
         .GroupBy(i => Leaf(i.Path), StringComparer.OrdinalIgnoreCase)
-        .Select(g => g.Select(i => (Inf: i, Ver: NetStick.DriverVersion(i.Text))).OrderByDescending(x => x.Ver.Date).ThenByDescending(x => Version.TryParse(x.Ver.Version, out var v) ? v : new Version(0, 0)).First().Inf)
+        .Select(g => g.OrderByDescending(i => Age(i.Text)).First())
         .ToList();
+
+    /// <summary>What Windows goes by: the date, and the version only between two of the same day.</summary>
+    private static (DateTime Date, Version Version) Age(string inf)
+    {
+        var (date, version) = NetStick.DriverVersion(inf);
+        return (date, Version.TryParse(version, out var v) ? v : new Version(0, 0));
+    }
 
     private static string Leaf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 }

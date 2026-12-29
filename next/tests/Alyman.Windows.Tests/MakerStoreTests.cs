@@ -55,7 +55,7 @@ public sealed class MakerStoreTests : IDisposable
     }
 
     public static TheoryData<PcMaker, string, string> Models => new() { { PcMaker.Dell, "0816", "Latitude 5490" }, { PcMaker.Dell, "", "Latitude 5490" }, { PcMaker.Hp, "8723", "HP ProBook 450 G7" }, { PcMaker.Lenovo, "20L5", "20L5CTO1WW" },
-        { PcMaker.Asus, "X515EA", "VivoBook_ASUSLaptop X515EA_X515EA" }, { PcMaker.Asus, "UX430UAR", "UX430UAR" }, { PcMaker.Asus, "PRIME-B550M-A-(WI-FI)", "PRIME B550M-A (WI-FI)" } };
+        { PcMaker.Asus, "X515EA", "VivoBook_ASUSLaptop X515EA_X515EA" }, { PcMaker.Asus, "UX430UAR", "UX430UAR" }, { PcMaker.Asus, "PRIME-B550M-A-(WI-FI)", "PRIME B550M-A (WI-FI)" }, { PcMaker.Asus, "H81M-K", "H81M-K" } };
 
     private static PcPart[] PartsOf(PcMaker maker, string code) => maker switch
     {
@@ -63,6 +63,8 @@ public sealed class MakerStoreTests : IDisposable
         PcMaker.Asus when code == "X515EA" => [Pci("Wi-Fi", "VEN_10EC&DEV_B822", "29511A3B", "00"), Missing("Bluetooth", @"USB\VID_13D3&PID_3563&REV_0100&MI_00", @"USB\VID_13D3&PID_3563&MI_00"), Pci("I2C", "VEN_8086&DEV_A0E8", "11E21043", "20"),
             Missing("GPIO", @"ACPI\VEN_INT&DEV_34C5", @"ACPI\INT34C5", "*INT34C5"), Missing("ASUS System Control", @"ACPI\VEN_ASUS&DEV_2018", @"ACPI\ASUS2018", "*ASUS2018")],
         PcMaker.Asus when code == "UX430UAR" => [Class("Wi-Fi", "VEN_8086&DEV_24FD", "00108086", "78", "0280"), Class("UART", "VEN_8086&DEV_9D27", "13E01043", "21", "1180"), Usb("Bluetooth", "VID_8087&PID_0A2B", "0010", @"USB\Class_E0&SubClass_01&Prot_01")],
+        // one package for every Windows from 7 to 10
+        PcMaker.Asus when code == "H81M-K" => [Class("LAN", "VEN_10EC&DEV_8168", "859E1043", "0C", "0200"), Missing("Sound", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_10438576&REV_1003", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_10438576")],
         PcMaker.Asus => [Class("LAN", "VEN_10EC&DEV_8168", "86771043", "15", "0200"), Class("Wi-Fi", "VEN_8086&DEV_2723", "00848086", "1A", "0280"), Usb("Bluetooth", "VID_8087&PID_0029", "0001", @"USB\Class_E0&SubClass_01&Prot_01")],
         PcMaker.Dell => [Usb("Bluetooth", "VID_8087&PID_0AAA", "0002"), Pci("LAN", "VEN_8086&DEV_15D8", "08161028", "21"), Missing("Intel HID events", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5")],
         PcMaker.Hp => [Missing("Intel HID events", @"ACPI\VEN_INT&DEV_33D5", @"ACPI\INT33D5", "*INT33D5"), Usb("Bluetooth", "VID_8087&PID_0026", "0002"), Usb("Smart card", "VID_058F&PID_9540", "0120"), Usb("Fingerprint", "VID_06CB&PID_00C4", "0000")],
@@ -93,7 +95,7 @@ public sealed class MakerStoreTests : IDisposable
                 {
                     var look = await store.LookAsync(p, part, build, log, CancellationToken.None);
                     Console.WriteLine($"  {part.Name}: {p.Title} [{p.Id}] -> " + (look is var (c, n) ? $"{string.Join(", ", c.Drivers.Select(Path.GetFileName))} + {c.Extras.Count} of {n} INFs, named {c.Named}" : "could not be opened"));
-                    if (look is { Choice.Drivers.Count: > 0 }) { good++; break; }
+                    if (look is { Choice.Drivers.Count: > 0 }) { Assert.Single(look.Value.Choice.Drivers); good++; break; }
                     if (look is { Choice.Named: false }) tries.NotForPart(p);
                 }
             }

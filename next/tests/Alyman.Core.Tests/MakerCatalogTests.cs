@@ -374,6 +374,15 @@ public sealed class MakerCatalogTests
         Assert.Equal([@"w10\lan.inf"], c.Drivers);
         Assert.Empty(c.Extras);
         Assert.Equal([@"w11\lan.inf"], MakerInfs.Choose(infs, [lan], 26100, Signed).Drivers);
+        // drivers of other names, for Windows before this one: the one Windows would take itself, without the others
+        (string, string)[] each =
+        [
+            (@"7\win7.inf", Inf(Net, "7.0.0.0", id, "NTamd64").Replace("03/05/2024", "01/15/2015", StringComparison.Ordinal)), (@"10\win10.inf", Inf(Net, "10.0.0.0", id, "NTamd64").Replace("03/05/2024", "05/05/2015", StringComparison.Ordinal)),
+            (@"8\win8.inf", Inf(Net, "8.0.0.0", id, "NTamd64").Replace("03/05/2024", "01/15/2015", StringComparison.Ordinal)),
+        ];
+        Assert.Equal([@"10\win10.inf"], MakerInfs.Choose(each, [lan], 19044, Signed).Drivers);
+        Assert.Equal([@"7\win7.inf"], MakerInfs.Choose([.. each[1..], (@"7\win7.inf", Inf(Net, "7.0.0.0", @"PCI\VEN_10EC&DEV_8168&SUBSYS_08101028", "NTamd64"))], [lan], 19044, Signed).Drivers);      // names this very board
+        Assert.Equal(2, MakerInfs.Choose([.. each, (@"wifi.inf", Inf(Net, "9.0.0.0", @"PCI\VEN_10EC&DEV_C821"))], [lan, Pci("Wi-Fi", "VEN_10EC&DEV_C821", "08101028", "00")], 19044, Signed).Drivers.Count);      // one for each part
         // the version that is there and does not work is no answer; the one before it may be
         Assert.Equal([@"w10\old\lan.inf"], MakerInfs.Choose(infs, [lan with { Version = "2.0.0.0", Code = 10 }], 19044, Signed).Drivers);
         // a part that is known to be of another kind
