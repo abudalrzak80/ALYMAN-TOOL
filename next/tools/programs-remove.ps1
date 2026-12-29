@@ -15,6 +15,8 @@ foreach ($id in $Ids -split ',') {
         dism.exe /Online /Disable-Feature /FeatureName:NetFx3 /NoRestart /Quiet
         Write-Host "switched .NET Framework 3.5 off: $LASTEXITCODE"
         dism.exe /Online /Get-FeatureInfo /FeatureName:NetFx3 | Select-String 'State'
+        # its key only goes with the restart a runner cannot make; without the value it counts as not there
+        foreach ($k in 'HKLM:\SOFTWARE\Microsoft', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft') { Set-ItemProperty "$k\NET Framework Setup\NDP\v3.5" Install 0 -Type DWord -ErrorAction SilentlyContinue }
         $global:LASTEXITCODE = 0
         continue
     }

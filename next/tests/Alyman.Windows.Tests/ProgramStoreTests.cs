@@ -122,7 +122,8 @@ public sealed class ProgramStoreTests : IDisposable
         foreach (var a in ShopKitStore.Listed(hidden: true).Where(a => a.Site.Length > 0 || programs.Any(p => p.Parts.Any(x => System.Text.RegularExpressions.Regex.IsMatch(a.Name, x.Seen, System.Text.RegularExpressions.RegexOptions.IgnoreCase)))).OrderBy(a => a.Name)) Console.WriteLine("   listed: " + a.Name + " | " + a.Version + " | " + a.Publisher + " | " + a.Site);
         foreach (var p in programs) Console.WriteLine(p.Id + ": " + ProgramStore.State(p));
         Assert.True(r.Ok, string.Join("\n", log.Lines));
-        Assert.All(programs, p => Assert.Equal(ProgramState.Here, ProgramStore.State(p)));
+        // a part of Windows may wait for the restart; the workflow asks Windows itself about it afterwards
+        Assert.All(programs, p => Assert.True(ProgramStore.State(p) == ProgramState.Here || (p.Id == ShopPrograms.NetFx3 && r.RestartNeeded), p.Id));
         Assert.Empty(Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ALYMAN-Setup-*"));
     }
 }

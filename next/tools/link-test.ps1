@@ -149,10 +149,10 @@ try {
   $r = (Take $node).result
   Check ($r.isError -and $r.content[0].text.Contains('انرفض')) 'closing the question means no'
   Send $node 'tools/call' @{ name = 'alyman_fix'; arguments = @{ fixes = @('repair:spooler') } }
-  $null = WaitFor { (Window) -ne 0 } 15
-  $yes = [Win]::Child((Window), 'موافق، صلّح')
-  $null = WaitFor { [Win]::IsWindowEnabled($yes) } 5
-  $null = [Win]::PostMessage($yes, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)     # a click on the button
+  # asked anew each time: the window of the question before may still be going away, and this one's buttons still coming
+  $ready = WaitFor { $w = Window; $w -ne 0 -and ($script:yes = [Win]::Child($w, 'موافق، صلّح')) -ne 0 -and [Win]::IsWindowEnabled($script:yes) } 20
+  Check $ready 'the next question is on the screen'
+  $null = [Win]::PostMessage($script:yes, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)     # a click on the button
   $r = (Take $node).result
   while ($r.content[0].text.Contains('alyman_job')) { $r = Tool $node 'alyman_job' }
   $r.content[0].text -split "`n" | ForEach-Object { "    $_" }

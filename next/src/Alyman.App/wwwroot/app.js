@@ -1207,7 +1207,8 @@
   $('prog-refresh').addEventListener('click', loadPrograms);
   $('prog-install').addEventListener('click', () => {
     const ids = [...document.querySelectorAll('#prog-list input:checked')].map((c) => c.dataset.id);
-    if (ids.length) startJob('programs.install', ids.join(','), 'تنصيب برامج المحل', loadPrograms);
+    if (!ids.length || !window.confirm('تنصيب ' + ids.length + ' من برامج المحل\n\nسكّر قبلها أدوات التفليش والبرامج المفتوحة، ولا تبلّش إذا في جوال عم يتفلّش: المنصّبات ممكن تسكّر يلي مفتوح لحالها.\n\nمتابعة؟')) return;
+    startJob('programs.install', ids.join(','), 'تنصيب برامج المحل', loadPrograms);
   });
   $('prog-forget').addEventListener('click', async () => {
     if (!window.confirm('أنسى البرامج يلي كانت عندك قبل الفورمات؟\n\nما بينمسح شي من الكمبيوتر، بس ما عاد ذكّرك فيهم.')) return;

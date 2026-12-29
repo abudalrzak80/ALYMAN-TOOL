@@ -9,18 +9,28 @@ $station = 'C:\pr' + [Guid]::NewGuid().ToString('N').Substring(0, 6); $app = "$s
 $memory = "$station\Tools\shop-programs.json"
 function Tab { Press "document.querySelector('[data-page=pc]')"; Press "document.querySelector('.tabs[data-tabs=pc] [data-tab=programs]')"; Read-Rows }
 function Read-Rows { if (-not (WaitFor { Ask "!document.getElementById('prog-refresh').disabled && document.querySelectorAll('#prog-list .row').length > 0" } 60)) { throw "no list: $(Ask "document.getElementById('prog-list').innerText")" } }
-function Row([string]$id) { "$(Ask "(document.querySelector('#prog-list .row[data-id=""$id""]') || {}).innerText || ''")" }
+function Row([string]$id) { "$(Ask "([...document.querySelectorAll('#prog-list .row')].find((r) => r.dataset.id === '$id') || {}).innerText || ''")" }
 function Chosen { "$(Ask "[...document.querySelectorAll('#prog-list input:checked')].map((c) => c.dataset.id).join(',')")" }
 function Installed([string]$like) { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like $like }).Count -gt 0 }
+function Run([string]$exe, [string]$with) { $r = Start-Process $exe -ArgumentList $with -Wait -PassThru; "  $(Split-Path $exe -Leaf) $with ended with $($r.ExitCode)" }
 $quiet = "document.getElementById('prog-notice').hidden"
 try {
   [IO.File]::WriteAllText("$station\settings.json", '{ "autoHeal": false }', $utf8)
   Copy-Item $Exe $app
+  '== the PC: an old Visual C++ and none from 2005, as many a shop has'
+  & "$PSScriptRoot/programs-remove.ps1" -Ids 'vc2015'
+  $old = Join-Path $env:RUNNER_TEMP 'old-vc.exe'      # Microsoft's own copy of an earlier version, by the fingerprint its list gives
+  $sha = '1AD7988C17663CC742B01BEF1A6DF2ED1741173009579AD50A94434E54F56073'
+  Invoke-WebRequest "https://download.visualstudio.microsoft.com/download/pr/6ba404bb-6312-403e-83be-04b062914c98/$sha/VC_redist.x64.exe" -OutFile $old -MaximumRetryCount 3 -RetryIntervalSec 5
+  if ((Get-FileHash $old).Hash -ne $sha) { throw 'not the file that was examined' }
+  Run $old '/quiet /install /norestart'
+
   '== a PC that was never formatted'
   Open $app
   Tab
   Check ((Ask "document.querySelectorAll('#prog-list .row[data-id]').length") -ge 25) 'every program of the catalogue is there'
-  Check ((Row 'vc2015').Contains('منصّب') -and -not (Row 'vc2015').Contains('مش')) 'what is installed is seen'
+  Check ((Row 'net10').Contains('منصّب') -and -not (Row 'net10').Contains('مش')) "what is installed is seen: $((Row 'net10') -replace '\s+', ' ')"
+  Check ((Row 'vc2015').Contains('ناقص')) "one half of it is not enough: $((Row 'vc2015') -replace '\s+', ' ')"
   Check ((Row 'vc2005').Contains('ناقص')) 'what flashing tools need and is not there is seen'
   Check ((Chosen) -match 'vc2005' -and (Chosen) -notmatch 'anydesk|teamviewer|ultraviewer') "the basics are chosen, remote access is not: $(Chosen)"
   Check (Ask "document.getElementById('prog-had').hidden") 'nothing was there before'
@@ -44,15 +54,26 @@ try {
   $text = "$(Ask "document.getElementById('prog-list').innerText")"
   Check ($text.Contains('بدها إيدك') -and $text.Contains('Chimera Tool') -and $text.Contains('chimera.example.com')) 'a box tool is named, with the site it wrote itself, and not fetched'
 
+  '== a flashing tool is open'
+  # opened by the technician, not through ALYMAN; it only has to be on the list
+  [IO.File]::WriteAllText("$station\Tools\shop-tools.json", '{ "Version": 1, "Tools": [ { "Id": "t1", "Name": "Flash Tool", "Path": "C:\\Windows\\System32\\charmap.exe", "Families": [ "All" ] } ] }', $utf8)
+  $tool = Start-Process charmap.exe -PassThru
+  Press "document.getElementById('prog-install')"
+  Check (WaitFor { (JobText).Contains('سكّر Flash Tool') } 20) 'nothing is installed while it runs'
+  Check ("$(Ask 'window.asked')".Contains('جوال عم يتفلّش')) 'and the question before warns of it'
+  $tool | Stop-Process; Start-Sleep 1
+
   '== one button'
-  Ask "document.querySelectorAll('#prog-list input').forEach((c) => { c.checked = ['sumatra', 'everything', 'vc2005'].includes(c.dataset.id); c.dispatchEvent(new Event('change')); }); 1" | Out-Null
-  Check ("$(Ask "document.getElementById('prog-install').textContent")".Contains('(3)')) 'the button says how many'
+  Ask "document.querySelectorAll('#prog-list input').forEach((c) => { c.checked = ['sumatra', 'everything', 'vc2005', 'vc2015'].includes(c.dataset.id); c.dispatchEvent(new Event('change')); }); 1" | Out-Null
+  Check ("$(Ask "document.getElementById('prog-install').textContent")".Contains('(4)')) 'the button says how many'
+  $me = (Running $app).Id
   Press "document.getElementById('prog-install')"
   $clock = [Diagnostics.Stopwatch]::StartNew(); WaitJob 400; 'installing took {0:N0} s' -f $clock.Elapsed.TotalSeconds
   Check ((JobText).Contains('Krzysztof Kowalczyk') -and (JobText).Contains('انتهت المهمة بنجاح')) 'the job says whose signature it checked, and ends well'
   Check ((Installed 'SumatraPDF*') -and (Installed 'Everything*') -and (Installed 'Microsoft Visual C++ 2005*')) 'Windows has them'
+  Check ((Running $app).Id -eq $me) 'and ALYMAN itself was not closed by any of them'
   Read-Rows
-  Check (WaitFor { (Row 'sumatra').Contains('منصّب') -and (Row 'everything').Contains('منصّب') -and (Row 'vc2005').Contains('منصّب') } 30) 'the list shows it by itself'
+  Check (WaitFor { (Row 'sumatra').Contains('منصّب') -and (Row 'everything').Contains('منصّب') -and (Row 'vc2005').Contains('منصّب') -and (Row 'vc2015').Contains('منصّب 14.') } 30) 'the list shows it by itself'
   Check (-not (Get-ChildItem $env:ProgramData -Directory -Filter 'ALYMAN-Setup-*')) 'no installer is left behind'
   Check (WaitFor { Ask "!$quiet && document.getElementById('prog-notice-text').textContent.includes('Chimera')" } 20) 'what is still missing is still said'
   if ($Shot) {

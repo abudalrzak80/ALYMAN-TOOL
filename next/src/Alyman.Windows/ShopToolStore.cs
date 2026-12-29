@@ -13,6 +13,15 @@ public static class ShopToolStore
     /// <summary>Applies a change and saves it. Returns the new list. Throws on a disk problem.</summary>
     public static ShopToolFile Change(string stationRoot, Func<ShopToolFile, ShopToolFile> change) => Tools.Change(stationRoot, change);
 
+    /// <summary>Tools of the list that run at this moment, whoever opened them.</summary>
+    public static IReadOnlyList<string> Open(string stationRoot) =>
+        Read(stationRoot).Tools.Where(t =>
+        {
+            var running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(t.Path));
+            foreach (var p in running) p.Dispose();
+            return running.Length > 0;
+        }).Select(t => t.Name).Concat(ToolLauncher.Names).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+
     /// <summary>The name the exe gives itself (its product name), else its file name.</summary>
     public static string NameOf(string exe)
     {

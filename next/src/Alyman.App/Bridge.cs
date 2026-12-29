@@ -430,7 +430,10 @@ internal sealed class Bridge : IDisposable
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
             "policy.prepare" => (log, ct) => DriverPolicyStore.PrepareAsync(_stationRoot, log, ct),
-            "programs.install" => ShopPrograms.Asked(arg, ProgramStore.State) is { Count: > 0 } programs
+            // a silent installer closes whatever uses a file it replaces: never a tool in the middle of a phone
+            "programs.install" => ShopToolStore.Open(_stationRoot) is { Count: > 0 } open
+                ? throw new BridgeException("سكّر " + string.Join("، ", open) + " أول: التنصيب ممكن يسكّر البرامج المفتوحة لحاله، وإذا في جوال عم يتفلّش بيخرب")
+                : ShopPrograms.Asked(arg, ProgramStore.State) is { Count: > 0 } programs
                 ? (log, ct) => ProgramStore.InstallAsync(_stationRoot, programs, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: حدّث الصفحة"),
             // a phone that left before it could be given a driver: its driver is put in Windows for the next time

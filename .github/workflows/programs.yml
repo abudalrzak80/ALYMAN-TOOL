@@ -34,6 +34,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\dotnet      # not the one under Program Files: installing .NET 10 closes whatever runs on that
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build tests/Alyman.Windows.Tests -c Release
@@ -45,3 +47,9 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           dotnet test tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --logger "console;verbosity=detailed"
+      - name: Windows says that .NET Framework 3.5 is on
+        if: matrix.part.ids == 'net35'
+        run: |
+          $state = dism.exe /Online /Get-FeatureInfo /FeatureName:NetFx3 | Select-String '^State'
+          "$state"
+          if ("$state" -notmatch 'Enable') { throw 'it is not' }
