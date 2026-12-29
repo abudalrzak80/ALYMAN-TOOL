@@ -6,6 +6,12 @@ using Alyman.Windows;
 namespace Alyman.Windows.Tests;
 
 /// <summary>The copy that is made by itself: it must never be in the way of somebody who flashes a phone.</summary>
+/// <remarks>
+/// Alone, because it takes the time: the copy runs in Windows' background mode, where it gets the processor and the disk
+/// only when nobody else wants them. Beside a test that reads every driver it is held up, which is right, and so it also
+/// takes longer to notice that it has to stop.
+/// </remarks>
+[Collection("alone")]
 public sealed class WeeklyCopyTests : IDisposable
 {
     private readonly string _shop = Directory.CreateTempSubdirectory("alyman-byitself-").FullName;
