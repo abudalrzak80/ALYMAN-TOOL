@@ -80,7 +80,8 @@ public static partial class MakerPackages
             "0401" or "0403" => "MEDIA",
             ['0', '1', ..] => "SCSIAdapter",
             ['0', '6', ..] or "0C05" or "0780" or "1180" or "1101" => "System",
-            _ => part.Ids.Any(i => i.StartsWith(@"USB\Class_E0", StringComparison.OrdinalIgnoreCase)) ? "Bluetooth" : string.Empty,
+            // the same class with another protocol is a phone that shares its internet
+            _ => part.Ids.Any(i => i.StartsWith(@"USB\Class_E0&SubClass_01&Prot_01", StringComparison.OrdinalIgnoreCase)) ? "Bluetooth" : string.Empty,
         };
     }
 

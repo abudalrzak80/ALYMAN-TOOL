@@ -330,6 +330,8 @@ public sealed class MakerCatalogTests
         // the card's builder has his number on it, not the chip's maker: both are tried
         Assert.Equal(["DRV_BT_RTK", "DRV_BT_MTK"], For(Part("Bluetooth", 28, @"USB\VID_13D3&PID_3563&REV_0100", @"USB\Class_E0&SubClass_01&Prot_01")));
         Assert.Equal(["DRV_BT_RTK"], For(Part("Bluetooth", 28, @"USB\VID_0BDA&PID_C821", @"USB\Class_E0&SubClass_01&Prot_01")));
+        // a phone that shares its internet is of the same USB class
+        Assert.Empty(For(Part("Phone", 28, @"USB\VID_04E8&PID_6863&MI_00", @"USB\Class_E0&SubClass_01&Prot_03", @"USB\Class_E0&SubClass_01", @"USB\Class_E0")));
         // nothing for a part that works, nor for a kind that says nothing
         Assert.Empty(For(lan with { Code = 0, Class = "Net" }));
         Assert.Empty(For(Pci("ME", "VEN_8086&DEV_A2BA", "86941043", "00", "0780")));
