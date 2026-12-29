@@ -47,6 +47,11 @@ foreach ($d in @(@('alymanold', $sys), @('alymannew', $sys2))) {
 }
 '== events after'
 Events '3076,3077,3089,3004,3033,3082' 12
+'== everything written since'
+$since = (Get-Date).AddMinutes(-3)
+foreach ($log in 'Microsoft-Windows-CodeIntegrity/Operational', 'System', 'Microsoft-Windows-Kernel-PnP/Configuration', 'Microsoft-Windows-Windows Defender/Operational', 'Application') {
+  Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -ErrorAction SilentlyContinue | ForEach-Object { "  [$log] $($_.TimeCreated.ToString('HH:mm:ss.fff')) $($_.Id) $($_.ProviderName): $(($_.Message -replace '\s+', ' ').Substring(0, [Math]::Min(420, ($_.Message -replace '\s+', ' ').Length)))" }
+}
 '== registry after'
 Key 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\WhqlOnlyEvaluation'
 sc.exe delete alymanold; sc.exe delete alymannew; Remove-Item $sys, $sys2 -Force -ErrorAction SilentlyContinue   # stays loaded until the machine goes
