@@ -23,6 +23,10 @@ public static partial class MakerInfs
     [GeneratedRegex(@"^[ \t]*ComponentIDs?[ \t]*=[ \t]*(?<ids>[^;\r\n]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex ComponentIds();
 
+    /// <summary>The folder of a network driver for the small Windows that sets up the big one: it names the same card and has the same date, and is not for daily use.</summary>
+    [GeneratedRegex(@"(?:^|[\\/])WinPE[\\/]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ForSetup();
+
     /// <param name="infs">Every INF of the package: its path and its text.</param>
     /// <param name="isSigned">Whether Microsoft signed this one, asked only for those that are for the part.</param>
     public static InfChoice Choose(IEnumerable<(string Path, string Text)> infs, IReadOnlyList<PcPart> parts, int build, Func<string, string, bool> isSigned)
@@ -30,7 +34,7 @@ public static partial class MakerInfs
         ArgumentNullException.ThrowIfNull(infs);
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(isSigned);
-        var texts = infs.ToList();
+        var texts = infs.Where(i => !ForSetup().IsMatch(i.Path)).ToList();
         var all = texts.Select(i => (i.Path, i.Text, Kind: PcParts.InfClass(i.Text), Ids: WindowsFit.IdsFor(i.Text, build))).Where(i => i.Ids.Count > 0).ToList();
         static bool Names(PcPart p, IReadOnlySet<string> ids) => PcParts.OwnIds(p).Any(ids.Contains);
         // the driver that a broken part has now is no answer for it

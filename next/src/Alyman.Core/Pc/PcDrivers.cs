@@ -38,6 +38,9 @@ public sealed record PcDriverUpdate(
     /// <summary>It was tried and did not go in, or the part did not work with it.</summary>
     public bool Failed { get; init; }
 
+    /// <summary>Its maker does not say which devices it is for: chosen by its kind and the chip's maker, and looked into before anything is installed.</summary>
+    public bool Guess { get; init; }
+
     public UpdateAdvice Advice => PcDrivers.Assess(this).Advice;
     public string Why => PcDrivers.Assess(this).Why;
     public string ClassName => PcDrivers.ClassName(Class);
@@ -145,7 +148,7 @@ public static partial class PcDrivers
         if (u.Device.Length == 0)
             return (UpdateAdvice.Optional, "ما لقيت الجهاز موصول هلّق");
         if (u.CurrentDate is null && u.CurrentVersion.Length == 0)
-            return (UpdateAdvice.Recommended, "الجهاز ما عليه تعريف");
+            return (UpdateAdvice.Recommended, u.Guess ? "الجهاز ما عليه تعريف. " + u.Manufacturer + " ما كاتبة لأي قطعة هالحزمة بالضبط: بتنزل وبتنفحص، وإذا ما طلعت إله ما بيتركب شي" : "الجهاز ما عليه تعريف");
         if (u.Code != 0 && u.Source != DriverSource.WindowsUpdate)
             return (UpdateAdvice.Recommended, "التعريف المثبّت مو شغّال (رمز " + u.Code.ToString(CultureInfo.InvariantCulture) + ")، وهاد تعريف تاني إله");
         if (!IsNewer(u))

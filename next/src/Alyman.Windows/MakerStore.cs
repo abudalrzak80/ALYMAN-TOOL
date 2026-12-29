@@ -9,7 +9,7 @@ namespace Alyman.Windows;
 
 /// <summary>
 /// Drivers from the PC maker's own site, for the parts Microsoft has nothing for. A maker's package is a program: it is
-/// never run. It is downloaded, checked against the sum in the maker's list, opened here like an archive, and only the
+/// never run. It is downloaded, checked against the sum in the maker's list (where it has one), opened here like an archive, and only the
 /// drivers inside it that name the part and that Microsoft signed are given to Windows. What it opened stays until the
 /// end of the repair, because one package often serves several parts.
 /// </summary>
@@ -116,7 +116,8 @@ public sealed class MakerStore(string stationRoot) : IDisposable
                 var fits = await Task.Run(() => others.Select(x => (Part: x, Choice: Choose(infs, x, build))).Where(x => x.Choice.Drivers.Count > 0).Prepend((Part: part, Choice: mine)).ToList(), ct).ConfigureAwait(false);
                 var drivers = fits.SelectMany(f => f.Choice.Drivers).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var extras = fits.SelectMany(f => f.Choice.Extras).Distinct(StringComparer.OrdinalIgnoreCase).Except(drivers, StringComparer.OrdinalIgnoreCase).ToList();
-                log.Write(LogKind.Ok, "  ✔ بصمة الحزمة مطابقة، والتعريف جوّاها موقّع من مايكروسوفت");
+                log.Write(LogKind.Ok, p.Sum.Length > 0 ? "  ✔ بصمة الحزمة مطابقة، والتعريف جوّاها موقّع من مايكروسوفت"
+                    : "  ✔ التعريف جوّاها موقّع من مايكروسوفت (" + PcModels.NameOf(p.Maker) + " ما ناشرة بصمة لهالحزمة، فالاعتماد على هالتوقيع)");
                 string version = NetStick.DriverVersion(infs.First(i => i.Path == drivers[0]).Text).Version;
                 var update = MakerPackages.Offer(p, fits.Select(f => f.Part).ToList());
                 var (put, again) = await PcCatalog.PutAsync(new PcCatalog.Package(version.Length > 0 ? update with { NewVersion = version } : update, fits.Select(f => f.Part).ToList(), drivers, extras, Trial: true), log).ConfigureAwait(false);      // never stopped half way
@@ -185,8 +186,8 @@ public sealed class MakerStore(string stationRoot) : IDisposable
         {
             try
             {
-                return await CatalogFetcher.DownloadAsync(p.Url, u => MakerPackages.IsTrusted(p.Maker, u), p.Sum.Length == 64 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1,
-                    Convert.FromHexString(p.Sum), to, MakerPackages.MaxBytes, log, ct).ConfigureAwait(false);
+                return await CatalogFetcher.DownloadAsync(p.Url, u => MakerPackages.IsTrusted(p.Maker, u), p.Sum.Length == 40 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA256,
+                    p.Sum.Length > 0 ? Convert.FromHexString(p.Sum) : null, to, MakerPackages.MaxBytes, log, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (i < 2 && !ct.IsCancellationRequested && MakerSite.Passing(e)) { await Task.Delay(TimeSpan.FromSeconds(4 * (i + 1)), ct).ConfigureAwait(false); }
         }

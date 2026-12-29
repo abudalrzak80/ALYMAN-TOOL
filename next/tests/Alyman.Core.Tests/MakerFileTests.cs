@@ -51,6 +51,7 @@ public sealed class MakerFileTests : IDisposable
     [Theory]
     [InlineData("lzma2.7z", PackKind.SevenZip)]
     [InlineData("lzma2-bcj.7z", PackKind.SevenZip)]
+    [InlineData("lzma2-arm64.7z", PackKind.SevenZip)]
     [InlineData("lzma1-parts.7z", PackKind.SevenZip)]
     [InlineData("plain.zip", PackKind.Zip)]
     public void What_lies_behind_a_program_is_unpacked_byte_for_byte(string pack, PackKind kind)
@@ -58,11 +59,101 @@ public sealed class MakerFileTests : IDisposable
         using var exe = Exe(behind: Pack(pack), signature: new byte[2000]);
         var found = MakerFile.Find(exe);
         Assert.Equal((kind, 1636L), (found.Kind, found.At));
-        MakerFile.Unpack(exe, found, _to, CancellationToken.None);
+        IsAllThere(exe, found);
+    }
+
+    private void IsAllThere(Stream s, (PackKind Kind, long At, long Length) found)
+    {
+        MakerFile.Unpack(s, found, _to, CancellationToken.None);
         var made = Made();
         Assert.Equal(5, made.Count);
         Assert.All(made, f => Assert.Equal((f.Size, f.Sum), (File.ReadAllBytes(Path.Combine(_to, f.Name)).Length, Sum(File.ReadAllBytes(Path.Combine(_to, f.Name))))));
         Assert.Equal(5, Directory.EnumerateFiles(_to, "*", SearchOption.AllDirectories).Count());
+    }
+
+    /// <summary>ASUS' older packages are plain archives, no programs.</summary>
+    [Theory]
+    [InlineData("plain.zip", PackKind.Zip)]
+    [InlineData("lzma2.7z", PackKind.SevenZip)]
+    public void A_plain_archive_is_opened_as_it_is(string pack, PackKind kind)
+    {
+        using var s = kind == PackKind.Zip ? Bare(Pack(pack)) : new MemoryStream(Pack(pack));
+        var found = MakerFile.Find(s);
+        Assert.Equal((kind, 0L, s.Length), (found.Kind, found.At, found.Length));
+        IsAllThere(s, found);
+    }
+
+    /// <summary>The made-up zip counts from the start of the program it lies behind; here it is one on its own.</summary>
+    private static MemoryStream Bare(byte[] behind)
+    {
+        var to = new MemoryStream();
+        using (var from = new System.IO.Compression.ZipArchive(new MemoryStream([.. new byte[1636], .. behind])))
+        using (var zip = new System.IO.Compression.ZipArchive(to, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var e in from.Entries)
+            {
+                using Stream a = e.Open(), b = zip.CreateEntry(e.FullName).Open();
+                a.CopyTo(b);
+            }
+        return to;
+    }
+
+    /// <summary>A program's resources: a table of kinds, in it one of numbers, in it one of languages, and there where it lies.</summary>
+    private static byte[] Resources(uint address, params (string Kind, byte[] Data)[] all)
+    {
+        var names = new List<byte>();
+        int tables = 16 + 8 * all.Length + all.Length * (24 + 24 + 16), at = tables + all.Sum(a => 2 + 2 * a.Kind.Length);
+        at += -at & 15;
+        var b = new byte[at + all.Sum(a => a.Data.Length)];
+        void Put(int where, uint value) => BitConverter.TryWriteBytes(b.AsSpan(where), value);
+        BitConverter.TryWriteBytes(b.AsSpan(12), (ushort)all.Length);
+        int name = tables;
+        for (int i = 0; i < all.Length; i++)
+        {
+            int ids = 16 + 8 * all.Length + i * 64, langs = ids + 24, entry = langs + 24;
+            Put(16 + 8 * i, 0x80000000 | (uint)name); Put(20 + 8 * i, 0x80000000 | (uint)ids);
+            BitConverter.TryWriteBytes(b.AsSpan(name), (ushort)all[i].Kind.Length);
+            System.Text.Encoding.Unicode.GetBytes(all[i].Kind).CopyTo(b, name + 2);
+            name += 2 + 2 * all[i].Kind.Length;
+            BitConverter.TryWriteBytes(b.AsSpan(ids + 14), (ushort)1); Put(ids + 16, 101 + (uint)i); Put(ids + 20, 0x80000000 | (uint)langs);
+            BitConverter.TryWriteBytes(b.AsSpan(langs + 14), (ushort)1); Put(langs + 16, 1033); Put(langs + 20, (uint)entry);
+            Put(entry, address + (uint)at); Put(entry + 4, (uint)all[i].Data.Length);
+            all[i].Data.CopyTo(b, at);
+            at += all[i].Data.Length;
+        }
+        return b;
+    }
+
+    /// <summary>ASUS' newer ones: a program with two others in its resources, a setup of a kind that is not read, and a 7-Zip archive with the drivers.</summary>
+    [Fact]
+    public void The_archive_among_a_programs_resources_is_found_by_its_name()
+    {
+        const uint address = 0x5000;
+        byte[] setup = Pack("inno557u-locked.bin"), zip = Pack("lzma2-arm64.7z");
+        MemoryStream With(params (string, byte[])[] all)
+        {
+            var s = Exe(resources: Resources(address, all));
+            s.Position = 0x98 + 0xE0 + 40 + 12;      // where the section stands in memory
+            s.Write(BitConverter.GetBytes(address));
+            return s;
+        }
+        using (var exe = With(("EXE", setup), ("ZIP", zip)))
+        {
+            var found = MakerFile.Find(exe);
+            Assert.Equal((PackKind.SevenZip, (long)zip.Length), (found.Kind, found.Length));
+            IsAllThere(exe, found);
+        }
+        // by its name, and only if it is one
+        foreach (var (kind, data) in new[] { ("ZAP", zip), ("ZIP", new byte[500]) })
+            using (var exe = With((kind, data))) Assert.Equal(PackKind.None, MakerFile.Find(exe).Kind);
+        // tables that lead in a circle or out of the file
+        foreach (int at in new[] { 1536 + 20, 1536 + 24 + 20, 1536 + 24 + 24 + 20, 1536 + 24 + 48, 1536 + 24 + 52 })
+            foreach (uint bad in new uint[] { 0x80000000, 0x8000FFF0, 0x7FFFFFFF, 0xFFFFFFFF })
+            {
+                using var exe = With(("ZIP", zip));
+                exe.Position = at;
+                exe.Write(BitConverter.GetBytes(bad));
+                Assert.Equal(PackKind.None, MakerFile.Find(exe).Kind);
+            }
     }
 
     /// <summary>HP's programs keep their settings in front of the archive, and name the archive's own mark in them.</summary>
@@ -110,6 +201,7 @@ public sealed class MakerFileTests : IDisposable
     [Theory]
     [InlineData("lzma2.7z")]
     [InlineData("lzma2-bcj.7z")]
+    [InlineData("lzma2-arm64.7z")]
     [InlineData("lzma1-parts.7z")]
     public void A_damaged_package_is_refused(string pack)
     {
@@ -157,7 +249,7 @@ public sealed class MakerFileTests : IDisposable
     [Fact]
     public void Anything_else_is_no_package()
     {
-        foreach (var b in new byte[][] { [], [77, 90], new byte[5000], "<html>not found</html>"u8.ToArray(), Pack("lzma2.7z") })
+        foreach (var b in new byte[][] { [], [77, 90], new byte[5000], "<html>not found</html>"u8.ToArray(), [.. "7z"u8, .. new byte[100]], [0, .. Pack("lzma2.7z")] })
             using (var s = new MemoryStream(b)) Assert.Equal(PackKind.None, MakerFile.Find(s).Kind);
         using var plain = Exe();
         Assert.Equal(PackKind.None, MakerFile.Find(plain).Kind);

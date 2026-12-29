@@ -9,7 +9,7 @@ using Microsoft.Win32;
 namespace Alyman.Windows;
 
 /// <summary>
-/// What the maker of this PC (Dell, HP, Lenovo) has on its own site for this model: the same lists its own update program
+/// What the maker of this PC (Dell, HP, Lenovo, ASUS) has on its own site for this model: the same lists its own update program
 /// works with, read without that program. Nothing about this PC is sent, only its model's list is asked for.
 /// </summary>
 public static class MakerSite
@@ -26,7 +26,7 @@ public static class MakerSite
         {
             using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
             string? V(string name) => k?.GetValue(name) as string;
-            return PcModels.Read(V("SystemManufacturer"), V("SystemProductName"), V("SystemSKU"), V("BaseBoardProduct"));
+            return PcModels.Read(V("SystemManufacturer"), V("SystemProductName"), V("SystemSKU"), V("BaseBoardProduct"), V("BaseBoardManufacturer"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return PcModel.Unknown; }
     }
@@ -52,6 +52,7 @@ public static class MakerSite
             {
                 PcMaker.Dell => await DellAsync(model, dir, cts.Token).ConfigureAwait(false),
                 PcMaker.Hp => await HpAsync(model, windows, dir, cts.Token).ConfigureAwait(false),
+                PcMaker.Asus => await AsusAsync(model, windows, dir, cts.Token).ConfigureAwait(false),
                 _ => await LenovoAsync(model, windows, dir, log, cts.Token).ConfigureAwait(false),
             };
             Known[key] = (DateTime.UtcNow, found);
@@ -126,7 +127,7 @@ public static class MakerSite
             found.AddRange(await Task.Run(() => { using var s = File.OpenRead(list); return HpCatalog.Packages(s, HpCatalog.WindowsOf(url)); }, ct).ConfigureAwait(false));
             if (++read == 2) break;
         }
-        return Joined(found);
+        return MakerPackages.Joined(found);
     }
 
     private static async Task<IReadOnlyList<MakerPackage>> LenovoAsync(PcModel model, int build, string dir, IJobLog log, CancellationToken ct)
@@ -156,10 +157,24 @@ public static class MakerSite
         }).ConfigureAwait(false);
         if (bad > 0 && bad == asked.Count) throw new InvalidDataException(N(bad) + " descriptions failed");
         if (bad > 0) log.Write(LogKind.Info, "  " + N(bad) + " من " + N(asked.Count) + " وصف حزمة ما انقرى من موقع Lenovo");
-        return Joined(found.OrderBy(f => f.Key).Select(f => f.Value));
+        return MakerPackages.Joined(found.OrderBy(f => f.Key).Select(f => f.Value));
     }
 
-    /// <summary>One package can stand in two lists, or in one list under two kinds: once, with all its devices.</summary>
-    private static List<MakerPackage> Joined(IEnumerable<MakerPackage> all) =>
-        all.GroupBy(p => p.Url).Select(g => g.First() with { Ids = g.SelectMany(p => p.Ids).Distinct(StringComparer.Ordinal).ToList() }).ToList();
+    private static async Task<IReadOnlyList<MakerPackage>> AsusAsync(PcModel model, int build, string dir, CancellationToken ct)
+    {
+        int read = 0;
+        foreach (string name in AsusCatalog.NamesOf(model))
+        {
+            var found = new List<MakerPackage>();
+            foreach (var url in AsusCatalog.ListsOf(name, build))
+            {
+                string file = Path.Combine(dir, "list" + N(read++) + ".json");
+                if (await GetAsync(PcMaker.Asus, url, file, ct).ConfigureAwait(false) is null) continue;
+                if (await Task.Run(() => { using var s = File.OpenRead(file); return AsusCatalog.Packages(s, AsusCatalog.WindowsOf(url)); }, ct).ConfigureAwait(false) is not { } list) break;      // no model of this name
+                found.AddRange(list);
+            }
+            if (found.Count > 0) return MakerPackages.Joined(found);
+        }
+        return [];
+    }
 }

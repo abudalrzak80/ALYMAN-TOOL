@@ -104,6 +104,7 @@ for n, b in FILES.items():
     open('files/' + n, 'wb').write(b)
 sevenzip('lzma2.7z', '-m0=LZMA2')
 sevenzip('lzma2-bcj.7z', '-m0=BCJ', '-m1=LZMA2')
+sevenzip('lzma2-arm64.7z', '-m0=ARM64', '-m1=LZMA2')     # 7-Zip 23 or newer
 sevenzip('lzma1-parts.7z', '-m0=LZMA', '-ms=off', '-mhc=off')
 sevenzip('stored.7z', '-m0=Copy', '-x!drivers/long.txt', '-x!drivers/x64/test.sys')
 sevenzip('ppmd.7z', '-m0=PPMd')

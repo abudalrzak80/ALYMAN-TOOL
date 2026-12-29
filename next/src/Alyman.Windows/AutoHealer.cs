@@ -351,7 +351,7 @@ public static class AutoHealer
             }
             else if (offline && !fixedIt && now is not null) log.Write(LogKind.Warn, "  ما في إنترنت: ويندوز أبديت ومكتبة مايكروسوفت ما بيشتغلوا");
 
-            // 6) a part of a Dell, HP or Lenovo that Microsoft has nothing for: its maker's own site
+            // 6) a part of a Dell, HP, Lenovo or ASUS that Microsoft has nothing for: its maker's own site
             if (!fixedIt && now is not null && !offline && mode is null && await Task.Run(MakerSite.Model, ct).ConfigureAwait(false) is { Maker: not PcMaker.None } model
                 && await Task.Run(() => DeviceProps.Part(id), ct).ConfigureAwait(false) is { } own && PcParts.Need(own) == PartNeed.Missing)
             {

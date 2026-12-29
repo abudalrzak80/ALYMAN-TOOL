@@ -5,7 +5,7 @@ using Alyman.Core.Pc;
 
 namespace Alyman.Core.Tests;
 
-/// <summary>What Dell, HP and Lenovo publish for a model: which PC this is, what its list says, and which package and which driver in it is for a part.</summary>
+/// <summary>What Dell, HP, Lenovo and ASUS publish for a model: which PC this is, what its list says, and which package and which driver in it is for a part.</summary>
 public sealed class MakerCatalogTests
 {
     private static MemoryStream Xml(string s) => new(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(s)).ToArray());
@@ -31,11 +31,31 @@ public sealed class MakerCatalogTests
     [InlineData("LENOVO", "INVALID", "", "", PcMaker.None, "")]
     [InlineData("Gigabyte Technology Co., Ltd.", "B450M DS3H", "Default string", "B450M DS3H-CF", PcMaker.None, "")]
     [InlineData("ASUSTeK COMPUTER INC.", "VivoBook", "8723", "8723", PcMaker.None, "")]
+    [InlineData("ASUSTeK COMPUTER INC.", "VivoBook_ASUSLaptop X515EA_X515EA", "", "X515EA", PcMaker.Asus, "X515EA")]
+    [InlineData("ASUSTeK COMPUTER INC.", "VivoBook_ASUSLaptop X515EA_A515EA", "", "Default string", PcMaker.Asus, "A515EA")]
+    [InlineData("ASUSTeK COMPUTER INC.", "X555LAB", "ASUS-NotebookSKU", "X555LAB", PcMaker.Asus, "X555LAB")]
+    [InlineData("ASUSTeK COMPUTER INC.", "System Product Name", "SKU", "System Product Name", PcMaker.None, "")]
     [InlineData(null, null, null, null, PcMaker.None, "")]
     public void The_model_is_read_from_what_the_bios_says(string? maker, string? product, string? sku, string? board, PcMaker expected, string code)
     {
         var m = PcModels.Read(maker, product, sku, board);
         Assert.Equal((expected, code), (m.Maker, m.Code));
+    }
+
+    [Theory]
+    [InlineData("System manufacturer", "System Product Name", "PRIME B450M-A", "ASUSTeK COMPUTER INC.", "PRIME-B450M-A", "PRIME B450M-A")]
+    [InlineData("ASUS", "All Series", "H81M-C/CSM", "ASUSTeK COMPUTER INC.", "H81M-CCSM", "H81M-C/CSM")]
+    [InlineData("To Be Filled By O.E.M.", "To Be Filled By O.E.M.", "PRIME H310M-K R2.0", "ASUSTeK COMPUTER INC.", "PRIME-H310M-K-R20", "PRIME H310M-K R2.0")]
+    [InlineData("", "", "PRIME B550M-A (WI-FI)", "ASUSTeK COMPUTER INC.", "PRIME-B550M-A-(WI-FI)", "PRIME B550M-A (WI-FI)")]
+    [InlineData("Default string", "Default string", "P8H61-M LX3 R2.0", "ASUSTeK Computer INC.", "P8H61-M-LX3-R20", "P8H61-M LX3 R2.0")]
+    [InlineData("System manufacturer", "System Product Name", "B450M DS3H", "Gigabyte Technology Co., Ltd.", "", "")]
+    [InlineData("HP Pavilion 061", "ER890AA-ABA a1410n", "NAGAMI2L", "ASUSTek Computer INC.", "", "")]      // a board ASUS made for HP is HP's
+    [InlineData("Medion", "MS-7728", "P8H61-M", "ASUSTeK COMPUTER INC.", "", "")]
+    public void A_pc_built_from_parts_is_known_by_its_board(string maker, string product, string board, string boardMaker, string code, string name)
+    {
+        var m = PcModels.Read(maker, product, "SKU", board, boardMaker);
+        Assert.Equal((code.Length > 0 ? PcMaker.Asus : PcMaker.None, code, name), (m.Maker, m.Code, m.Name));
+        if (code.Length > 0) Assert.Equal([code], AsusCatalog.NamesOf(m));
     }
 
     // ---------- Dell ----------
@@ -218,6 +238,117 @@ public sealed class MakerCatalogTests
         Assert.Equal(["u1", "u2"], PcDrivers.Sorted(offers).Select(o => o.Id));
     }
 
+    // ---------- ASUS ----------
+
+    private static string Asus(string file, string title, string version = "1.2.3.4", string size = "11.25 MB", string date = "2024/08/02", string sum = "", string ids = "", string host = "https://dlcdnets.asus.com/pub/ASUS/") => $$"""
+        {"Id":"1","Version":"{{version}}","Title":"{{title}}","Description":"<p>x</p>","FileSize":"{{size}}","ReleaseDate":"{{date}}","IsRelease":"1","DownloadUrl":{"Global":"{{(host + file).Replace("/", "\\/", StringComparison.Ordinal)}}?model=X1","China":null},
+        "sha256":{{(sum.Length > 0 ? "\"" + sum + "\"" : "null")}}{{(ids.Length > 0 ? ",\"HardwareInfoList\":[" + string.Join(',', ids.Split('|').Select(i => "{\"hardwareid\":\"" + i.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"}")) + "]" : "")}}}
+        """;
+    private static string AsusGroup(string name, params string[] files) => "{\"Name\":\"" + name + "\",\"IsDescShow\":true,\"Files\":[" + string.Join(',', files) + "]}";
+    private static IReadOnlyList<MakerPackage>? AsusList(int windows, params string[] groups)
+    {
+        using var s = new MemoryStream(Encoding.UTF8.GetBytes("{\"Result\":{\"Count\":1,\"Obj\":[" + string.Join(',', groups) + "]},\"Status\":\"SUCCESS\",\"Message\":\"\"}"));
+        return AsusCatalog.Packages(s, windows);
+    }
+
+    [Fact]
+    public void Asus_is_asked_for_the_models_names_in_turn_and_this_windows_first()
+    {
+        var laptop = PcModels.Read("ASUSTeK COMPUTER INC.", "VivoBook_ASUSLaptop X515EA_A515EA", "", "X515EA");
+        Assert.Equal(["X515EA", "A515EA"], AsusCatalog.NamesOf(laptop));
+        Assert.Equal(["X515EA"], AsusCatalog.NamesOf(PcModels.Read("ASUSTeK COMPUTER INC.", "X515EA", "", "X515EA")));
+        var at = AsusCatalog.ListsOf("PRIME-B550M-A-(WI-FI)", 26100);
+        Assert.Equal("https://rog.asus.com/support/webapi/product/GetPDDrivers?website=global&model=PRIME-B550M-A-%28WI-FI%29&cpu=PRIME-B550M-A-%28WI-FI%29&osid=52", at[0].AbsoluteUri);
+        Assert.Equal([11, 10], at.Select(AsusCatalog.WindowsOf));
+        Assert.Equal([10, 11], AsusCatalog.ListsOf("X515EA", 19044).Select(AsusCatalog.WindowsOf));
+        Assert.All(at, u => Assert.True(MakerPackages.IsTrusted(PcMaker.Asus, u)));
+        Assert.DoesNotContain("&x=1", AsusCatalog.ListsOf("A1&x=1", 26100)[0].Query, StringComparison.Ordinal);
+        Assert.False(MakerPackages.IsTrusted(PcMaker.Asus, new Uri("https://dlcdnets.asus.com.example.net/a.exe")));
+        Assert.False(MakerPackages.IsTrusted(PcMaker.Asus, new Uri("http://dlcdnets.asus.com/a.exe")));
+    }
+
+    [Fact]
+    public void An_asus_list_is_read_with_what_it_says_and_what_it_leaves_out()
+    {
+        var all = AsusList(11,
+            AsusGroup("Wireless", Asus("nb/WLAN_1.exe", "Intel WLAN Driver", "V23.40.0.4", sum: S('A'), ids: @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086|PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086;PCI\VEN_8086&DEV_51F0|PCI\CC_0280")),
+            AsusGroup("Chipset", Asus("nb/IO.exe", "Intel I2C Driver", sum: S('B'), ids: @"*ATK4001|ACPI\INT3446;ACPI\INT3447, ACPI\PNP0C50", size: "164.11 KB"),
+                Asus("mb/chip set 1.zip", "Chipset driver V1.2.3.4 for Windows 11 64-bit", size: "1.5 GB")),
+            AsusGroup("LAN", Asus("mb/DRV_LAN_RTK_8111.zip", "Realtek LAN driver")), AsusGroup("VGA Drivers", Asus("mb/VGA.zip", "AMD VGA driver")),
+            AsusGroup("BIOS-Utilities", Asus("mb/flash.exe", "BIOS tool", sum: S('C'), ids: @"PCI\VEN_8086&DEV_1111")),
+            AsusGroup("Software and Utility", Asus("nb/app.exe", "MyASUS", sum: S('D')), Asus("nb/sci.exe", "ASUS System Control Interface v3", sum: S('E'), ids: @"ACPI\ASUS2018")),
+            AsusGroup("Audio", Asus("nb/a.rar", "Realtek Audio"), Asus("nb/b.exe", "Realtek Audio", sum: "12ab", ids: @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0256"), Asus("nb/c.exe", "Realtek Audio", size: "0 KB"), Asus("x", "In the shop", host: "https://www.microsoft.com/store/"),
+                Asus("nb/d.exe", "Realtek Audio", host: "https://example.com/")))!;
+        Assert.Equal(["WLAN_1", "IO", "chip set 1", "DRV_LAN_RTK_8111", "VGA", "sci"], all.Select(p => p.Id));
+        var wifi = all[0];
+        Assert.Equal((PcMaker.Asus, "Net", "23.40.0.4", new DateTime(2024, 8, 2), 11, S('a'), (long)(11.25 * (1 << 20)), "https://dlcdnets.asus.com/pub/ASUS/nb/WLAN_1.exe", ""),
+            (wifi.Maker, wifi.Class, wifi.Version, wifi.Date, wifi.ForWindows, wifi.Sum, wifi.Bytes, wifi.Url.AbsoluteUri, wifi.About));
+        Assert.Equal([@"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086", @"PCI\VEN_8086&DEV_51F0"], wifi.Ids);
+        Assert.Equal([@"ACPI\ATK4001", @"ACPI\INT3446", @"ACPI\INT3447"], all[1].Ids);
+        Assert.Equal(("Chipset driver", "System", 3L << 29, ""), (all[2].Title, all[2].Class, all[2].Bytes, all[2].Sum));
+        Assert.Equal(["Net", "Display"], [all[3].Class, all[4].Class]);
+        Assert.Equal("LAN Realtek LAN driver DRV LAN RTK 8111", all[3].About);
+
+        Assert.Empty(AsusList(11)!);
+        using var none = new MemoryStream("""{"Result":null,"Status":"FAIL","Message":"FAIL"}"""u8.ToArray());
+        Assert.Null(AsusCatalog.Packages(none, 11));
+        foreach (string s in new[] { "<html>busy</html>", "", "[]", "{}", "7" })
+        {
+            using var other = new MemoryStream(Encoding.UTF8.GetBytes(s));
+            Assert.Throws<InvalidDataException>(() => AsusCatalog.Packages(other, 11));
+        }
+        // other shapes than expected are passed over, not a crash
+        Assert.Empty(AsusList(11, "7", "{}", "{\"Name\":3,\"Files\":{}}", "{\"Name\":\"LAN\",\"Files\":[1,{},{\"DownloadUrl\":null},{\"DownloadUrl\":{\"Global\":\"no address\"},\"HardwareInfoList\":[null,{\"hardwareid\":5}]}]}")!);
+    }
+
+    [Fact]
+    public void A_package_in_both_lists_is_one_with_all_its_devices()
+    {
+        string plain = Asus("a.exe", "Realtek Ethernet", sum: S('a'));
+        var one = Assert.Single(MakerPackages.Joined([.. AsusList(10, AsusGroup("LAN", plain))!, .. AsusList(11, AsusGroup("LAN", Asus("a.exe", "Realtek Ethernet", sum: S('a'), ids: @"PCI\VEN_10EC&DEV_8168")))!]));
+        Assert.Equal((10, 1, ""), (one.ForWindows, one.Ids.Count, one.About));
+        Assert.NotEmpty(Assert.Single(MakerPackages.Joined([.. AsusList(10, AsusGroup("LAN", plain))!, .. AsusList(11, AsusGroup("LAN", plain))!])).About);
+    }
+
+    [Fact]
+    public void Without_devices_a_package_is_tried_only_for_a_part_without_a_driver_of_its_kind_and_chip_maker()
+    {
+        var all = AsusList(11,
+            AsusGroup("LAN", Asus("DRV_LAN_Realtek_8125_1.zip", "Realtek LAN driver", "1125.27.50", date: "2025/12/31"), Asus("DRV_LAN_RTK_8111_1.zip", "Realtek LAN driver", "1168.22.1", date: "2025/03/10"),
+                Asus("DRV_LAN_RTK_8111_0.zip", "Realtek LAN driver", "1168.19.7", date: "2024/09/23"), Asus("DRV_LAN_Intel.zip", "Intel LAN driver", date: "2026/01/01")),
+            AsusGroup("Wireless", Asus("DRV_WiFi_RTK.zip", "Realtek Wi-Fi driver", date: "2026/01/01"), Asus("DRV_WiFi_MediaTek.zip", "MediaTek WiFi driver")),
+            AsusGroup("Bluetooth", Asus("DRV_BT_RTK.zip", "Realtek Bluetooth driver"), Asus("DRV_BT_MTK.zip", "MediaTek Bluetooth driver")),
+            AsusGroup("Audio", Asus("DRV_Audio.zip", "Realtek Audio Driver"), Asus("ICE.zip", "ICEsound")), AsusGroup("Chipset", Asus("Chipset.zip", "Intel Chipset driver")))!;
+        string[] For(PcPart p) => MakerPackages.For(p, all, 26100).Select(x => x.Id).ToArray();
+        var lan = Pci("LAN", "VEN_10EC&DEV_8168", "86771043", "15", "0200");
+        Assert.Equal(["DRV_LAN_RTK_8111_1", "DRV_LAN_RTK_8111_0", "DRV_LAN_Realtek_8125_1"], For(lan));
+        Assert.Equal("DRV_LAN_Realtek_8125_1", For(Pci("LAN", "VEN_10EC&DEV_8125", "87D71043", "05", "0200"))[0]);
+        Assert.Equal(["DRV_WiFi_RTK"], For(Pci("Wi-Fi", "VEN_10EC&DEV_C821", "00000000", "00", "0280")));
+        Assert.Equal(["DRV_WiFi_MediaTek"], For(Pci("Wi-Fi", "VEN_14C3&DEV_7961", "00000000", "00", "0280")));
+        Assert.Equal(["DRV_LAN_Intel"], For(Pci("LAN", "VEN_8086&DEV_15F3", "00000000", "00", "0200")));
+        Assert.Equal(["DRV_Audio"], For(Part("Sound", 28, @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_10438445")));
+        // the card's builder has his number on it, not the chip's maker: both are tried
+        Assert.Equal(["DRV_BT_RTK", "DRV_BT_MTK"], For(Part("Bluetooth", 28, @"USB\VID_13D3&PID_3563&REV_0100", @"USB\Class_E0&SubClass_01&Prot_01")));
+        Assert.Equal(["DRV_BT_RTK"], For(Part("Bluetooth", 28, @"USB\VID_0BDA&PID_C821", @"USB\Class_E0&SubClass_01&Prot_01")));
+        // nothing for a part that works, nor for a kind that says nothing
+        Assert.Empty(For(lan with { Code = 0, Class = "Net" }));
+        Assert.Empty(For(Pci("ME", "VEN_8086&DEV_A2BA", "86941043", "00", "0780")));
+
+        // one that says which devices comes first, whatever its age
+        var named = AsusList(10, AsusGroup("LAN", Asus("named.exe", "Realtek LAN", date: "2015/01/01", ids: @"PCI\VEN_10EC&DEV_8168")))!;
+        Assert.Equal("named", MakerPackages.For(lan, all.Concat(named), 26100)[0].Id);
+        var offer = Assert.Single(MakerPackages.Offers([lan], all, 26100));
+        Assert.Equal((true, UpdateAdvice.Recommended, "ASUS"), (offer.Guess, offer.Advice, offer.Manufacturer));
+        Assert.Contains("وبتنفحص", offer.Why, StringComparison.Ordinal);
+        Assert.False(MakerPackages.Offers([lan], named, 26100)[0].Guess);
+
+        // the other of two that bear one title is for another chip: still tried
+        var tries = new MakerTries(MakerPackages.For(lan, all, 26100));
+        tries.NotForPart(tries.Next()!);
+        Assert.Equal("DRV_LAN_Realtek_8125_1", tries.Next()!.Id);
+        Assert.Null(tries.Next());
+    }
+
     // ---------- which driver in the package ----------
 
     private const string Net = "{4d36e972-e325-11ce-bfc1-08002be10318}", SystemKind = "{4d36e97d-e325-11ce-bfc1-08002be10318}";
@@ -234,7 +365,7 @@ public sealed class MakerCatalogTests
         [
             (@"w10\lan.inf", Inf(Net, "2.0.0.0", id)), (@"w10\old\lan.inf", Inf(Net, "1.10.0.0", id)), (@"w11\lan.inf", Inf(Net, "3.0.0.0", id, "NTamd64.10.0...22000")), (@"x86\lan.inf", Inf(Net, "9.0.0.0", id, "NTx86.10.0")),
             (@"unsigned\lan2.inf", Inf(Net, "9.0.0.0", id)), (@"other\wifi.inf", Inf(Net, "9.0.0.0", @"PCI\VEN_10EC&DEV_C821")), (@"kind\any.inf", Inf(Net, "9.0.0.0", @"PCI\CC_0200")),
-            (@"fw\fw.inf", Inf("{f2e7dd72-6468-4e36-b6f1-6488f42c1b52}", "9.0.0.0", id)),
+            (@"fw\fw.inf", Inf("{f2e7dd72-6468-4e36-b6f1-6488f42c1b52}", "9.0.0.0", id)), (@"w10\WinPE\64\setup.inf", Inf(Net, "2.0.0.0", id)),
         ];
         bool Signed(string path, string text) => !path.StartsWith("unsigned", StringComparison.Ordinal);
         var c = MakerInfs.Choose(infs, [lan], 19044, Signed);

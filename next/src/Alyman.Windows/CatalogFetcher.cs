@@ -125,7 +125,8 @@ public static class CatalogFetcher
         DownloadAsync(f.Url, DriverCatalog.IsTrustedDownload, HashAlgorithmName.SHA1, f.Sha1, to, maxBytes, log, ct);      // the catalog states SHA-1; it is checked, not trusted for anything else
 
     /// <summary>Downloads to <paramref name="to"/>: only from hosts that are allowed, also after a redirect, and only what matches the sum.</summary>
-    internal static async Task<bool> DownloadAsync(Uri url, Func<Uri?, bool> hostOk, HashAlgorithmName algorithm, byte[] sum, string to, long maxBytes, IJobLog log, CancellationToken ct)
+    /// <param name="sum">Null when none was published: then the caller has to check what is in the file.</param>
+    internal static async Task<bool> DownloadAsync(Uri url, Func<Uri?, bool> hostOk, HashAlgorithmName algorithm, byte[]? sum, string to, long maxBytes, IJobLog log, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(Silence);
@@ -155,7 +156,7 @@ public static class CatalogFetcher
                 }
             }
         }
-        if (CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), sum)) return true;
+        if (sum is null || CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), sum)) return true;
         log.Write(LogKind.Warn, "    الملف المنزّل ما بيطابق بصمته الرسمية: انرفض");
         return false;
     }

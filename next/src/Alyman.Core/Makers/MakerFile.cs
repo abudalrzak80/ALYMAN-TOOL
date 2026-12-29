@@ -6,9 +6,9 @@ namespace Alyman.Core.Makers;
 public enum PackKind { None, Zip, SevenZip, Cab, Inno }
 
 /// <summary>
-/// Opens the .exe files in which Dell, HP and Lenovo hand out their drivers without running them: the files lie behind
-/// the small program that would unpack them (as zip or 7-Zip), inside it as a cabinet, or in an Inno Setup program. Only what the archive says is written,
-/// inside one folder and nowhere else.
+/// Opens the files in which Dell, HP, Lenovo and ASUS hand out their drivers without running them: the files lie behind
+/// the small program that would unpack them (as zip or 7-Zip), inside it as a cabinet, as an archive among its resources,
+/// or in an Inno Setup program; or the whole file is a zip. Only what the archive says is written, inside one folder and nowhere else.
 /// </summary>
 public static class MakerFile
 {
@@ -22,20 +22,28 @@ public static class MakerFile
         ArgumentNullException.ThrowIfNull(exe);
         var none = (PackKind.None, 0L, 0L);
         var head = Read(exe, 0, 4096);
+        if (head.AsSpan().StartsWith("PK\u0003\u0004"u8)) return (PackKind.Zip, 0, exe.Length);
+        if (head.Length >= 32 && SevenZipReader.StartsAt(head, 0)) return (PackKind.SevenZip, 0, exe.Length);
         if (head.Length < 512 || head[0] != 'M' || head[1] != 'Z') return none;
         int pe = BitConverter.ToInt32(head, 0x3C);
         if (pe < 64 || pe > head.Length - 0x120 || BitConverter.ToUInt32(head, pe) != 0x4550) return none;
         int count = BitConverter.ToUInt16(head, pe + 6), optional = BitConverter.ToUInt16(head, pe + 20), table = pe + 24 + optional;
         if (count is 0 or > 60 || table + 40 * count > head.Length) return none;
         int directories = pe + 24 + (BitConverter.ToUInt16(head, pe + 24) == 0x20B ? 112 : 96);
-        long end = 0, resources = 0, resourceBytes = 0;
+        long end = 0, resources = 0, resourceBytes = 0, address = 0;
         for (int i = 0; i < count; i++)
         {
             int s = table + 40 * i;
             uint size = BitConverter.ToUInt32(head, s + 16), at = BitConverter.ToUInt32(head, s + 20);
             if (size == 0) continue;
             end = Math.Max(end, (long)at + size);
-            if (head.AsSpan(s, 6).SequenceEqual(".rsrc\0"u8)) (resources, resourceBytes) = (at, size);
+            if (head.AsSpan(s, 6).SequenceEqual(".rsrc\0"u8)) (resources, resourceBytes, address) = (at, size, BitConverter.ToUInt32(head, s + 12));
+        }
+        // ASUS: the drivers' archive is a resource of the program, next to an Inno Setup program that would install them
+        if (resourceBytes > 0 && Resource(exe, resources, Math.Min(resourceBytes, exe.Length - resources), address, "ZIP") is var (zip, zipped))
+        {
+            var start = Read(exe, zip, 32);
+            if (start.Length == 32 && SevenZipReader.StartsAt(start, 0)) return (PackKind.SevenZip, zip, zipped);
         }
         if (resourceBytes is > 0 and < 64 << 20)
         {
@@ -55,6 +63,37 @@ public static class MakerFile
             if (Cabinet(exe, end, last - end) is var (cab, bytes)) return (PackKind.Cab, cab, bytes);
         }
         return resourceBytes > 0 && Cabinet(exe, resources, Math.Min(resourceBytes, exe.Length - resources)) is var (from, length) ? (PackKind.Cab, from, length) : none;
+    }
+
+    /// <summary>The biggest resource of a program whose kind has this name.</summary>
+    /// <param name="at">Where the resources are in the file.</param>
+    /// <param name="address">Where they are once the program is loaded: the addresses inside count from there.</param>
+    private static (long At, long Length)? Resource(Stream exe, long at, long length, long address, string kind)
+    {
+        if (length < 16) return null;
+        // the tables stand in front of what they are about, and are small
+        var b = Read(exe, at, (int)Math.Min(length, 1 << 16));
+        (long, long)? best = null;
+        IEnumerable<(uint Name, uint To)> Table(long t)
+        {
+            if (t < 0 || t + 16 > b.Length) yield break;
+            int count = BitConverter.ToUInt16(b, (int)t + 12) + BitConverter.ToUInt16(b, (int)t + 14);
+            for (int i = 0; i < Math.Min(count, 256) && t + 24 + 8L * i <= b.Length; i++) yield return (BitConverter.ToUInt32(b, (int)t + 16 + 8 * i), BitConverter.ToUInt32(b, (int)t + 20 + 8 * i));
+        }
+        bool Is(uint name)
+        {
+            long n = name & 0x7FFFFFFF;
+            return (name & 0x80000000) != 0 && n + 2 + 2 * kind.Length <= b.Length && BitConverter.ToUInt16(b, (int)n) == kind.Length
+                && System.Text.Encoding.Unicode.GetString(b, (int)n + 2, 2 * kind.Length).Equals(kind, StringComparison.OrdinalIgnoreCase);
+        }
+        foreach (var (name, names) in Table(0).Where(e => (e.To & 0x80000000) != 0 && Is(e.Name)))
+            foreach (var (_, languages) in Table(names & 0x7FFFFFFF).Where(e => (e.To & 0x80000000) != 0))
+                foreach (var (_, leaf) in Table(languages & 0x7FFFFFFF).Where(e => (e.To & 0x80000000) == 0 && e.To + 16L <= b.Length))
+                {
+                    long from = BitConverter.ToUInt32(b, (int)leaf) - address, size = BitConverter.ToUInt32(b, (int)leaf + 4);
+                    if (from > 0 && size > 0 && from + size <= length && size > (best?.Item2 ?? 0)) best = (at + from, size);
+                }
+        return best;
     }
 
     /// <summary>The biggest cabinet in this stretch of the file.</summary>

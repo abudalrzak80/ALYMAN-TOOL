@@ -1308,7 +1308,7 @@
     try {
       const { rows, scanned, left } = await call('pcdrivers.list');
       const none = left && left.length ? h('div', { class: 'card' }, h('b', null, 'ضلّ بلا تعريف: ' + left.length), left.slice(0, 8).map((n) => h('div', { class: 'hint' }, ltr(n))),
-        h('div', { class: 'hint' }, 'ما لقيناله شي لحد هلّق بويندوز أبديت ومكتبة مايكروسوفت، ولا بموقع الشركة إذا الجهاز Dell أو HP أو Lenovo. جرّب صفحة دعم الشركة من الأزرار فوق')) : null;
+        h('div', { class: 'hint' }, 'ما لقيناله شي لحد هلّق بويندوز أبديت ومكتبة مايكروسوفت، ولا بموقع الشركة إذا الجهاز Dell أو HP أو Lenovo أو ASUS. جرّب صفحة دعم الشركة من الأزرار فوق')) : null;
       if (!rows.length) {
         fill($('pcd-list'), none, scanned && none ? null : scanned
           ? h('div', { class: 'empty' }, h('b', null, 'كل التعاريف محدّثة'), 'لا ويندوز أبديت ولا مكتبة مايكروسوفت عندهم شي أحدث لهالكمبيوتر')
@@ -1331,7 +1331,7 @@
   }
   $('pcd-scan').addEventListener('click', async () => {
     $('pcd-actions').hidden = true;
-    fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت ومكتبة مايكروسوفت عن كل قطعة، ويلي ما لقاها بيسأل عنها موقع الشركة إذا الجهاز Dell أو HP أو Lenovo (دقيقة لتلات دقايق). تابع بالسجل فوق، والنتيجة بتطلع هون'));
+    fill($('pcd-list'), h('div', { class: 'card' }, 'عم يسأل ويندوز أبديت ومكتبة مايكروسوفت عن كل قطعة، ويلي ما لقاها بيسأل عنها موقع الشركة إذا الجهاز Dell أو HP أو Lenovo أو ASUS (دقيقة لتلات دقايق). تابع بالسجل فوق، والنتيجة بتطلع هون'));
     if (!await startJob('pcdrivers.scan', '', 'فحص تعاريف الكمبيوتر', loadPcDrivers)) loadPcDrivers();
   });
   $('pcd-apply').addEventListener('click', () => {

@@ -3,7 +3,7 @@ using System.Text;
 namespace Alyman.Core.Makers;
 
 /// <summary>
-/// Reads 7-Zip archives as PC makers write them: LZMA, LZMA2 and stored, with the filter for x86 programs. Every file is
+/// Reads 7-Zip archives as PC makers write them: LZMA, LZMA2 and stored, with the filters for x86 and ARM64 programs. Every file is
 /// checked against the archive's CRC; anything else in an archive (encryption, other methods) is refused, never guessed.
 /// </summary>
 internal sealed class SevenZipReader
@@ -271,11 +271,12 @@ internal sealed class SevenZipReader
     {
         _file.Position = _start + folder.At;
         // undone in this order, so built from the last one back
-        var filters = new List<X86Filter>();
+        var filters = new List<CodeFilter>();
         for (int i = folder.Coders.Count - 1; i > 0; i--)
         {
-            if (folder.Coders[i].Method is not (0x03030103 or 4) || folder.Sizes[i] != folder.Sizes[i - 1]) throw new NotSupportedException("7z filter " + folder.Coders[i].Method.ToString("X", null));
-            var f = new X86Filter(filters.Count == 0 ? to : filters[^1]);
+            var next = filters.Count == 0 ? to : filters[^1];
+            CodeFilter? f = folder.Coders[i] switch { { Method: 0x03030103 or 4 } => new X86Filter(next), { Method: 0x0A, Properties.Length: 0 } => new Arm64Filter(next), _ => null };
+            if (f is null || folder.Sizes[i] != folder.Sizes[i - 1]) throw new NotSupportedException("7z filter " + folder.Coders[i].Method.ToString("X", null));
             filters.Add(f);
         }
         var sink = filters.Count == 0 ? to : filters[^1];

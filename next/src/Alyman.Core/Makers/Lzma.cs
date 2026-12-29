@@ -323,59 +323,102 @@ internal sealed class Lzma
     }
 }
 
-/// <summary>
-/// Undoes 7-Zip's filter for x86 programs, which writes the targets of calls and jumps as whole addresses: what is written
-/// to it comes out as it was before. (The algorithm of the LZMA SDK, which is in the public domain.)
-/// </summary>
-internal sealed class X86Filter(Stream to) : WriteStream
+/// <summary>Undoes one of 7-Zip's filters for programs, which write the targets of calls as whole addresses, because these repeat more often.</summary>
+internal abstract class CodeFilter(Stream to) : WriteStream
 {
-    private static readonly bool[] Allowed = [true, true, true, false, true, false, false, false];
-    private static readonly int[] BitNumber = [0, 1, 2, 2, 3, 3, 3, 3];
+    protected byte[] Data { get; } = new byte[1 << 17];
+    /// <summary>How much of it is filled.</summary>
+    protected int Have { get; private set; }
+    /// <summary>Where in the program it begins.</summary>
+    protected uint Ip { get; private set; }
 
-    private readonly byte[] _data = new byte[1 << 17];
-    private int _have;
-    private uint _ip, _mask;
-
-    private static bool Edge(byte b) => b is 0 or 0xFF;
+    /// <summary>Undoes what can be undone of what is there.</summary>
+    /// <returns>How many bytes are done; the others wait for more.</returns>
+    protected abstract int Convert();
 
     public override void Write(ReadOnlySpan<byte> buffer)
     {
         while (buffer.Length > 0)
         {
-            int n = Math.Min(buffer.Length, _data.Length - _have);
-            buffer[..n].CopyTo(_data.AsSpan(_have));
+            int n = Math.Min(buffer.Length, Data.Length - Have);
+            buffer[..n].CopyTo(Data.AsSpan(Have));
             buffer = buffer[n..];
-            _have += n;
+            Have += n;
             Pass(Convert());
         }
     }
 
     /// <summary>The last bytes, too few to hold a call.</summary>
-    public void Finish() { Convert(); Pass(_have); to.Flush(); }
+    public void Finish() { Convert(); Pass(Have); to.Flush(); }
 
     private void Pass(int done)
     {
-        to.Write(_data, 0, done);
-        _have -= done;
-        Buffer.BlockCopy(_data, done, _data, 0, _have);
-        _ip += (uint)done;
+        to.Write(Data, 0, done);
+        Have -= done;
+        Buffer.BlockCopy(Data, done, Data, 0, Have);
+        Ip += (uint)done;
     }
+}
 
-    private int Convert()
+/// <summary>
+/// The filter for ARM64 programs, which ASUS' newer packages also hold: calls (BL) and page addresses (ADRP), one
+/// instruction every four bytes. (The algorithm of the LZMA SDK, which is in the public domain.)
+/// </summary>
+internal sealed class Arm64Filter(Stream to) : CodeFilter(to)
+{
+    private const uint Near = 1 << 20;
+
+    protected override int Convert()
     {
-        if (_have < 5) return 0;
-        uint ip = _ip + 5;
-        int at = 0, previous = -1, limit = _have - 4;
+        int end = Have & ~3;
+        for (int at = 0; at < end; at += 4)
+        {
+            uint v = BitConverter.ToUInt32(Data, at), ip = Ip + (uint)at;
+            if (v >> 26 == 0x25) v = 0x94000000 | v - (ip >> 2) & 0x03FFFFFF;
+            else if ((v & 0x9F000000) == 0x90000000)
+            {
+                // the page number, 21 bits in two places of the instruction; only one of a page less than 512 MB away was changed
+                uint moved = v - 0x90000000 + Near;
+                if ((moved & 0x00E00000) != 0) continue;
+                uint page = (moved & 0xFFFFFFE0 | moved >> 26) - (ip >> 9 & ~7u);
+                v = v & 0x1F | 0x90000000 | page << 26 | (page & (Near << 1) - 1) - Near & 0x00FFFFE0;
+            }
+            else continue;
+            BitConverter.TryWriteBytes(Data.AsSpan(at), v);
+        }
+        return end;
+    }
+}
+
+/// <summary>
+/// Undoes 7-Zip's filter for x86 programs, which writes the targets of calls and jumps as whole addresses: what is written
+/// to it comes out as it was before. (The algorithm of the LZMA SDK, which is in the public domain.)
+/// </summary>
+internal sealed class X86Filter(Stream to) : CodeFilter(to)
+{
+    private static readonly bool[] Allowed = [true, true, true, false, true, false, false, false];
+    private static readonly int[] BitNumber = [0, 1, 2, 2, 3, 3, 3, 3];
+
+    private uint _mask;
+
+    private static bool Edge(byte b) => b is 0 or 0xFF;
+
+    protected override int Convert()
+    {
+        if (Have < 5) return 0;
+        byte[] data = Data;
+        uint ip = Ip + 5;
+        int at = 0, previous = -1, limit = Have - 4;
         while (true)
         {
-            while (at < limit && (_data[at] & 0xFE) != 0xE8) at++;
+            while (at < limit && (data[at] & 0xFE) != 0xE8) at++;
             if (at >= limit) break;
             int gap = at - previous;
             if (gap > 3) _mask = 0;
             else
             {
                 _mask = _mask << gap - 1 & 7;
-                if (_mask != 0 && (!Allowed[_mask] || Edge(_data[at + 4 - BitNumber[_mask]])))
+                if (_mask != 0 && (!Allowed[_mask] || Edge(data[at + 4 - BitNumber[_mask]])))
                 {
                     previous = at++;
                     _mask = _mask << 1 & 7 | 1;
@@ -383,9 +426,9 @@ internal sealed class X86Filter(Stream to) : WriteStream
                 }
             }
             previous = at;
-            if (!Edge(_data[at + 4])) { _mask = _mask << 1 & 7 | 1; at++; continue; }
+            if (!Edge(data[at + 4])) { _mask = _mask << 1 & 7 | 1; at++; continue; }
 
-            uint from = BitConverter.ToUInt32(_data, at + 1), dest;
+            uint from = BitConverter.ToUInt32(data, at + 1), dest;
             while (true)
             {
                 dest = from - (ip + (uint)at);
@@ -394,10 +437,10 @@ internal sealed class X86Filter(Stream to) : WriteStream
                 if (!Edge((byte)(dest >> 24 - index))) break;
                 from = dest ^ (1u << 32 - index) - 1;
             }
-            _data[at + 4] = (dest >> 24 & 1) != 0 ? (byte)0xFF : (byte)0;
-            _data[at + 3] = (byte)(dest >> 16);
-            _data[at + 2] = (byte)(dest >> 8);
-            _data[at + 1] = (byte)dest;
+            data[at + 4] = (dest >> 24 & 1) != 0 ? (byte)0xFF : (byte)0;
+            data[at + 3] = (byte)(dest >> 16);
+            data[at + 2] = (byte)(dest >> 8);
+            data[at + 1] = (byte)dest;
             at += 5;
         }
         int rest = at - previous;
