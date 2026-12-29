@@ -41,5 +41,5 @@ for ($i = 1; $i -le 2; $i++) { "-- start $i"; sc.exe start alymanold; Start-Slee
 Events '3076,3077,3089,3004,3033,3082' 12
 '== registry after'
 Key 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\WhqlOnlyEvaluation'
-sc.exe delete alymanold; Remove-Item $sys -Force
+sc.exe delete alymanold; Remove-Item $sys -Force -ErrorAction SilentlyContinue   # stays loaded until the machine goes
 exit 0
