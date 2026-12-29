@@ -454,6 +454,8 @@ public class DriverPolicyTests
         Assert.Empty(DriverPolicy.Notice(PolicyMode.Enforced, null, m, [d[0] with { Replacement = "oem9.inf" }], Now));
         Assert.Contains("MediaTek (x.sys)", DriverPolicy.Fact(PolicyMode.NotHere, d), StringComparison.Ordinal);
         Assert.Empty(DriverPolicy.Fact(PolicyMode.Enforced, []));
+        var open = d[0] with { Missing = [@"USB\VID_0E8D&PID_0003"] };
+        Assert.Equal((true, false, false, false), (open.Open, d[0].Open, (open with { Phone = false }).Open, (open with { Fate = DriverFate.Listed }).Open));
     }
 
     // ---------- the alarm ----------

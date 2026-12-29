@@ -61,7 +61,8 @@ try {
   $end = [BitConverter]::ToInt32($b, $dir); for ($i = 0; $i -lt 8; $i++) { $b[$dir + $i] = 0 }; $b[0x60] = $b[0x60] -bxor 1
   $null = New-Item -ItemType Directory "$work\old"; [IO.File]::WriteAllBytes("$work\old\oldspd.sys", [byte[]]$b[0..($end - 1)])
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Old Maker Ltd.' -CertStoreLocation Cert:\LocalMachine\My
-  $null = Export-Certificate $cert -FilePath "$work\old.cer"; foreach ($s in 'Root', 'TrustedPublisher') { $null = Import-Certificate "$work\old.cer" -CertStoreLocation "Cert:\LocalMachine\$s" }
+  [IO.File]::WriteAllBytes("$work\old.cer", $cert.RawData)
+  foreach ($s in 'Root', 'TrustedPublisher') { certutil.exe -f -addstore $s "$work\old.cer" | Out-Null; if ($LASTEXITCODE) { throw "the test certificate did not go into $s" } }
   $sign = Set-AuthenticodeSignature -FilePath "$work\old\oldspd.sys" -Certificate $cert -HashAlgorithm SHA256; "  oldspd.sys: $($sign.Status)"
   @'
 [Version]

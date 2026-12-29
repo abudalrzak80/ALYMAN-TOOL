@@ -817,7 +817,7 @@ internal sealed class Bridge : IDisposable
         {
             windows = FlashReadiness.Name(win), mode = r.Look.Mode.ToString(), title, words, page = Alyman.Core.Drivers.DriverPolicy.Page,
             list = new { r.Look.List.Version, r.Look.List.Day, own = r.Look.List.OfThisWindows },
-            open = r.Drivers.Count(d => d.Risk && d.Missing.Count > 0),
+            open = r.Drivers.Count(d => d.Open),
             drivers = r.Drivers.Select(d => new
             {
                 d.Published, d.Provider, d.Version, cls = d.ClassName, d.Phone, d.Loose, d.Files, d.Signer, d.Name, d.Risk, d.Recorded,

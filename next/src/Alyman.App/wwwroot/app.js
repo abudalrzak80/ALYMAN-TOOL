@@ -1107,7 +1107,7 @@
         h('div', { class: 'sub' }, ltr([d.published, d.version ? 'v' + d.version : '', d.files.join(', ')].filter(Boolean).join(' · ')), d.signer && d.signer !== d.name ? ['  ·  موقّع من ', ltr(d.signer)] : null),
         d.recorded ? h('div', { class: 'hint' }, 'ويندوز نفسه سجّل إنه مخالف للسياسة') : null,
         d.replacement ? h('div', { class: 'hint' }, 'بديله الموقّع موجود بويندوز: ', ltr(d.replacement)) : null,
-        d.risk && no ? h('div', { class: 'hint' }, no) : null,
+        d.risk && d.phone && no ? h('div', { class: 'hint' }, no) : null,
         d.risk && !d.phone ? h('div', { class: 'hint' }, 'مو تعريف جوال: بديله نسخة أحدث من موقع الشركة أو البرنامج يلي جابه') : null),
       chip(FATE[d.fate] || 'warn', d.word));
   }

@@ -319,13 +319,12 @@ public static class DriverPolicyStore
         log.Write(LogKind.Head, "بدائل موقّعة للتعاريف القديمة");
         log.Write(LogKind.Progress, "قراءة التعاريف…");
         var report = await ReportAsync(stationRoot, ct).ConfigureAwait(false);
-        List<PolicyDriver> Open(IReadOnlyList<PolicyDriver> all) => all.Where(d => d.Risk && d.Missing.Count > 0).ToList();
-        var open = Open(report.Drivers);
+        var open = report.Drivers.Where(d => d.Open).ToList();
         int risk = report.Drivers.Count(d => d.Risk);
         if (risk == 0) { log.Write(LogKind.Ok, "ما في ولا تعريف رح يوقف: ما في شي ناقص"); return JobResult.Done(true); }
-        foreach (var d in report.Drivers.Where(d => d.Risk && d.Missing.Count == 0))
-            log.Write(d.Replacement.Length > 0 ? LogKind.Ok : LogKind.Info, d.Replacement.Length > 0 ? "بديله جاهز: " + d.Name + " ← " + d.Replacement
-                : "مو تعريف جوال: " + d.Name + " (" + string.Join(", ", d.Files) + "). بديله نسخة أحدث من موقع الشركة أو البرنامج يلي جابه");
+        foreach (var d in report.Drivers.Where(d => d.Risk && !d.Open))
+            log.Write(d.Replacement.Length > 0 && d.Missing.Count == 0 ? LogKind.Ok : LogKind.Info, d.Replacement.Length > 0 && d.Missing.Count == 0 ? "بديله جاهز: " + d.Name + " ← " + d.Replacement
+                : (d.Phone ? "ما بيسمّي أي جهاز USB: " : "مو تعريف جوال: ") + d.Name + " (" + string.Join(", ", d.Files) + "). بديله نسخة أحدث من موقع الشركة أو البرنامج يلي جابه");
 
         var drivers = report.Drivers;
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -349,7 +348,7 @@ public static class DriverPolicyStore
                 drivers = await ScanAsync(report.Look, report.Memory, ct).ConfigureAwait(false);
             }
         }
-        var left = Open(drivers);
+        var left = drivers.Where(d => d.Open).ToList();
         log.Write(left.Count == 0 ? LogKind.Ok : LogKind.Warn, "انضاف " + N(added) + " · " + (left.Count == 0 ? "كل تعريف جوال قديم صار إله بديل" : "لسا بلا بديل كامل: " + string.Join("، ", left.Select(d => d.Name).Distinct())));
         if (left.Count > 0 && !offline)
             log.Write(LogKind.Note, "هدول ما نزّلت مايكروسوفت ولا الشركة نسخة موقّعة إلهن لهلّق. الشغل عليهن بيضل ماشي لحد ما تتفعّل السياسة، وبعدها على كمبيوتر ويندوز 10، أو لما تطلع نسخة موقّعة: عيد هالزر كل فترة");

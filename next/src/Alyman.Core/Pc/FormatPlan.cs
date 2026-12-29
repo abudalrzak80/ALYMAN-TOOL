@@ -142,7 +142,7 @@ public static class FormatPlan
         if (stop.Count == 0) return new("olddrivers", Title, Readiness.Ok, "ولا واحد: كل تعاريفك بتكمّل عليه", string.Empty);
         if (open.Count == 0) return new("olddrivers", Title, Readiness.Ok, N(stop.Count) + "، وبدائلهن الموقّعة جاهزة وبتنتقل مع الحقيبة", string.Empty);
         return new("olddrivers", Title, Readiness.Info, string.Join("، ", open.Take(4)) + (open.Count > 4 ? " وغيرهن" : string.Empty),
-            "قبل ما تعمل الحقيبة: «الكمبيوتر ← جاهزية التفليش ← جهّز البدائل الموقّعة». البدائل بتنتقل مع الحقيبة");
+            "قبل ما تعمل الحقيبة: «الكمبيوتر ← جاهزية التفليش ← جهّز البدائل الموقّعة»، وبتنتقل مع الحقيبة. وللدونغلات: أحدث نسخة من موقع شركتها");
     }
 
     private static ReadinessRow DiskRow(PlanDisk? disk)

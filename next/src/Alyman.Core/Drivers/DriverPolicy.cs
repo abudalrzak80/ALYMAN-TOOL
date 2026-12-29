@@ -58,6 +58,8 @@ public sealed record PolicyDriver(string Published, string Provider, string Vers
     public IReadOnlyList<string> Missing { get; init; } = [];
 
     public bool Risk => Fate is DriverFate.WillStop or DriverFate.Stopped;
+    /// <summary>A phone driver that stops, while some of its phone modes have no other driver: worth looking for one.</summary>
+    public bool Open => Risk && Phone && Missing.Count > 0;
     public string Name => Provider.Length > 0 ? Provider : Files.Count > 0 ? Files[0] : Published;
     /// <summary>The same driver again, even after Windows gave its package another number.</summary>
     public string Key => Hashes.Where(h => h.Length == 64).Order(StringComparer.Ordinal).ToList() is { Count: > 0 } files ? string.Join('+', files) : (Provider + "|" + Version + "|" + string.Join(',', Files)).ToUpperInvariant();
