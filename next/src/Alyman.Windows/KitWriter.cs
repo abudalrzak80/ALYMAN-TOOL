@@ -42,11 +42,14 @@ internal sealed class KitWriter(string kit, CancellationToken ct)
         }
     }
 
-    private void Stop(Exception e)
+    private void Stop(Exception e) => StopIfLost(e, kit);
+
+    /// <summary>Throws <see cref="StoppedException"/> when the drive of <paramref name="folder"/> is full or gone; any other trouble is that one file's.</summary>
+    public static void StopIfLost(Exception e, string folder)
     {
         const int DiskFull = unchecked((int)0x80070070), HandleDiskFull = unchecked((int)0x80070027);
-        if (e.HResult is DiskFull or HandleDiskFull) throw new StoppedException("القرص امتلأ قبل ما تخلص الحقيبة: فضّي مكان أو استعمل هارد أكبر");
-        if (!Directory.Exists(kit)) throw new StoppedException("القرص انفصل بنص الشغل: ثبّته (بدون موزّع USB) وجرّب من جديد");
+        if (e.HResult is DiskFull or HandleDiskFull) throw new StoppedException("القرص امتلأ بنص الشغل: فضّي مكان أو استعمل هارد أكبر");
+        if (!Directory.Exists(folder)) throw new StoppedException("القرص انفصل بنص الشغل: ثبّته (بدون موزّع USB) وجرّب من جديد");
     }
 
     /// <summary>

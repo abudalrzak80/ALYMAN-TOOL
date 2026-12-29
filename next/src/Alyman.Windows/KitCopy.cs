@@ -73,12 +73,15 @@ internal static class KitCopy
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException && File.Exists(path)) { return Fingerprint(path, FileOptions.None, ct); }      // a drive that cannot do it
     }
 
+    // one for each thread, not a new megabyte for each of thousands of small files
+    [ThreadStatic] private static byte[]? _raw;
+
     private static (string, long) Fingerprint(string path, FileOptions how, CancellationToken ct)
     {
         using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, how);
         long length = RandomAccess.GetLength(file), at = 0;
         // read past the cache, the memory has to begin at a sector: 4096 fits every drive
-        byte[] raw = GC.AllocateUninitializedArray<byte>(Block + 4096, pinned: true);
+        byte[] raw = _raw ??= GC.AllocateUninitializedArray<byte>(Block + 4096, pinned: true);
         int start = (int)((4096 - (Marshal.UnsafeAddrOfPinnedArrayElement(raw, 0).ToInt64() & 4095)) & 4095);
         var span = raw.AsSpan(start, Block);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

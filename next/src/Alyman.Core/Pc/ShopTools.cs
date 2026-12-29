@@ -66,6 +66,17 @@ public static partial class ShopTools
         return file with { Tools = rest.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList() };
     }
 
+    /// <summary>The list with the tools of an earlier copy that are missing in it.</summary>
+    public static ShopToolFile Join(ShopToolFile here, ShopToolFile copy)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        ArgumentNullException.ThrowIfNull(copy);
+        var file = here;
+        foreach (var t in copy.Tools.Where(t => !here.Tools.Any(h => h.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase))))
+            file = Add(file, t.Name, t.Path, t.Families, file.Tools.Any(h => h.Id == t.Id) ? null : t.Id);
+        return file;
+    }
+
     public static ShopToolFile Remove(ShopToolFile file, string id)
     {
         ArgumentNullException.ThrowIfNull(file);

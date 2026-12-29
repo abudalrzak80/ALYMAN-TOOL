@@ -105,6 +105,15 @@ public static partial class DriverGuard
         return file with { Entries = file.Entries.Where(e => !Same(e.Key, key)).ToList() };
     }
 
+    /// <summary>The file with the entries of an earlier copy (of this very Windows) that are missing in it.</summary>
+    public static GuardFile Join(GuardFile here, GuardFile copy)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        ArgumentNullException.ThrowIfNull(copy);
+        var back = copy.Entries.Where(c => !here.Entries.Any(e => Same(e.Key, c.Key))).ToList();
+        return back.Count == 0 ? here : here with { Entries = here.Entries.Concat(back).Take(MaxEntries).ToList() };
+    }
+
     public static GuardEntry? Find(GuardFile file, string? key)
     {
         ArgumentNullException.ThrowIfNull(file);

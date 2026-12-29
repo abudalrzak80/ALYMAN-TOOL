@@ -15,8 +15,9 @@ namespace Alyman.App;
 /// <param name="Notify">A Windows notification: title, text, and whether all is well.</param>
 /// <param name="StartJob">Starts a job; false when another one runs.</param>
 /// <param name="Busy">A job runs now.</param>
+/// <param name="Turn">Called at the end of each of the engine's turns, a minute apart at most.</param>
 internal sealed record EngineHost(Action<string> Push, Func<bool> PageOpen, Func<bool> InFront, Action<string, string, bool> Notify,
-    Func<PilotJob, bool> StartJob, Func<bool> Busy);
+    Func<PilotJob, bool> StartJob, Func<bool> Busy, Action Turn);
 
 /// <summary>
 /// Everything ALYMAN does by itself, on one thread of its own that always gives way to the rest of the PC. It sleeps
@@ -44,7 +45,7 @@ internal sealed class Engine : IDisposable
     private readonly Dictionary<string, string> _last = new(StringComparer.Ordinal);
     private Thread? _thread;
     private DateTime? _firstSignal, _due;
-    private bool _force, _unfinished;
+    private bool _force, _unfinished, _flashMode;
     private string _lastUsb = string.Empty;
     private IReadOnlyList<UsbDevice>? _before;
     private HashSet<string>? _seenPhones;
@@ -89,6 +90,9 @@ internal sealed class Engine : IDisposable
         }
         Wake();
     }
+
+    /// <summary>A phone in a flash mode (Download, EDL, BROM…) is plugged in: somebody may be writing to it, with whatever tool.</summary>
+    public bool FlashMode => Volatile.Read(ref _flashMode);
 
     /// <summary>Look now and send everything again, changed or not.</summary>
     public void Refresh()
@@ -157,6 +161,7 @@ internal sealed class Engine : IDisposable
             {
                 if (look) { lastLook = now; Look(force); }
                 StartWaitingJob();
+                _host.Turn();
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
             catch (Exception e)
@@ -205,6 +210,7 @@ internal sealed class Engine : IDisposable
         var now = DateTime.UtcNow;
         var phones = list.Where(d => d.Phone is not null).ToList();
         _links.Observe(now, phones.Select(d => d.InstanceId));
+        Volatile.Write(ref _flashMode, phones.Any(p => p.Phone is { Service: true }));
         bool quiet = ToolLauncher.IsQuiet;
         lock (_pilot)
             _pilot.See(now, list.Select(d => new PilotDevice(d.InstanceId, d.ErrorCode, d.Model.Length > 0 ? d.Model : d.Phone?.Label ?? d.Name, d.Phone is { Brand: not "UsbDk" })).ToList(), quiet);

@@ -143,6 +143,12 @@ internal static class SelfTestRunner
             return R(CheckState.Ok, N(rows.Count) + " تعريف محفوظ");
         }).ConfigureAwait(false);
 
+        await Do("backup", "نسخة المحل الأسبوعية", _ =>
+        {
+            var s = ShopBackupStore.State(stationRoot);
+            return R(s.Level == BackupLevel.Good ? CheckState.Ok : CheckState.Warn, s.Title + ": " + s.Words);
+        }).ConfigureAwait(false);
+
         await Do("shoptools", "أدواتي (أدوات التفليش المسجّلة)", _ =>
         {
             var list = ShopToolStore.Read(stationRoot).Tools;

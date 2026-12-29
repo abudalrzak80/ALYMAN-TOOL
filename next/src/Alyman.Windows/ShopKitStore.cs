@@ -94,11 +94,13 @@ public static partial class ShopKitStore
         return list;
     }
 
-    /// <summary>The same drives, each told apart when it is a part of the very disk this Windows is on.</summary>
-    public static IReadOnlyList<KitTarget> KitTargets()
+    /// <summary>The same drives, each told apart when it is a part of the very disk this Windows is on, or the one <paramref name="stationRoot"/> is on.</summary>
+    public static IReadOnlyList<KitTarget> KitTargets(string? stationRoot = null)
     {
-        var disk = FormatCheck.Disks().FirstOrDefault(d => d.HasWindows);
-        return Targets().Select(t => t with { SameDisk = disk?.Partitions.Any(p => t.Root.StartsWith(p.Letter, StringComparison.OrdinalIgnoreCase) && p.Letter.Length > 0) == true }).ToList();
+        static bool On(PlanDisk d, string root) => d.Partitions.Any(p => p.Letter.Length > 0 && root.StartsWith(p.Letter, StringComparison.OrdinalIgnoreCase));
+        string station = stationRoot is null ? string.Empty : Path.GetPathRoot(Path.GetFullPath(stationRoot)) ?? string.Empty;
+        var disks = FormatCheck.Disks().Where(d => d.HasWindows || station.Length > 0 && On(d, station)).ToList();
+        return Targets().Select(t => t with { SameDisk = t.Root.Equals(station, StringComparison.OrdinalIgnoreCase) || disks.Any(d => On(d, t.Root)) }).ToList();
     }
 
     /// <summary>What the kit takes besides the technician's own folders: the station, the tool, and room for the export of every driver.</summary>
@@ -140,7 +142,7 @@ public static partial class ShopKitStore
         return ShopKit.Sort(list);
     }
 
-    private static string WindowsName()
+    internal static string WindowsName()
     {
         int build = Environment.OSVersion.Version.Build;
         string display = string.Empty;
@@ -155,7 +157,7 @@ public static partial class ShopKitStore
             + " (build " + build.ToString(CultureInfo.InvariantCulture) + ")";
     }
 
-    private static string AppVersion() => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? string.Empty;
+    internal static string AppVersion() => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? string.Empty;
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 

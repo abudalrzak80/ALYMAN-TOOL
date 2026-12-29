@@ -167,11 +167,11 @@ jobs:
     needs: dotnet
     runs-on: windows-latest
     # the kit is made, checked and set up again, with every phone mode's driver fetched on the way
-    timeout-minutes: ${{ matrix.part == 'kit' && 30 || 12 }}
+    timeout-minutes: ${{ matrix.part == 'kit' && 30 || matrix.part == 'backup' && 20 || 12 }}
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, trial, link, stick, page, kit]
+        part: [rest, trial, link, stick, page, kit, backup]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -196,6 +196,11 @@ jobs:
         if: matrix.part == 'page'
         shell: pwsh
         run: ./next/tools/page-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe)
+
+      - name: The weekly copy of the shop, and the way back
+        if: matrix.part == 'backup'
+        shell: pwsh
+        run: ./next/tools/backup-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe)
 
       - name: A format, before and after
         if: matrix.part == 'kit'

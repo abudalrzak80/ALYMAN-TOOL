@@ -22,10 +22,10 @@ public static partial class ShopKitStore
 
     /// <summary>One thing that goes into the kit.</summary>
     /// <param name="To">Its folder in the kit; empty for the kit's own.</param>
-    private sealed record Part(string Say, string To, FolderLook Look);
+    internal sealed record Part(string Say, string To, FolderLook Look);
 
     /// <summary>Everything of the station that goes along: what the technician put there too, not only the folders ALYMAN made.</summary>
-    private static List<Part> Station(string stationRoot, CancellationToken ct)
+    internal static List<Part> Station(string stationRoot, CancellationToken ct)
     {
         var list = new List<Part>();
         string root = Path.GetFullPath(stationRoot);
@@ -65,7 +65,7 @@ public static partial class ShopKitStore
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(log);
-        var target = ShopKit.IsDriveRoot(driveRoot) ? (await Task.Run(KitTargets, ct).ConfigureAwait(false)).FirstOrDefault(t => t.Root.Equals(driveRoot, StringComparison.OrdinalIgnoreCase)) : null;
+        var target = ShopKit.IsDriveRoot(driveRoot) ? (await Task.Run(() => KitTargets(), ct).ConfigureAwait(false)).FirstOrDefault(t => t.Root.Equals(driveRoot, StringComparison.OrdinalIgnoreCase)) : null;
         if (target is null) { log.Write(LogKind.Bad, "القرص مش موجود أو مش جاهز: وصّل الفلاشة وحدّث القائمة"); return JobResult.Done(false); }
         log.Write(LogKind.Head, "حقيبة نقل المحل ← " + target.Root);
 

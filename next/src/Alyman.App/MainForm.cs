@@ -27,6 +27,7 @@ internal sealed class MainForm : Form
     private readonly Engine _engine;
     private readonly UpdateService _updates;
     private readonly ClaudeLink _link;
+    private readonly WeeklyCopy? _weekly;
     private readonly CancellationTokenSource _closing = new();
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _startupItem;
@@ -91,7 +92,10 @@ internal sealed class MainForm : Form
         _engine = new Engine(AppContext.BaseDirectory, new EngineHost(
             PostEvent, () => _onScreen, () => _onScreen && NativeMethods.GetForegroundWindow() == _handle,
             (title, text, ok) => OnUi(() => _tray.ShowBalloonTip(6000, title, text, ok ? ToolTipIcon.Info : ToolTipIcon.Warning)),
-            _bridge.TryStart, () => _bridge.Busy));
+            _bridge.TryStart, () => _bridge.Busy, () => _weekly?.Pass()));
+        _weekly = new WeeklyCopy(AppContext.BaseDirectory, () => _bridge.Busy || ToolLauncher.IsQuiet || _engine.FlashMode,
+            (title, text, ok) => OnUi(() => _tray.ShowBalloonTip(8000, title, text, ok ? ToolTipIcon.Info : ToolTipIcon.Warning)), PostEvent, () => OnUi(RestartIfIdleInBackground));
+        _bridge.Weekly = _weekly;
         _link = new ClaudeLink(AppContext.BaseDirectory, new LinkHost(AskOnScreenAsync, _bridge.RunAsync, () => _bridge.RunningTitle,
             () => OnUi(Restart), () => OnUi(RestartIfIdleInBackground), _updates));
         _bridge.Link = _link;
@@ -191,7 +195,7 @@ internal sealed class MainForm : Form
     /// </summary>
     private void RestartIfIdleInBackground()
     {
-        if (Visible || _exiting || !_updates.Ready || _bridge.Busy || _link.Engaged || ToolLauncher.IsQuiet) return;
+        if (Visible || _exiting || !_updates.Ready || _bridge.Busy || _link.Engaged || ToolLauncher.IsQuiet || _weekly?.Running == true) return;
         AppLog.Info("نسخة جديدة جاهزة والبرنامج بالخلفية: إعادة تشغيل هادية");
         Restart();
     }
@@ -634,6 +638,7 @@ internal sealed class MainForm : Form
             _letGo.Dispose();
             _link.Dispose();
             _engine.Dispose();
+            _weekly?.Dispose();
             _stalls?.Dispose();
             _web?.Dispose();
             _bridge.Dispose();

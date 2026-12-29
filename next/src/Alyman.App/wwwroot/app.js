@@ -80,6 +80,7 @@
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
     if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); loadNet(); runPc(); openPcTab(); } if (page === 'about') loadAbout(); }
     if (page === 'jobs') loadJobs();
+    if (page === 'backup') loadBackup();
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
 
@@ -863,6 +864,75 @@
     if (!await startJob('drivers.clean', ids.join(','), 'تنظيف التعاريف المتضاربة', scanClean)) $('cln-actions').hidden = false;
   });
 
+  // ---------- the weekly copy of the shop on another disk ----------
+  const BACKUP = { None: ['bad', 'ما في نسخة'], Off: ['plain', 'مطفية'], Good: ['ok', 'محميّة'], Warn: ['warn', 'انتبه'], Bad: ['bad', 'بدها إيدك'] };
+  let backup = null;
+  function drawBackup(r) {
+    backup = r;
+    const c = r.choice, [kind, label] = BACKUP[r.state.level] || BACKUP.None;
+    $('bk-run').disabled = !c || !c.there || r.state.running;
+    fill($('bk-state'), h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', null, r.state.title), r.state.running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), ' عم ينتسخ هلّق لحاله') : chip(kind, label)),
+      h('p', { class: 'muted' }, r.state.words),
+      c ? h('div', { class: 'grid' },
+        h('div', { class: 'kv' }, h('span', null, 'القرص'), h('b', null, c.disk, ' ', c.there ? chip('ok', 'موصول') : chip('plain', 'مش موصول'))),
+        kv('آخر نسخة كاملة', c.at ? when(c.at) : 'لسّا ما في'),
+        h('div', { class: 'kv' }, h('span', null, 'فيها'), h('b', null, ltr(String(c.files)), ' ملف  ·  ', ltr(SIZE(c.bytes)))),
+        c.folder ? kv('المجلد', c.folder, true) : null) : null,
+      c ? h('div', { class: 'actions below' },
+        h('label', { class: 'toggle' }, h('input', { type: 'checkbox', id: 'bk-on', checked: c.on, on: { change: (e) => setBackup('backup.set', { on: e.target.checked }) } }), ' كل أسبوع لحالها'),
+        c.folder ? h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'folder', target: c.folder }).catch((e) => toast(e.message)) } }, 'افتح المجلد') : null) : null));
+    fill($('bk-disks'), r.targets.length ? r.targets.map((t) => {
+      const mine = c && c.root === t.root, fits = t.freeBytes >= r.size + 536870912;
+      return h('div', { class: 'row' },
+        h('span', { class: 'dot ' + (mine ? 'ok' : t.sameDisk || !fits ? 'bad' : '') }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, t.name),
+          h('div', { class: 'sub' }, (t.kind === 'usb' ? 'فلاشة' : 'هارد') + (t.format ? '  ·  ' : ''), t.format ? ltr(t.format) : '', '  ·  فاضي ', ltr(GB(t.freeBytes)), '  ·  النسخة بدها حوالي ', ltr(SIZE(r.size))),
+          t.sameDisk ? h('div', { class: 'hint' }, 'قسم من نفس القرص يلي عليه المحل: إذا خرب بيروحوا الاتنين سوا') : null),
+        mine ? chip('ok', 'القرص المعتمد') : t.sameDisk ? chip('plain', 'ما بينفع') : !fits ? chip('bad', 'المساحة ما بتكفي')
+          : h('button', { class: 'link', on: { click: async () => {
+            if (!window.confirm('اعتماد القرص ' + t.name + ' لنسخة المحل\n\nبينعمل عليه مجلد ALYMAN-Backup، وملفاتك التانية ما بتنلمس. وسجل الزبائن فيه أسماء زباين: خلّي هالقرص إلك ولمحلك بس.\n\nبتبلّش أول نسخة هلّق. متابعة؟')) return;
+            if (await setBackup('backup.choose', { root: t.root })) startJob('backup.run', '', 'نسخة المحل الأسبوعية', loadBackup);
+          } } }, 'اعتمد هالقرص وانسخ'));
+    }) : h('div', { class: 'empty' }, h('b', null, 'ما في قرص تاني موصول'), 'وصّل هارد خارجي أو فلاشة فاضي عليها ', ltr(GB(r.size + 536870912)), ' أو أكتر واكبس «حدّث»'));
+    fill($('bk-copies'), r.copies.length ? [h('h2', { class: 'section' }, 'النسخ الموجودة على الأقراص'), h('div', { class: 'list' }, r.copies.map((k) => h('div', { class: 'row' },
+      h('span', { class: 'dot ' + (k.finished ? 'ok' : 'warn') }),
+      h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(k.folder)),
+        h('div', { class: 'sub' }, 'من ', ltr(k.machine), '  ·  ', k.finished ? when(k.finished) : 'ما خلصت', k.files ? ['  ·  ', ltr(String(k.files)), ' ملف  ·  ', ltr(SIZE(k.bytes))] : ''),
+        k.mine ? null : h('div', { class: 'hint' }, 'من كمبيوتر تاني، أو من قبل الفورمات')),
+      h('button', { class: 'link', on: { click: () => startJob('backup.check', k.folder, 'فحص نسخة المحل', loadBackup) } }, 'افحص'),
+      h('button', { class: 'link', on: { click: () => {
+        if (window.confirm('رجوع بيانات المحل من هالنسخة\n\n' + k.folder + '\n\nسجل الزبائن وقائمة الأدوات والخزنة: بينضاف عليهم الناقص بس. وأي ملف تاني مختلف هون بينبدّل بيلي بالنسخة، والقديم بينحفظ بمجلد Backups.\n\nمتابعة؟'))
+          startJob('backup.return', k.folder, 'رجوع بيانات المحل', loadBackup);
+      } } }, 'رجّع'))))] : null);
+  }
+  async function loadBackup() {
+    const btn = $('bk-refresh'); btn.disabled = true;
+    if (!backup) fill($('bk-state'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    try { const r = await call('backup.status'); drawBackup(r); tellBackup(r.state); }
+    catch (e) { fill($('bk-state'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
+    finally { btn.disabled = false; }
+  }
+  async function setBackup(cmd, args) {
+    try { const r = await call(cmd, args); drawBackup(r); tellBackup(r.state); return true; } catch (e) { toast(e.message); loadBackup(); return false; }
+  }
+  // on the first page, until it is done or put off for a week
+  function tellBackup(s) {
+    let later = 0;
+    try { later = Number(localStorage.getItem('backup-later')) || 0; } catch (_) { /* it is said again, that is all */ }
+    $('bk-notice-text').textContent = s.title + ': ' + s.words;
+    $('bk-notice').hidden = s.running || s.level === 'Good' || s.level === 'Off' || (later > Date.now() - 7 * 864e5 && later <= Date.now());
+  }
+  $('bk-notice-x').addEventListener('click', () => {
+    $('bk-notice').hidden = true;
+    try { localStorage.setItem('backup-later', String(Date.now())); } catch (_) { /* only until the next start */ }
+  });
+  $('bk-notice-go').addEventListener('click', () => show('backup'));
+  $('bk-refresh').addEventListener('click', loadBackup);
+  $('bk-run').addEventListener('click', () => startJob('backup.run', '', 'نسخة المحل الأسبوعية', loadBackup));
+  onEvent('backup', (s) => { tellBackup(s); if (!$('page-backup').hidden) loadBackup(); });
+  setTimeout(() => call('backup.state').then(tellBackup).catch(() => {}), 4000);
+
   // ---------- jobs (driver install) ----------
   // jobId is null between asking the app to start a job and getting its id back: a quick job can
   // send its first lines (or even finish) before that reply arrives, so those events must not be dropped.
@@ -1321,6 +1391,16 @@
       { key: 'USB\\VID_0E8D&PID_2000', label: 'MediaTek Preloader', state: 'absent', instanceId: '',
         kept: 'MediaTek PreLoader USB VCOM (Android)', keptProvider: 'MediaTek Inc.', keptVersion: '3.0.1504.0', now: '', nowProvider: '' },
     ],
+    weekly: location.hash === '#backup' ? { disk: 'TOSHIBA \u200E(E:)\u200E', on: true, at: new Date(Date.now() - 3 * 864e5).toISOString(), files: 1284, bytes: 913000000, problem: '', there: true, folder: 'E:\\ALYMAN-Backup_SHOP', root: 'E:\\' } : null,
+    backup: () => ({ size: 921000000, choice: Mock.weekly,
+      state: !Mock.weekly ? { level: 'None', title: 'بيانات المحل ما إلها نسخة', words: 'سجل الزبائن والخزنة موجودين على قرص واحد بس. وصّل هارد خارجي أو فلاشة واختارها مرة وحدة، والباقي بيصير لحاله كل أسبوع', running: false }
+        : !Mock.weekly.on ? { level: 'Off', title: 'النسخة الأسبوعية مطفية', words: 'آخر نسخة من 3 أيام. ما رح تنعمل نسخة لحالها لحتى تشغّلها', running: false }
+          : Mock.weekly.at ? { level: 'Good', title: 'بيانات المحل محميّة', words: 'آخر نسخة من 3 أيام · 1284 ملف (870 MB). كل ملف انقرا من القرص وطلع سليم', running: false }
+            : { level: 'Warn', title: 'النسخة الأولى لسّا ما خلصت', words: 'بتنعمل لحالها بعد شوي، أو اكبس «انسخ هلّق»', running: false },
+      targets: [{ root: 'D:\\', name: 'هارد \u200E(D:)\u200E', kind: 'disk', freeBytes: 210e9, format: 'NTFS', sameDisk: true }, { root: 'E:\\', name: 'TOSHIBA \u200E(E:)\u200E', kind: 'disk', freeBytes: 640e9, format: 'exFAT', sameDisk: false },
+        { root: 'F:\\', name: 'KINGSTON \u200E(F:)\u200E', kind: 'usb', freeBytes: 6e8, format: 'FAT32', sameDisk: false }],
+      copies: Mock.weekly && Mock.weekly.at ? [{ folder: 'E:\\ALYMAN-Backup_SHOP', machine: 'SHOP', finished: Mock.weekly.at, files: 1284, bytes: 913000000, mine: true, weekly: true },
+        { folder: 'E:\\ALYMAN-Backup_SHOP-OLD', machine: 'SHOP-OLD', finished: '2026-11-20T10:00:00Z', files: 1102, bytes: 804000000, mine: false, weekly: false }] : [] }),
     link: { on: false, open: false, why: '', seen: null, last: null, count: 0, claude: true, file: 'C:\\ALYMAN\\Claude\\ALYMAN.mcpb' },
     upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
     fakeJob(id) {
@@ -1450,6 +1530,10 @@
           { key: 'spooler', title: 'تصفير طابور الطباعة', description: 'مسح أوامر الطباعة العالقة وإعادة تشغيل الخدمة', needsRestart: false, warning: '' }]);
         case 'phone.reboot': return ok({ ok: true, lines: [] });
         case 'report.phone': return ok({ path: 'D:\\ALYMAN\\Reports\\Report_2026-12-03_SM-A515F.html', folder: 'D:\\ALYMAN\\Reports' });
+        case 'backup.state': return ok(Mock.backup().state);
+        case 'backup.status': return ok(Mock.backup());
+        case 'backup.set': Mock.weekly.on = !!args.on; return ok(Mock.backup());
+        case 'backup.choose': Mock.weekly = { disk: 'TOSHIBA \u200E(E:)\u200E', on: true, at: null, files: 0, bytes: 0, problem: '', there: true, folder: 'E:\\ALYMAN-Backup_SHOP', root: 'E:\\' }; return ok(Mock.backup());
         case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, targets: [
           { root: 'D:\\', label: 'DATA', kind: 'disk', freeBytes: 88000000000, format: 'NTFS', sameDisk: true },
           { root: 'E:\\', label: 'SEAGATE', kind: 'disk', freeBytes: 657200000000, format: 'NTFS', sameDisk: false },
@@ -1543,6 +1627,7 @@
   if (location.hash === '#format') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'format'); }
   if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
   if (location.hash === '#about') show('about');
+  if (location.hash === '#backup' || location.hash === '#backup-none') show('backup');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
   if (location.hash === '#watch') {
     setTimeout(() => receive({ ev: 'usb', data: Mock.usb.concat([{ instanceId: 'USB\\VID_04E8&PID_685D\\9', name: 'SAMSUNG Mobile USB Modem', errorCode: 0, comPort: 'COM9', driverOk: true,

@@ -133,6 +133,7 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .link:hover { border-color: var(--gold); color: var(--gold-hi); background: var(--gold-soft); }
 :root[data-theme="light"] .link:hover { color: var(--gold-lo); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.actions.below { margin-top: 14px; }
 .cln-actions { margin-top: 12px; }
 
 /* ---------- banners, live badge, toggles ---------- */

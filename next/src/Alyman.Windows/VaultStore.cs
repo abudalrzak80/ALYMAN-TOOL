@@ -48,6 +48,9 @@ public static class VaultStore
 
     public static VaultManifest Read(string stationRoot) => Manifest.Read(stationRoot);
 
+    /// <summary>Takes in the packages of an earlier copy of the list, except those that are <paramref name="sound"/> here. Throws on a disk problem.</summary>
+    internal static void Join(string stationRoot, string copy, IReadOnlyCollection<string> sound) => Manifest.Change(stationRoot, here => Vault.Join(here, Parse(copy), sound));
+
     private static void Write(string stationRoot, VaultManifest m) => Manifest.Write(stationRoot, m);
 
     public static IReadOnlyList<VaultView> List(string stationRoot) =>

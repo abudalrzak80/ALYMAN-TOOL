@@ -99,7 +99,7 @@ public static partial class ShopKitStore
 
     private static string AppExe(string station) => Path.Combine(station, ExeName);
 
-    private enum Placed { New, Same, Replaced, Beside, Failed }
+    internal enum Placed { New, Same, Replaced, Beside, Failed }
 
     // ---------- the station ----------
 
@@ -162,7 +162,7 @@ public static partial class ShopKitStore
     /// Copies one file next to its place, reads it back, and only then puts it there. A different file that is there goes
     /// to <paramref name="aside"/>; when that is null it stays, and the kit's one is put beside it under another name.
     /// </summary>
-    private static (Placed How, KitFile? File, string Why) Place(string from, string to, string? aside, CancellationToken ct)
+    internal static (Placed How, KitFile? File, string Why) Place(string from, string to, string? aside, CancellationToken ct)
     {
         string part = to + ".kit-part";
         try

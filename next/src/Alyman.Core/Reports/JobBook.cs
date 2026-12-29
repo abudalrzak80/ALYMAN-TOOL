@@ -116,6 +116,19 @@ public static class JobBook
         return file with { Visits = file.Visits.Where(v => v.Id != id).ToList() };
     }
 
+    /// <summary>
+    /// The log with the visits of an earlier copy that are missing in it. What is here stays as it is; a visit that comes
+    /// back is over, even when the phone was plugged in at the moment of the copy.
+    /// </summary>
+    public static VisitFile Join(VisitFile here, VisitFile copy)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        ArgumentNullException.ThrowIfNull(copy);
+        var ids = here.Visits.Select(v => v.Id).ToHashSet(StringComparer.Ordinal);
+        var back = copy.Visits.Where(v => ids.Add(v.Id)).Select(v => v with { Open = false }).ToList();
+        return back.Count == 0 ? here : here with { Visits = here.Visits.Concat(back).OrderByDescending(v => v.Start).Take(MaxVisits).ToList() };
+    }
+
     public static IReadOnlyList<Visit> Between(VisitFile file, DateTime from, DateTime to)
     {
         ArgumentNullException.ThrowIfNull(file);

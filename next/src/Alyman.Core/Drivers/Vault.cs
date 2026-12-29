@@ -100,6 +100,16 @@ public static partial class Vault
             .OrderBy(p => p.Signature).ThenByDescending(p => p.AddedAt).ToList();
     }
 
+    /// <summary>The list with the packages of an earlier copy that are missing here, or are not <paramref name="sound"/> here (by name).</summary>
+    public static VaultManifest Join(VaultManifest here, VaultManifest copy, IReadOnlyCollection<string> sound)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        ArgumentNullException.ThrowIfNull(copy);
+        var m = here;
+        foreach (var p in copy.Packages.Where(p => IsValidName(p.Name) && IsValidName(p.Folder) && !sound.Contains(p.Name, StringComparer.OrdinalIgnoreCase))) m = With(m, p);
+        return m;
+    }
+
     public static VaultManifest With(VaultManifest m, VaultPackage pkg)
     {
         ArgumentNullException.ThrowIfNull(m);

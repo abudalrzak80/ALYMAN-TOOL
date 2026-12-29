@@ -27,6 +27,8 @@ public sealed record LinkFacts
     public IReadOnlyList<string> FlashTools { get; init; } = [];
     public string? Job { get; init; }
     public bool AdbReady { get; init; } = true;
+    /// <summary>What is wrong with the weekly copy of the shop, in a few words; empty when nothing is.</summary>
+    public string Backup { get; init; } = string.Empty;
     public IReadOnlyList<LinkPhone> Phones { get; init; } = [];
     public IReadOnlyList<DeviceProblem> Problems { get; init; } = [];
     public IReadOnlyList<NeededDriver> Needs { get; init; } = [];
@@ -154,6 +156,7 @@ public static class LinkReport
         if (f.MissingModes.Count > 0) L("أوضاع جوال تعريفها مو جاهز [modes]: " + string.Join("، ", f.MissingModes.Take(12).Select(m => Line(m, 50))) + (f.MissingModes.Count > 12 ? "، وكمان " + N(f.MissingModes.Count - 12) : string.Empty));
         if (f.Families.Count > 0) L("تعاريف شركات مو منصّبة (بتلزم بس إذا بدك تشتغل على جوالاتها): " + string.Join("، ", f.Families.Select(x => Line(x.Title, 50) + (x.CanInstall ? " [driver:" + x.Key + "]" : string.Empty))));
         if (!f.AdbReady) L("أدوات ADB و Fastboot مو موجودة [adb]");
+        if (f.Backup.Length > 0) L("نسخة بيانات المحل: " + Line(f.Backup, 80) + " (من صفحة «نسخة المحل» بالبرنامج، بإيد الفنّي)");
 
         L("تعليق الكمبيوتر (آخر 7 أيام): " + (f.Stalls.Count == 0 ? "ولا مرة" : N(f.Stalls.Count) + " مرة، أطولها " + N(f.Stalls.WorstMs) + " ms، منها " + N(f.Stalls.WhileWorking) + " واليمان عم يشتغل"));
         L(f.Notes.Count == 0 ? "أخطاء وتحذيرات اليمان (آخر يومين): ولا وحدة" : "أخطاء وتحذيرات اليمان (آخر يومين):");

@@ -25,6 +25,12 @@ public static class GuardStore
 
     public static GuardFile Read(string stationRoot) => Kept.Read(stationRoot);
 
+    /// <summary>Takes in what an earlier copy of the file has and this one misses. Throws on a disk problem.</summary>
+    public static void Join(string stationRoot, GuardFile copy)
+    {
+        lock (Gate) Kept.Change(stationRoot, here => DriverGuard.Join(here, copy));
+    }
+
     private static void Write(string stationRoot, GuardFile file)
     {
         try { Kept.Write(stationRoot, file); }

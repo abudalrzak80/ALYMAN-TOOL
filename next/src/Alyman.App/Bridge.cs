@@ -48,6 +48,9 @@ internal sealed class Bridge : IDisposable
     /// <summary>The technician switched «تعريف تلقائي».</summary>
     public event Action<bool>? AutoHealChanged;
 
+    /// <summary>«نسخة المحل الأسبوعية», given by the window once both exist.</summary>
+    public WeeklyCopy? Weekly { private get; set; }
+
     /// <summary>«الربط مع Claude», given by the window once both exist.</summary>
     public ClaudeLink? Link { get; set; }
 
@@ -153,6 +156,10 @@ internal sealed class Bridge : IDisposable
                 "needs.forget" => AutoHealer.ForgetNeed(_stationRoot, Str(args, "id")) ? new { } : throw new BridgeException("مش موجود بالقائمة"),
                 "vault.list" => VaultStore.List(_stationRoot).Select(v => new { v.Name, signature = v.Signature.ToString(), words = VaultStore.SignatureWords(v.Signature), v.Ids, v.Files, v.AddedAt, v.Sample }).ToList(),
                 "vault.inbox" => OpenInbox(),
+                "backup.state" => await Task.Run(() => TheWeekly().State(), ct).ConfigureAwait(false),
+                "backup.status" => await Task.Run(BackupStatus, ct).ConfigureAwait(false),
+                "backup.choose" => await Task.Run(() => ChooseBackup(Str(args, "root")), ct).ConfigureAwait(false),
+                "backup.set" => await Task.Run(() => SwitchBackup(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var bk) && bk.ValueKind == JsonValueKind.True), ct).ConfigureAwait(false),
                 "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.KitTargets(), kits = ShopKitStore.Kits(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
                 "format.check" => await Task.Run(FormatStatus, ct).ConfigureAwait(false),
                 "format.contents" => await Task.Run(() =>
@@ -432,6 +439,11 @@ internal sealed class Bridge : IDisposable
             "vault.remove" => Vault.IsValidName(arg) && VaultStore.Read(_stationRoot).Packages.Any(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
                 ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
+            "backup.run" => ShopBackupStore.Choice(_stationRoot) is not null
+                ? (log, ct) => ShopBackupStore.RunAsync(_stationRoot, log, ct)
+                : throw new BridgeException("اختار القرص أول"),
+            "backup.check" => BackupFolder(arg) is var folder ? (log, ct) => ShopBackupStore.CheckAsync(folder, log, ct) : throw new BridgeException("النسخة مش موجودة"),
+            "backup.return" => BackupFolder(arg) is var source ? (log, ct) => ShopBackupStore.ReturnAsync(_stationRoot, source, log, ct) : throw new BridgeException("النسخة مش موجودة"),
             "kit.create" => KitArgs(arg) is { } what
                 ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, what.Drive, what.Items, log, ct)
                 : throw new BridgeException("قرص غير صالح، أو قائمة الملفات قديمة: حدّث الصفحة"),
@@ -528,6 +540,45 @@ internal sealed class Bridge : IDisposable
             needsRestore = ShopKitStore.NeedsRestore(_stationRoot, k),
         }
         : null;
+
+    private WeeklyCopy TheWeekly() => Weekly ?? throw new BridgeException("النسخة الأسبوعية مو جاهزة بعد");
+
+    /// <summary>«نسخة المحل»: how the weekly copy is, the disks it could go to, and the copies that lie on them.</summary>
+    private object BackupStatus()
+    {
+        using var activity = Doing.Begin("نسخة المحل");
+        var c = ShopBackupStore.Choice(_stationRoot);
+        string? folder = c is null ? null : ShopBackupStore.Find(c);
+        if (folder is not null) _openable["folder|" + folder] = 0;
+        return new
+        {
+            state = TheWeekly().State(),
+            choice = c is null ? null : new { c.Disk, c.On, c.At, c.Files, c.Bytes, c.Problem, there = folder is not null, folder, root = folder is null ? null : Path.GetPathRoot(folder)?.ToUpperInvariant() },
+            targets = ShopBackupStore.Targets(_stationRoot).Select(t => new { t.Root, name = ShopBackupStore.NameOf(t), t.Kind, t.FreeBytes, t.Format, t.SameDisk }).ToList(),
+            copies = ShopBackupStore.Copies(_stationRoot),
+            size = ShopBackupStore.SizeOf(_stationRoot),
+        };
+    }
+
+    private object ChooseBackup(string root)
+    {
+        if (!ShopKit.IsDriveRoot(root)) throw new BridgeException("قرص غير صالح");
+        if (ShopBackupStore.Choose(_stationRoot, root) is { } why) throw new BridgeException(why);
+        TheWeekly().Changed();
+        return BackupStatus();
+    }
+
+    private object SwitchBackup(bool on)
+    {
+        if (ShopBackupStore.Choice(_stationRoot) is not { } c) throw new BridgeException("اختار القرص أول");
+        ShopBackupStore.Change(_stationRoot, c.Id, w => w with { On = on });
+        TheWeekly().Changed();
+        return BackupStatus();
+    }
+
+    /// <summary>One of the copies the page was shown: it never names a folder itself.</summary>
+    private static string BackupFolder(string arg) => ShopBackupStore.LastFound.FirstOrDefault(f => f.Folder.Equals(arg, StringComparison.OrdinalIgnoreCase))?.Folder
+        ?? throw new BridgeException("النسخة مش موجودة: حدّث القائمة");
 
     /// <summary>Whether this PC can take Windows 11 Pro, the disk map, and what to do in which order.</summary>
     private object FormatStatus()
