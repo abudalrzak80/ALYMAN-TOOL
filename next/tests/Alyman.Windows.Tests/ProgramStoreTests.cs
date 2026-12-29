@@ -115,10 +115,11 @@ public sealed class ProgramStoreTests : IDisposable
         if (!OperatingSystem.IsWindows() || Asked.Length == 0) return;
         var programs = ShopPrograms.Asked(Asked, ProgramStore.State);
         Assert.NotNull(programs);
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
         foreach (var p in programs) Console.WriteLine(p.Id + ": " + ProgramStore.State(p));
         var log = new Log();
         var r = await ProgramStore.InstallAsync(_root, programs, log, CancellationToken.None);
-        foreach (var a in ShopKitStore.Listed(hidden: false).OrderBy(a => a.Name)) Console.WriteLine("   listed: " + a.Name + " | " + a.Version + " | " + a.Publisher + " | " + a.Site);
+        foreach (var a in ShopKitStore.Listed(hidden: true).Where(a => a.Site.Length > 0 || programs.Any(p => p.Parts.Any(x => System.Text.RegularExpressions.Regex.IsMatch(a.Name, x.Seen, System.Text.RegularExpressions.RegexOptions.IgnoreCase)))).OrderBy(a => a.Name)) Console.WriteLine("   listed: " + a.Name + " | " + a.Version + " | " + a.Publisher + " | " + a.Site);
         foreach (var p in programs) Console.WriteLine(p.Id + ": " + ProgramStore.State(p));
         Assert.True(r.Ok, string.Join("\n", log.Lines));
         Assert.All(programs, p => Assert.Equal(ProgramState.Here, ProgramStore.State(p)));

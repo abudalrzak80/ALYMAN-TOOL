@@ -24,7 +24,7 @@
   }
   const ltr = (t) => h('bdi', null, t);
   const chip = (kind, text) => h('span', { class: 'chip ' + kind }, text);
-  function fill(el, ...kids) { el.replaceChildren(...kids.flat().filter(Boolean)); }
+  function fill(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter(Boolean)); }
   let toastTimer = 0;
   function toast(msg) {
     const t = $('toast'); t.textContent = msg; t.hidden = false;
@@ -95,6 +95,7 @@
     const key = $('page-pc').querySelector('.tabs .on').dataset.tab;
     if (key === 'security') openSecurity();
     if (key === 'format') openFormat();
+    if (key === 'programs') loadPrograms();
   }
 
   // ---------- tabs inside a page (the last one opened is remembered) ----------
@@ -1158,6 +1159,74 @@
   onEvent('policy', tellPolicy);
   setTimeout(() => call('policy.state').then(tellPolicy).catch(() => {}), 4500);
 
+  // ---------- the shop's programs, from their makers' own sites ----------
+  const PROG_GROUP = [['Base', 'أساسيات أدوات التفليش', 'أغلب أدوات التفليش ما بتفتح بدون هدول'], ['Phone', 'برامج الجوالات', ''], ['General', 'برامج عامة', ''],
+    ['Remote', 'التحكّم عن بعد', 'أي حدا معه الرقم والكلمة بيدخل على كمبيوترك: نصّب بس يلي بتشتغل عليه']];
+  const openUrl = (url) => call('shell.open', { kind: 'url', target: url }).catch((e) => toast(e.message));
+  function progCount() {
+    const n = document.querySelectorAll('#prog-list input:checked').length;
+    $('prog-install').textContent = 'نصّب المحدد' + (n ? ' (' + n + ')' : '');
+    $('prog-install').disabled = n === 0;
+  }
+  function progRow(p) {
+    const here = p.state === 'Here';
+    const mark = here ? ['ok', p.version ? ['منصّب ', ltr(p.version)] : 'منصّب'] : p.state === 'Old' ? ['warn', ['قديم ', ltr(p.version)]] : p.had ? ['warn', 'كان عندك'] : p.usual ? ['bad', 'ناقص'] : ['plain', 'مش منصّب'];
+    return h(here ? 'div' : 'label', { class: 'row', 'data-id': p.id },
+      here ? h('span', { class: 'dot ok' }) : h('input', { type: 'checkbox', checked: p.chosen, 'data-id': p.id, on: { change: progCount } }),
+      h('div', { class: 'body' }, h('div', { class: 'title' }, progName(p.name)), h('div', { class: 'sub' }, p.use)),
+      h('button', { class: 'link', on: { click: (e) => { e.preventDefault(); openUrl(p.page); } } }, 'موقعه'), chip(mark[0], mark[1]));
+  }
+  const progName = (n) => /[\u0600-\u06ff]/.test(n) ? h('bdi', { dir: 'rtl', class: 'rtl' }, n) : ltr(n);
+  const handRow = (o) => h('div', { class: 'row' }, h('span', { class: 'dot warn' }),
+    h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(o.name)), h('div', { class: 'sub' }, o.version ? ltr(o.version) : null, o.host ? [o.version ? '  ·  ' : '', 'الموقع يلي كاتبه البرنامج نفسه: ', ltr(o.host)] : null)),
+    o.site ? h('button', { class: 'link', on: { click: () => openUrl(o.site) } }, 'افتح موقعه') : null);
+  function drawPrograms(r) {
+    const lost = r.rows.filter((p) => p.had), tools = r.others.filter((o) => o.shopTool), rest = r.others.filter((o) => !o.shopTool);
+    $('prog-had-text').textContent = lost.length ? 'كان عندك قبل الفورمات ' + lost.length + ' من هالبرامج وناقصين هلّق: معلّمين تحت، اكبس «نصّب المحدد»' : 'لسّا في برامج كانت عندك قبل الفورمات وما رجعت (تحت)';
+    $('prog-had').hidden = !lost.length && !r.others.length;
+    fill($('prog-list'),
+      PROG_GROUP.map(([key, title, note]) => {
+        const list = r.rows.filter((p) => p.group === key), order = { Missing: 0, Old: 0, Here: 1 };
+        return [h('h2', { class: 'section' }, title), note ? h('p', { class: 'muted' }, note) : null,
+          h('div', { class: 'list' }, list.map((p, i) => [p, i]).sort((a, b) => order[a[0].state] - order[b[0].state] || a[1] - b[1]).map(([p]) => progRow(p)))];
+      }),
+      tools.length ? [h('h2', { class: 'section' }, 'بدها إيدك (' + tools.length + ')'),
+        h('p', { class: 'muted' }, 'كانت عندك وإلها حساب أو بوكس، فما بنزّلها: أسماءها مليانة مواقع مزيفة بغوغل فيها فيروسات. نزّلها من حسابك أو من صاحب البوكس'), h('div', { class: 'list' }, tools.map(handRow))] : null,
+      r.gone.length ? [h('h2', { class: 'section' }, 'من «أدواتي»: برنامجها مش بمكانه'), h('div', { class: 'list' }, r.gone.map((t) => h('div', { class: 'row' }, h('span', { class: 'dot warn' }),
+        h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(t.name)), h('div', { class: 'sub' }, 'كان هون: ', ltr(t.path))))))] : null,
+      rest.length ? h('details', null, h('summary', null, 'باقي البرامج يلي كانت عندك (' + rest.length + ')'), h('div', { class: 'list' }, rest.map(handRow))) : null);
+    $('prog-actions').hidden = false; progCount();
+  }
+  async function loadPrograms() {
+    $('prog-refresh').disabled = true;
+    try { drawPrograms(await call('programs.list')); }
+    catch (e) { $('prog-actions').hidden = true; fill($('prog-list'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
+    $('prog-refresh').disabled = false;
+    call('programs.state').then(tellPrograms).catch(() => {});
+  }
+  $('prog-refresh').addEventListener('click', loadPrograms);
+  $('prog-install').addEventListener('click', () => {
+    const ids = [...document.querySelectorAll('#prog-list input:checked')].map((c) => c.dataset.id);
+    if (ids.length) startJob('programs.install', ids.join(','), 'تنصيب برامج المحل', loadPrograms);
+  });
+  $('prog-forget').addEventListener('click', async () => {
+    if (!window.confirm('أنسى البرامج يلي كانت عندك قبل الفورمات؟\n\nما بينمسح شي من الكمبيوتر، بس ما عاد ذكّرك فيهم.')) return;
+    try { drawPrograms(await call('programs.forget')); tellPrograms({ words: '' }); } catch (e) { toast(e.message); }
+  });
+  // on the first page after a format, until they are back, not wanted any more, or put off for a week by its ✕
+  function tellPrograms(s) {
+    let later = 0;
+    try { later = Number(localStorage.getItem('prog-later')) || 0; } catch (_) { /* it is said again, that is all */ }
+    $('prog-notice-text').textContent = s.words;
+    $('prog-notice').hidden = !s.words || (later > Date.now() - 7 * 864e5 && later <= Date.now());
+  }
+  $('prog-notice-x').addEventListener('click', () => {
+    $('prog-notice').hidden = true;
+    try { localStorage.setItem('prog-later', String(Date.now())); } catch (_) { /* only until the next start */ }
+  });
+  $('prog-notice-go').addEventListener('click', () => { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'programs'); loadPrograms(); });
+  setTimeout(() => call('programs.state').then(tellPrograms).catch(() => {}), 5500);
+
   async function runPc() {
     loadReadiness();
     const btn = $('pc-run'); btn.disabled = true;
@@ -1527,6 +1596,19 @@
         case 'page.ready': return ok({ autoHeal: null, job: null });
         case 'settings.set': return ok({});
         case 'tools.list': return ok(Mock.tools);
+        case 'programs.state': return ok({ words: location.hash === '#programs-had' ? 'برامج كانت عندك قبل الفورمات وناقصة هلّق: Samsung Smart Switch، WinRAR، Google Chrome، AnyDesk' : '' });
+        case 'programs.forget': case 'programs.list': {
+          const had = location.hash.startsWith('#programs') && cmd !== 'programs.forget', p = (id, name, use, group, state, version, more) => Object.assign({ id, name, use, group, page: 'https://example.invalid/' + id, usual: group === 'Base', state, version: version || '', had: false, chosen: group === 'Base' && state !== 'Here' }, more);
+          const was = had ? { had: true, chosen: true } : {};
+          return ok({ rows: [p('vc2005', 'Visual C++ 2005', 'لأدوات التفليش القديمة', 'Base', 'Missing'), p('vc2013', 'Visual C++ 2013', 'لبرامج الفلاش والبوكسات', 'Base', 'Here', '12.0.40664.0'),
+            p('vc2015', 'Visual C++ 2015 وما بعده', 'أغلب البرامج الجديدة ما بتفتح بدونه', 'Base', 'Old', '14.0.24215.1'), p('net35', '.NET Framework 3.5', 'أدوات قديمة بتطلبه أول ما تفتح، وبيجي من ويندوز نفسه', 'Base', 'Missing'),
+            p('net10', '.NET Desktop 10', 'بس إذا برنامج طلبه بالاسم', 'Base', 'Missing', '', { usual: false, chosen: false }),
+            p('smartswitch', 'Samsung Smart Switch', 'نقل بيانات سامسونج، ومعه تعريفه', 'Phone', 'Missing', '', was), p('hisuite', 'Huawei HiSuite', 'نسخ وتحديث هواوي، ومعه تعريفه', 'Phone', 'Missing'), p('itunes', 'iTunes', 'آيفون: سوفت وير ونسخ، ومعه تعريف آبل', 'Phone', 'Here', '12.13.12.3'),
+            p('7zip', '7-Zip', 'فك ضغط ملفات السوفت وير', 'General', 'Here', '26.06'), p('winrar', 'WinRAR', 'فك ضغط ملفات السوفت وير', 'General', 'Missing', '', was), p('chrome', 'Google Chrome', 'متصفح', 'General', 'Missing', '', was),
+            p('anydesk', 'AnyDesk', 'تحكّم عن بعد', 'Remote', 'Missing', '', was), p('teamviewer', 'TeamViewer', 'تحكّم عن بعد', 'Remote', 'Missing')],
+            others: had ? [{ name: 'Chimera Tool', version: '40.12.1510', site: 'https://chimera.example/', host: 'chimera.example', shopTool: true }, { name: 'Pandora Tool', version: '8.1', site: '', host: '', shopTool: true }, { name: 'Photo Editor', version: '3.2', site: '', host: '', shopTool: false }] : [],
+            gone: had ? [{ name: 'UnlockTool', path: 'C:\\UnlockTool\\UnlockTool.exe' }] : [] });
+        }
         case 'policy.state': return ok({ words: location.hash === '#policy-on' ? 'ويندوز وقّف تعريفين من النوع القديم: MediaTek Inc.، Spreadtrum' : '' });
         case 'drivers.policy': {
           const on = location.hash === '#policy-on', here = on || location.hash === '#policy-watch', stop = on ? 'ما بيشتغل' : here ? 'رح يوقف' : 'بيوقف على ويندوز 11';
@@ -1659,6 +1741,7 @@
   if (location.hash === '#format') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'format'); }
   if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
   if (location.hash.startsWith('#policy') && location.hash !== '#policy-on') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); }
+  if (location.hash.startsWith('#programs')) { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'programs'); loadPrograms(); }
   if (location.hash === '#about') show('about');
   if (location.hash === '#backup' || location.hash === '#backup-none') show('backup');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);

@@ -62,16 +62,23 @@ public static partial class ShopKitStore
         Head("تعاريف كل أوضاع الجوال");
         restart |= (await ModeDriverStore.PrepareAsync(home, null, log, ct).ConfigureAwait(false)).RestartNeeded;
 
-        Head("أدوات المحل");
-        var here = await Task.Run(Apps, ct).ConfigureAwait(false);
-        var missing = kit.Apps.Where(a => a.ShopTool && !here.Any(h => h.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (missing.Count == 0) log.Write(LogKind.Ok, "كل أدوات المحل منصّبة");
-        else
+        Head("برامج المحل");
+        // a kit from before the station kept its own list of programs only has this one
+        if (!kit.Source.Equals(Here(), StringComparison.OrdinalIgnoreCase))
         {
-            log.Write(LogKind.Warn, "لسا ما انصّبت " + N(missing.Count) + " أداة:");
-            foreach (var a in missing.Take(60)) log.Write(LogKind.Info, "  " + a.Name + (a.Version.Length > 0 ? "  " + a.Version : string.Empty));
-            log.Write(LogKind.Note, "القائمة كاملة بملف " + ShopKit.AppsName + " بمجلد البرنامج");
+            try { await Task.Run(() => ProgramStore.Had(home, kit.Apps), ct).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogKind.Info, "ما قدرت احفظ قائمة البرامج القديمة: " + e.Message); }
         }
+        var programs = await Task.Run(() => ProgramStore.Look(home), ct).ConfigureAwait(false);
+        List<string> back = programs.Rows.Where(r => r.Had).Select(r => r.Program.Name).ToList(), hand = programs.Others.Where(o => o.ShopTool).Select(o => o.Name).ToList();
+        if (back.Count + hand.Count == 0) log.Write(LogKind.Ok, "كل برامج المحل منصّبة");
+        if (back.Count > 0)
+        {
+            log.Write(LogKind.Warn, "كانوا عندك وبيرجعوا بكبسة وحدة (" + N(back.Count) + "): " + string.Join("، ", back));
+            log.Write(LogKind.Note, "صفحة «الكمبيوتر» ← «برامج المحل» ← «نصّب المحدد»: كل برنامج بينزل من موقع شركته");
+        }
+        if (hand.Count > 0) log.Write(LogKind.Warn, "وبدها إيدك، لأن إلها حساب أو بوكس (" + N(hand.Count) + "): " + string.Join("، ", hand.Take(40)));
+        if (back.Count + hand.Count > 0) log.Write(LogKind.Note, "القائمة كاملة بملف " + ShopKit.AppsName + " بمجلد البرنامج");
 
         // what this new Windows would do to the old flashing drivers, said now and not at the first phone
         var exe = AppExe(home);

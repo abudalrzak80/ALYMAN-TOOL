@@ -6,6 +6,7 @@ using Alyman.Core;
 using Alyman.Core.Drivers;
 using Alyman.Core.Pc;
 using Alyman.Core.Phone;
+using Alyman.Core.Programs;
 using Alyman.Core.Reports;
 using Alyman.Windows;
 
@@ -190,6 +191,9 @@ internal sealed class Bridge : IDisposable
                 "tools.list" => ToolsJson(),
                 "drivers.policy" => await PolicyJsonAsync(ct).ConfigureAwait(false),
                 "policy.state" => ThePolicy().State(),
+                "programs.list" => await Task.Run(ProgramsJson, ct).ConfigureAwait(false),
+                "programs.state" => await Task.Run(ProgramsNotice, ct).ConfigureAwait(false),
+                "programs.forget" => await Task.Run(() => { ProgramStore.Forget(_stationRoot); return ProgramsJson(); }, ct).ConfigureAwait(false),
                 "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
                 "jobs.edit" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
                 "jobs.remove" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
@@ -426,6 +430,9 @@ internal sealed class Bridge : IDisposable
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
             "policy.prepare" => (log, ct) => DriverPolicyStore.PrepareAsync(_stationRoot, log, ct),
+            "programs.install" => ShopPrograms.Asked(arg, ProgramStore.State) is { Count: > 0 } programs
+                ? (log, ct) => ProgramStore.InstallAsync(_stationRoot, programs, log, ct)
+                : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: حدّث الصفحة"),
             // a phone that left before it could be given a driver: its driver is put in Windows for the next time
             "modes.stage" => ModeDriverStore.IsHardwareId(arg)
                 ? (log, ct) => ModeDriverStore.StageOneAsync(_stationRoot, arg, log, ct)
@@ -443,12 +450,12 @@ internal sealed class Bridge : IDisposable
                 ? (log, ct) => Task.FromResult(VaultStore.Remove(_stationRoot, arg, log))
                 : throw new BridgeException("الحزمة مش موجودة بالخزنة"),
             "backup.run" => ShopBackupStore.Choice(_stationRoot) is not null
-                ? (log, ct) => ShopBackupStore.RunAsync(_stationRoot, log, ct)
+                ? (log, ct) => { ProgramStore.Note(_stationRoot); return ShopBackupStore.RunAsync(_stationRoot, log, ct); }
                 : throw new BridgeException("اختار القرص أول"),
             "backup.check" => BackupFolder(arg) is var folder ? (log, ct) => ShopBackupStore.CheckAsync(folder, log, ct) : throw new BridgeException("النسخة مش موجودة"),
             "backup.return" => BackupFolder(arg) is var source ? (log, ct) => ShopBackupStore.ReturnAsync(_stationRoot, source, log, ct) : throw new BridgeException("النسخة مش موجودة"),
             "kit.create" => KitArgs(arg) is { } what
-                ? (log, ct) => ShopKitStore.CreateAsync(_stationRoot, what.Drive, what.Items, log, ct)
+                ? (log, ct) => { ProgramStore.Note(_stationRoot); return ShopKitStore.CreateAsync(_stationRoot, what.Drive, what.Items, log, ct); }
                 : throw new BridgeException("قرص غير صالح، أو قائمة الملفات قديمة: حدّث الصفحة"),
             "kit.verify" => ShopKitStore.LastKits.FirstOrDefault(k => k.Folder.Equals(arg, StringComparison.OrdinalIgnoreCase)) is { } made
                 ? (log, ct) => ShopKitStore.VerifyAsync(made.Folder, log, ct)
@@ -825,6 +832,29 @@ internal sealed class Bridge : IDisposable
                 missing = d.Missing.Take(12).Select(i => Alyman.Core.Devices.PhoneModes.Identify(i)?.Label ?? i).Distinct().Take(6).ToList(), missingCount = d.Missing.Count,
             }).ToList(),
         };
+    }
+
+    /// <summary>«برامج المحل»: every program of the catalogue as it stands here, and what the shop had that ALYMAN cannot fetch.</summary>
+    private object ProgramsJson()
+    {
+        using var activity = Doing.Begin("قراءة البرامج المنصّبة");
+        var l = ProgramStore.Look(_stationRoot);
+        foreach (var r in l.Rows) _openable["url|" + r.Program.Page] = 0;
+        foreach (var o in l.Others.Where(o => o.Site.Length > 0)) _openable["url|" + o.Site] = 0;
+        return new
+        {
+            rows = l.Rows.Select(r => new { r.Program.Id, r.Program.Name, r.Program.Use, group = r.Program.Group.ToString(), r.Program.Page, r.Program.Usual, state = r.State.ToString(), r.Version, r.Had, r.Chosen }).ToList(),
+            others = l.Others.Select(o => new { o.Name, o.Version, o.Site, host = o.Site.Length > 0 ? new Uri(o.Site).IdnHost : string.Empty, o.ShopTool }).ToList(),
+            gone = l.Gone.Select(t => new { t.Name, t.Path }).ToList(),
+        };
+    }
+
+    private object ProgramsNotice()
+    {
+        // in a kit that is not set up yet, setting it up comes first and says itself what is missing
+        if (ShopKitStore.NeedsRestore(_stationRoot, ShopKitStore.Read(_stationRoot))) return new { words = string.Empty };
+        var l = ProgramStore.Look(_stationRoot);
+        return new { words = ShopPrograms.Notice(l.Rows, l.Others) };
     }
 
     private object Launched(ShopTool tool)

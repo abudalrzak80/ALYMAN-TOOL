@@ -61,6 +61,7 @@
       </header>
       <div class="banner warn" id="bk-notice" hidden><span id="bk-notice-text"></span><span class="actions"><button id="bk-notice-go" class="link">نسخة المحل</button><button id="bk-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner warn" id="policy-notice" hidden><span id="policy-notice-text"></span><span class="actions"><button id="policy-notice-go" class="link">الحل</button><button id="policy-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
+      <div class="banner warn" id="prog-notice" hidden><span id="prog-notice-text"></span><span class="actions"><button id="prog-notice-go" class="link">رجّعهم</button><button id="prog-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner warn" id="sys-notice" hidden><span id="sys-notice-text"></span><span class="actions"><button id="sys-notice-go" class="link">التفاصيل</button><button id="sys-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner bad" id="usb-fail" hidden>في جهاز USB موصول ويندوز ما قدر يقرأه أبداً (Device Descriptor Request Failed). هاد غالباً من <b>الكابل أو المنفذ</b>: بدّل الكابل بكابل بيانات أصلي، أو جرّب منفذ خلفي مباشر.</div>
       <div class="banner quiet" id="quiet" hidden></div>
@@ -152,6 +153,7 @@
         <button role="tab" data-tab="hw" class="on">العتاد والأقراص</button>
         <button role="tab" data-tab="faults">الأعطال<span class="tab-n" id="tab-n-faults" hidden></span></button>
         <button role="tab" data-tab="pcd">تعاريف الكمبيوتر</button>
+        <button role="tab" data-tab="programs">برامج المحل</button>
         <button role="tab" data-tab="format">الفورمات والنقل</button>
         <button role="tab" data-tab="netstick">فلاشة الشبكة</button>
         <button role="tab" data-tab="ready">جاهزية التفليش</button>
@@ -184,6 +186,15 @@
       <div id="pcd-links" class="vendor-links"></div>
       <div id="pcd-list" class="list"></div>
       <div class="actions cln-actions" id="pcd-actions" hidden><button id="pcd-apply" class="primary">ثبّت المحدد</button><span class="muted" id="pcd-count"></span></div>
+      </div>
+      <div class="pane" data-pane="programs" hidden>
+      <div class="head section-head">
+        <div><h2>برامج المحل</h2><p class="muted">البرامج يلي بتلزم محل جوالات. كل برنامج بينزل من <b>موقع شركته نفسها</b>، وبتنفحص بصمته وتوقيعه قبل ما يشتغل، وبينصّب لحاله بلا أسئلة. الناقص والمهم معلّم، والباقي علّم يلي بدك ياه</p></div>
+        <button id="prog-refresh" class="link">حدّث</button>
+      </div>
+      <div class="banner warn" id="prog-had" hidden><span id="prog-had-text"></span><span class="actions"><button id="prog-forget" class="link">ما بدي ياهم</button></span></div>
+      <div class="actions cln-actions" id="prog-actions" hidden><button id="prog-install" class="primary">نصّب المحدد</button><span class="muted" id="prog-count"></span></div>
+      <div id="prog-list"></div>
       </div>
       <div class="pane" data-pane="format" hidden>
       <div class="head section-head">

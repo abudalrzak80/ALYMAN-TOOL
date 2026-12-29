@@ -74,6 +74,7 @@ internal sealed class WeeklyCopy(string station, Func<bool> held, Action<string,
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             await using var watch = new System.Threading.Timer(_ => { if (held()) cts.Cancel(); }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));      // disposed first, after its last call
             Say();
+            ProgramStore.Note(station);          // the list of programs goes along
             var r = await ShopBackupStore.RunAsync(station, new Lines(), cts.Token, behind: true).ConfigureAwait(false);
             var s = ShopBackupStore.State(station);
             if (s.Level == BackupLevel.Good && r.Ok) { whole = true; notify("نسخة المحل الأسبوعية ✔", s.Words, true); }

@@ -196,6 +196,16 @@ public static partial class ShopPrograms
         Uri.TryCreate((written ?? string.Empty).Trim(), UriKind.Absolute, out var u) && u.Scheme is "https" or "http" && u!.IsDefaultPort && u.UserInfo.Length == 0
         && u.HostNameType == UriHostNameType.Dns && u.IdnHost.Contains('.', StringComparison.Ordinal) && u.AbsoluteUri.Length <= 300 ? "https://" + u.IdnHost + u.PathAndQuery : string.Empty;
 
+    /// <summary>What the first page says after a format; empty when nothing the shop had is missing.</summary>
+    public static string Notice(IEnumerable<ProgramRow> rows, IEnumerable<ByHand> others)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(others);
+        static string Some(List<string> names) => string.Join("، ", names.Take(4)) + (names.Count > 4 ? " وغيرهن" : string.Empty);
+        List<string> back = rows.Where(r => r.Had).Select(r => r.Program.Name).ToList(), hand = others.Where(o => o.ShopTool).Select(o => o.Name).ToList();
+        return back.Count > 0 ? "برامج كانت عندك قبل الفورمات وناقصة هلّق: " + Some(back) : hand.Count > 0 ? "أدوات محل كانت عندك قبل الفورمات ولسّا ما رجعت: " + Some(hand) : string.Empty;
+    }
+
     // ---------- how an installer ended ----------
 
     public static SetupEnd End(int code) => code switch

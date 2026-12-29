@@ -103,7 +103,7 @@ public sealed class ShopKitTests
     {
         var r = ShopKit.Readme(Kit("OLD|A1B2", new InstalledApp("Odin3", "", ""), new InstalledApp("VLC", "", "")));
         Assert.Contains("ركّب المحل", r, StringComparison.Ordinal);
-        Assert.Contains("(1 أداة)", r, StringComparison.Ordinal);
+        Assert.Contains("(1 أداة محل)", r, StringComparison.Ordinal);
         Assert.Contains("ALYMAN-OLD_2026-12-09_20-15", r, StringComparison.Ordinal);
         Assert.Contains("7 حزمة", r, StringComparison.Ordinal);
     }

@@ -42,4 +42,6 @@ jobs:
       - name: Install them
         env:
           ALYMAN_REAL_PROGRAMS: ${{ matrix.part.ids }}
-        run: dotnet test tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --logger "console;verbosity=detailed"
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          dotnet test tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --logger "console;verbosity=detailed"

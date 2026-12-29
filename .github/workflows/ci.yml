@@ -171,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, trial, link, stick, page, kit, backup, policy]
+        part: [rest, trial, link, stick, page, kit, backup, policy, programs]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -206,6 +206,11 @@ jobs:
         if: matrix.part == 'policy'
         shell: pwsh
         run: ./next/tools/policy-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
+
+      - name: The shop's programs, back after a format
+        if: matrix.part == 'programs'
+        shell: pwsh
+        run: ./next/tools/programs-test.ps1 -Exe (Resolve-Path exe/ALYMAN.exe) -Shot "$env:RUNNER_TEMP/window.png"
 
       - name: A format, before and after
         if: matrix.part == 'kit'

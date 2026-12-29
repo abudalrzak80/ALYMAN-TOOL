@@ -207,6 +207,19 @@ public class ShopProgramsTests
     private static InstalledApp App(string name, string version = "1.0", string publisher = "", string site = "") => new(name, version, publisher, site);
 
     [Fact]
+    public void After_a_format_the_first_page_names_what_is_missing()
+    {
+        InstalledApp[] had = [App("WinRAR 7.30 (64-bit)", publisher: "win.rar GmbH"), App("Chimera Tool", publisher: "Chimera"), App("Photo Editor")];
+        Assert.Equal(string.Empty, ShopPrograms.Notice(ShopPrograms.Rows([], true, []), ShopPrograms.Others([])));       // a new shop is not nagged
+        Assert.Contains("WinRAR", ShopPrograms.Notice(ShopPrograms.Rows([], true, had), ShopPrograms.Others(had)), StringComparison.Ordinal);
+        Assert.Contains("Chimera", ShopPrograms.Notice(ShopPrograms.Rows(had, true, had), ShopPrograms.Others(had[1..])), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, ShopPrograms.Notice(ShopPrograms.Rows([], true, had[2..]), ShopPrograms.Others(had[2..])));      // ordinary programs only wait in the list
+        var many = ShopPrograms.Rows([], true, [App("WinRAR"), App("7-Zip 26.06 (x64)"), App("Google Chrome"), App("VLC media player"), App("AnyDesk"), App("iTunes")]);
+        Assert.True(many.Count(r => r.Had) > 4);
+        Assert.EndsWith("وغيرهن", ShopPrograms.Notice(many, []), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_catalogue_holds_together()
     {
         Assert.Equal(ShopPrograms.All.Count, ShopPrograms.All.Select(p => p.Id).Distinct().Count());

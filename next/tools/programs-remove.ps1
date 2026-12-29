@@ -11,12 +11,19 @@ $names = @{
 }
 $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 foreach ($id in $Ids -split ',') {
+    if ($id -eq 'net35') {
+        dism.exe /Online /Disable-Feature /FeatureName:NetFx3 /NoRestart /Quiet
+        Write-Host "switched .NET Framework 3.5 off: $LASTEXITCODE"
+        dism.exe /Online /Get-FeatureInfo /FeatureName:NetFx3 | Select-String 'State'
+        $global:LASTEXITCODE = 0
+        continue
+    }
     if (-not $names[$id]) { continue }
     $found = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match $names[$id] }
     foreach ($p in $found) {
         $product = $p.PSChildName
         $quiet = if ($p.PSObject.Properties['QuietUninstallString']) { $p.QuietUninstallString } else { $null }
-        if ($product -match '^\{[0-9A-F-]{36}\}$' -and -not $quiet) { $exe = 'msiexec.exe'; $with = "/x $product /qn /norestart" }
+        if ($product -match '^\{[0-9A-F-]{36}\}$' -and -not $quiet) { $exe = 'msiexec.exe'; $with = "/x $product /qn /norestart IGNOREDEPENDENCIES=ALL" }
         elseif ($quiet) { $null = $quiet -match '^"([^"]+)"\s*(.*)$'; $exe = $Matches[1]; $with = $Matches[2] }
         else { $exe = $p.UninstallString.Trim('"'); $with = '/S' }
         Write-Host "removing $($p.DisplayName): $exe $with"

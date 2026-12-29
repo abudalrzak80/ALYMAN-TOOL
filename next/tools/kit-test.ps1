@@ -104,13 +104,14 @@ assign letter=K
   New-Item -ItemType Directory 'C:\ALYMAN' -Force | Out-Null
   [IO.File]::WriteAllText('C:\ALYMAN\settings.json', '{ "autoHeal": true }', $utf8)
   # the kit comes from Windows 10, as the shop's will
-  $text = [IO.File]::ReadAllText("$kit\kit.json"); [IO.File]::WriteAllText("$kit\kit.json", ($text -replace '"build": \d+', '"build": 19044'), $utf8)
+  $text = [IO.File]::ReadAllText("$kit\kit.json"); [IO.File]::WriteAllText("$kit\kit.json", ($text -replace '"build": \d+', '"build": 19044' -replace '(?i)"apps": \[', '$0 { "name": "SumatraPDF", "version": "3.6", "publisher": "Krzysztof Kowalczyk" },'), $utf8)
   Open "$kit\ALYMAN.exe"
   Check (WaitFor { Ask "!document.getElementById('kit-banner').hidden" } 30) 'the exe in the kit offers to set up the shop'
   Check (@(Links).Count -eq 0) "the copy in the kit puts no icon on the desktop: $(Links)"
   Press "document.getElementById('kit-restore')"
   $clock.Restart(); WaitJob 900; 'setting up took {0:N0} s' -f $clock.Elapsed.TotalSeconds
   Check ((JobText).Contains('المحل تركّب على')) 'the shop is set up'
+  Check ((JobText).Contains('كانوا عندك وبيرجعوا بكبسة وحدة') -and (JobText).Contains('SumatraPDF')) 'it says which program is missing here'
   Check (Same "$kit\ALYMAN.exe" 'C:\ALYMAN\ALYMAN.exe') 'the program is in its place'
   Check (([IO.File]::ReadAllText('C:\ALYMAN\settings.json')) -match 'false') 'its settings are the kit''s'
   Check (@(Get-ChildItem 'C:\ALYMAN\Backups' -Directory -Filter 'BeforeKit-*' | Get-ChildItem -Recurse -Filter settings.json).Count -eq 1) 'and the ones that were there are kept'
@@ -126,6 +127,7 @@ assign letter=K
   Start-Sleep 2
   Check (Ask "document.getElementById('kit-banner').hidden") 'the shop is set up there: no offer'
   Check (WaitFor { @(Links).Count -eq 1 -and @(Links)[0] -eq 'C:\ALYMAN\ALYMAN.exe' } 20) "one icon on the desktop, and it opens the program on C: $(Links)"
+  Check (WaitFor { Ask "!document.getElementById('prog-notice').hidden && document.getElementById('prog-notice-text').textContent.includes('SumatraPDF')" } 30) 'the first page reminds of the program that is missing'
   Check (([xml](schtasks /Query /TN 'ALYMAN TOOL' /XML | Out-String)).Task.Actions.Exec.Command.Trim('"') -eq 'C:\ALYMAN\ALYMAN.exe') 'it starts with Windows, from C:'
   Close 'C:\ALYMAN\ALYMAN.exe'
 }
