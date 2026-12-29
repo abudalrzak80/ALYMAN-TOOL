@@ -2,8 +2,9 @@ namespace Alyman.Core.Pc;
 
 /// <summary>What is known about a driver Windows refused (codes 48 and 52), and the PC settings that refuse drivers.</summary>
 /// <param name="SysFile">The driver's own file (e.g. "qcusbser.sys"); empty when not known.</param>
+/// <param name="ByPolicy">Windows wrote that its driver policy of 2026 stopped it (see Drivers\DriverPolicy).</param>
 public sealed record BlockedFacts(int Code, string Description, string Provider, string Version, string Inf, string SysFile,
-    bool? MemoryIntegrity, bool? Blocklist, bool? SecureBoot);
+    bool? MemoryIntegrity, bool? Blocklist, bool? SecureBoot, bool ByPolicy = false);
 
 /// <summary>
 /// The advice: which driver by name, why, the safe steps first (a newer signed driver), and only then the last resort
@@ -31,7 +32,7 @@ public static class BlockedDriver
         return string.Join(" · ", parts);
     }
 
-    /// <summary>The advice for code 48 or 52; null for any other code.</summary>
+    /// <summary>The advice for code 48 or 52, and for any driver the policy stopped; null for any other code.</summary>
     public static BlockedAdvice? Explain(BlockedFacts f)
     {
         ArgumentNullException.ThrowIfNull(f);
@@ -46,6 +47,10 @@ public static class BlockedDriver
         if (vendor) steps.Add("أو نزّل أحدث تعريف من موقع " + f.Provider.Trim() + " الرسمي، وحطه بخزنة اليمان");
         steps.Add("إذا هالجهاز مش لازم لشغلك (متل واجهة إنترنت الجوال)، تجاهله: باقي الأجهزة ما بتتأثر");
 
+        if (f.ByPolicy)
+            return new BlockedAdvice("سياسة ويندوز الجديدة وقّفت تعريف «" + name + "»" + tail,
+                "التعريف موقّع بالطريقة القديمة (من الشركة مش من مايكروسوفت) ومش على لائحة السماح تبع مايكروسوفت. الجوال والكابل ما فيهن شي",
+                steps, string.Empty, string.Empty);
         if (f.Code == 48)
         {
             string why = (f.MemoryIntegrity, f.Blocklist) switch

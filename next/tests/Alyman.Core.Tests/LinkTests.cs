@@ -177,6 +177,7 @@ public class LinkReportTests
         var f = new LinkFacts { Version = "1", Windows = "w" };
         Assert.Empty(LinkReport.Offers(f));
         Assert.Contains("ما في شي لازم", LinkReport.Text(f), StringComparison.Ordinal);
+        Assert.Contains("usb2ser.sys", LinkReport.Text(f with { OldDrivers = "رح تتوقف: MediaTek (usb2ser.sys)" }), StringComparison.Ordinal);
     }
 
     [Fact]

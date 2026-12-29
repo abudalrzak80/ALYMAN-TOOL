@@ -29,6 +29,8 @@ public sealed record LinkFacts
     public bool AdbReady { get; init; } = true;
     /// <summary>What is wrong with the weekly copy of the shop, in a few words; empty when nothing is.</summary>
     public string Backup { get; init; } = string.Empty;
+    /// <summary>Drivers that Windows' driver policy stops or will stop; empty when there are none.</summary>
+    public string OldDrivers { get; init; } = string.Empty;
     public IReadOnlyList<LinkPhone> Phones { get; init; } = [];
     public IReadOnlyList<DeviceProblem> Problems { get; init; } = [];
     public IReadOnlyList<NeededDriver> Needs { get; init; } = [];
@@ -156,6 +158,7 @@ public static class LinkReport
         if (f.MissingModes.Count > 0) L("أوضاع جوال تعريفها مو جاهز [modes]: " + string.Join("، ", f.MissingModes.Take(12).Select(m => Line(m, 50))) + (f.MissingModes.Count > 12 ? "، وكمان " + N(f.MissingModes.Count - 12) : string.Empty));
         if (f.Families.Count > 0) L("تعاريف شركات مو منصّبة (بتلزم بس إذا بدك تشتغل على جوالاتها): " + string.Join("، ", f.Families.Select(x => Line(x.Title, 50) + (x.CanInstall ? " [driver:" + x.Key + "]" : string.Empty))));
         if (!f.AdbReady) L("أدوات ADB و Fastboot مو موجودة [adb]");
+        if (f.OldDrivers.Length > 0) L("تعاريف موقّعة بالطريقة القديمة، " + Line(f.OldDrivers, 420) + " (البدائل الموقّعة من «جاهزية التفليش» بالبرنامج، بإيد الفنّي)");
         if (f.Backup.Length > 0) L("نسخة بيانات المحل: " + Line(f.Backup, 80) + " (من صفحة «نسخة المحل» بالبرنامج، بإيد الفنّي)");
 
         L("تعليق الكمبيوتر (آخر 7 أيام): " + (f.Stalls.Count == 0 ? "ولا مرة" : N(f.Stalls.Count) + " مرة، أطولها " + N(f.Stalls.WorstMs) + " ms، منها " + N(f.Stalls.WhileWorking) + " واليمان عم يشتغل"));

@@ -127,16 +127,20 @@ public sealed record CodePolicyFile(int Format, uint Options, string Version, IR
         }
 
         // later versions of the format add their parts after this, each behind its own number
-        if (format >= 3 && r.More && r.Int() == 3)
+        if (format >= 3)
         {
+            r.Part(3);
             for (int i = 0; i < fileCount; i++)
             {
                 files[i] = files[i] with { To = r.Version() };
                 for (int m = r.Count(); m > 0; m--) r.Text();
             }
             for (int i = 0; i < signerCount; i++) r.Skip(8);
-            if (format >= 4 && r.More && r.Int() == 4)
-                for (int i = 0; i < fileCount; i++) files[i] = files[i] with { InternalName = r.Text(), Description = r.Text(), Product = r.Text() };
+        }
+        if (format >= 4)
+        {
+            r.Part(4);
+            for (int i = 0; i < fileCount; i++) files[i] = files[i] with { InternalName = r.Text(), Description = r.Text(), Product = r.Text() };
         }
         return new CodePolicyFile(format, options, version, files, signers, scenarios);
     }
@@ -148,7 +152,10 @@ public sealed record CodePolicyFile(int Format, uint Options, string Version, IR
     {
         private int _at;
 
-        public bool More => bytes.Length - _at >= 4;
+        public void Part(int number)
+        {
+            if (Int() != number) throw new FormatException("ناقص الجزء " + number);
+        }
 
         private ReadOnlySpan<byte> Take(int n)
         {

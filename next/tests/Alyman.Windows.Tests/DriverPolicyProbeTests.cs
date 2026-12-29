@@ -22,12 +22,17 @@ public class DriverPolicyProbeTests(ITestOutputHelper output)
                 output.WriteLine($"  scenario {s.Value}: allowed {s.Allowed.Count} (with exceptions {s.Allowed.Count(a => a.Except.Count > 0)}), denied {s.Denied.Count}, files {s.Files.Count} ({string.Join(' ', s.Files.GroupBy(i => p.Files[i].Kind).Select(g => g.Key + "=" + g.Count()))})");
             foreach (var g in p.Signers.GroupBy(s => (s.WellKnown, Length: s.Root.Length / 2, Publisher: s.Publisher.Length > 0, Files: s.Files.Count > 0, Usages: string.Join('+', s.Usages))))
                 output.WriteLine($"  signers {g.Key}: {g.Count()} {(g.Key.WellKnown ? string.Join(' ', g.Select(s => s.Root)) : "")}");
-            if (Path.GetFileName(f).StartsWith("{784C4414", StringComparison.OrdinalIgnoreCase))
-            {
-                for (int i = 0; i < p.Signers.Count; i++)
-                    output.WriteLine($"S {i} {(p.Signers[i].WellKnown ? "K" : "T")} {p.Signers[i].Root} {string.Join('+', p.Signers[i].Usages)}");
-                foreach (var x in p.Files) output.WriteLine("F " + x.Hash);
-            }
+            if (!f.Contains(DriverPolicy.AuditId, StringComparison.OrdinalIgnoreCase)) continue;
+            // the list that comes with the program is the forecast on a Windows without the policy: say when Microsoft has a newer one, and what is in it
+            var own = DriverAllowList.From(p);
+            var shipped = DriverAllowList.Shipped;
+            Assert.True(own is { OfThisWindows: true, Certificates: > 300, Files: > 500 }, $"{own.Certificates} certificates, {own.Files} files");
+            var now = own.Lines().ToHashSet(StringComparer.Ordinal);
+            var then = shipped.Lines().ToHashSet(StringComparer.Ordinal);
+            output.WriteLine($"  the list: {own.Version} here, {shipped.Version} in the program; new {now.Except(then).Count()}, gone {then.Except(now).Count()}");
+            if (own.Version == shipped.Version) { Assert.Equal(then.Order(), now.Order()); continue; }
+            output.WriteLine("  Data/driver-allow.txt can be renewed:");
+            foreach (var line in own.Lines()) output.WriteLine(line);
         }
     }
 }

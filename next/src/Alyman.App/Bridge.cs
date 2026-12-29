@@ -50,6 +50,7 @@ internal sealed class Bridge : IDisposable
 
     /// <summary>«نسخة المحل الأسبوعية», given by the window once both exist.</summary>
     public WeeklyCopy? Weekly { private get; set; }
+    public PolicyWatch? Policy { private get; set; }
 
     /// <summary>«الربط مع Claude», given by the window once both exist.</summary>
     public ClaudeLink? Link { get; set; }
@@ -161,7 +162,7 @@ internal sealed class Bridge : IDisposable
                 "backup.choose" => await Task.Run(() => ChooseBackup(Str(args, "root")), ct).ConfigureAwait(false),
                 "backup.set" => await Task.Run(() => SwitchBackup(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var bk) && bk.ValueKind == JsonValueKind.True), ct).ConfigureAwait(false),
                 "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.KitTargets(), kits = ShopKitStore.Kits(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
-                "format.check" => await Task.Run(FormatStatus, ct).ConfigureAwait(false),
+                "format.check" => await Task.Run(() => FormatStatusAsync(ct), ct).ConfigureAwait(false),
                 "format.contents" => await Task.Run(() =>
                 {
                     using var activity = Doing.Begin("حساب ملفات قرص ويندوز");
@@ -187,7 +188,8 @@ internal sealed class Bridge : IDisposable
                 "phone.shell" => await ShellAsync(args, ct).ConfigureAwait(false),
                 "repair.list" => RepairTool.All,
                 "tools.list" => ToolsJson(),
-                "drivers.legacy" => await LegacyJsonAsync(ct).ConfigureAwait(false),
+                "drivers.policy" => await PolicyJsonAsync(ct).ConfigureAwait(false),
+                "policy.state" => ThePolicy().State(),
                 "jobs.list" => await Task.Run(() => JobsJson(args), ct).ConfigureAwait(false),
                 "jobs.edit" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Edit(f, Str(args, "id"), Str(args, "customer"), Str(args, "work"), Str(args, "price")))),
                 "jobs.remove" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
@@ -423,6 +425,7 @@ internal sealed class Bridge : IDisposable
             "modes.prepare" => arg.Length == 0 || Alyman.Core.Devices.ModeDrivers.Find(arg) is not null
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
+            "policy.prepare" => (log, ct) => DriverPolicyStore.PrepareAsync(_stationRoot, log, ct),
             // a phone that left before it could be given a driver: its driver is put in Windows for the next time
             "modes.stage" => ModeDriverStore.IsHardwareId(arg)
                 ? (log, ct) => ModeDriverStore.StageOneAsync(_stationRoot, arg, log, ct)
@@ -581,11 +584,14 @@ internal sealed class Bridge : IDisposable
         ?? throw new BridgeException("النسخة مش موجودة: حدّث القائمة");
 
     /// <summary>Whether this PC can take Windows 11 Pro, the disk map, and what to do in which order.</summary>
-    private object FormatStatus()
+    private async Task<object> FormatStatusAsync(CancellationToken ct)
     {
         using var activity = Doing.Begin("فحص الجاهزية لويندوز 11 برو");
+        var drivers = Task.Run(() => DriverPolicyStore.ReportAsync(_stationRoot, ct), ct);
         var f = FormatCheck.Read();
         var rows = FormatPlan.Evaluate(f);
+        try { rows = [.. rows, FormatPlan.OldDrivers((await drivers.ConfigureAwait(false)).Drivers)]; }
+        catch (InvalidOperationException e) { AppLog.Warn("فحص الجاهزية: " + e.Message); }
         foreach (var url in new[] { FormatPlan.MediaUrl, FormatPlan.IntelUrl, FormatPlan.AmdUrl }) _openable["url|" + url] = 0;
         return new
         {
@@ -797,28 +803,26 @@ internal sealed class Bridge : IDisposable
 
     private static object Empty(object _) => new { };
 
-    /// <summary>The phone drivers in the store judged for the Windows 11 kernel trust change (read-only).</summary>
-    private async Task<object> LegacyJsonAsync(CancellationToken ct)
+    private PolicyWatch ThePolicy() => Policy ?? throw new BridgeException("مو جاهز بعد");
+
+    /// <summary>Where this Windows stands with Microsoft's driver policy, and every driver judged by it (read-only).</summary>
+    private async Task<object> PolicyJsonAsync(CancellationToken ct)
     {
-        var drivers = await LegacyDriverScan.ScanAsync(ct).ConfigureAwait(false);
+        var r = await DriverPolicyStore.ReportAsync(_stationRoot, ct).ConfigureAwait(false);
+        ThePolicy().Show(r);
         var win = await Task.Run(WindowsReadiness.Read, ct).ConfigureAwait(false);
-        var policy = Alyman.Core.Drivers.LegacyDrivers.Policy(win.Build);
-        int old = drivers.Count(d => d.Trust is Alyman.Core.Drivers.DriverTrust.CrossSigned or Alyman.Core.Drivers.DriverTrust.NotSigned);
+        var (title, words) = Alyman.Core.Drivers.DriverPolicy.Say(r.Look.Mode, r.Look.Began, r.Memory, DateTime.UtcNow);
+        _openable["url|" + Alyman.Core.Drivers.DriverPolicy.Page] = 0;
         return new
         {
-            windows = FlashReadiness.Name(win), policy.Applies, policy.Words,
-            plan = Alyman.Core.Drivers.LegacyDrivers.Plan(policy.Applies, old),
-            counts = new
+            windows = FlashReadiness.Name(win), mode = r.Look.Mode.ToString(), title, words, page = Alyman.Core.Drivers.DriverPolicy.Page,
+            list = new { r.Look.List.Version, r.Look.List.Day, own = r.Look.List.OfThisWindows },
+            open = r.Drivers.Count(d => d.Risk && d.Missing.Count > 0),
+            drivers = r.Drivers.Select(d => new
             {
-                microsoft = drivers.Count(d => d.Trust == Alyman.Core.Drivers.DriverTrust.Microsoft),
-                windowsDriver = drivers.Count(d => d.Trust == Alyman.Core.Drivers.DriverTrust.WindowsDriver),
-                old,
-            },
-            drivers = drivers.Select(d =>
-            {
-                string url = d.FirstHardwareId.Length > 0 ? AutoHeal.CatalogUrl(d.FirstHardwareId) : string.Empty;
-                if (url.Length > 0) _openable["url|" + url] = 0;
-                return new { d.Published, d.Provider, d.Version, cls = d.ClassName, d.Files, trust = d.Trust.ToString(), d.Signer, d.Alternative, catalog = url };
+                d.Published, d.Provider, d.Version, cls = d.ClassName, d.Phone, d.Loose, d.Files, d.Signer, d.Name, d.Risk, d.Recorded,
+                fate = d.Fate.ToString(), word = Alyman.Core.Drivers.DriverPolicy.Word(d.Fate, r.Look.Mode), d.Replacement, d.Covered,
+                missing = d.Missing.Take(12).Select(i => Alyman.Core.Devices.PhoneModes.Identify(i)?.Label ?? i).Distinct().Take(6).ToList(), missingCount = d.Missing.Count,
             }).ToList(),
         };
     }

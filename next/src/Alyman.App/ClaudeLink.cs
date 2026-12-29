@@ -354,13 +354,14 @@ internal sealed class ClaudeLink : IDisposable
         var adb = Read("أدوات ADB", true, async () => (await AdbClient.LocateAsync(_station, ct).ConfigureAwait(false)).AdbPath is not null);
         // its title only: the words name the technician's disk
         var backup = Read("نسخة المحل", string.Empty, Now(() => ShopBackupStore.State(_station) is { Level: not (BackupLevel.Good or BackupLevel.Off) } s ? s.Title : string.Empty));
+        var old = Read("سياسة ويندوز للتعاريف", string.Empty, async () => await DriverPolicyStore.ReportAsync(_station, ct).ConfigureAwait(false) is var p ? Alyman.Core.Drivers.DriverPolicy.Fact(p.Look.Mode, p.Drivers) : string.Empty);
         var logs = Read<(IReadOnlyList<LogNote>, (int, long, int))>("سجل اليمان", ([], default), Now(Logs));
 
         var (notes, stalls) = await logs.ConfigureAwait(false);
         return new LinkFacts
         {
             Version = AppUpdate.Current.ToString(3), Windows = await windows.ConfigureAwait(false), UpdateWords = _host.Updates.LastWords, UpdateReady = _host.Updates.ReadyVersion,
-            AutoHeal = AppSettings.Read(_station).AutoHeal != false, FlashTools = ToolLauncher.IsQuiet ? ToolLauncher.Names : [], Job = _host.Job(), AdbReady = await adb.ConfigureAwait(false), Backup = await backup.ConfigureAwait(false),
+            AutoHeal = AppSettings.Read(_station).AutoHeal != false, FlashTools = ToolLauncher.IsQuiet ? ToolLauncher.Names : [], Job = _host.Job(), AdbReady = await adb.ConfigureAwait(false), Backup = await backup.ConfigureAwait(false), OldDrivers = await old.ConfigureAwait(false),
             Phones = await phones.ConfigureAwait(false), Problems = await problems.ConfigureAwait(false), Needs = await needs.ConfigureAwait(false), Swaps = await swaps.ConfigureAwait(false),
             MissingModes = await modes.ConfigureAwait(false), Families = await families.ConfigureAwait(false), Stalls = stalls, Notes = notes, Unread = unread.ToList(),
         };

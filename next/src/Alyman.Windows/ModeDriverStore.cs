@@ -75,7 +75,13 @@ public static partial class ModeDriverStore
             if (fromPc) await Task.Run(() => LocalDrivers.Learn(stationRoot, worked, log, ct), ct).ConfigureAwait(false);
             return (WebOutcome.Fixed, fromVault ? "من خزنة اليمان" : fromPc ? "من أداة على الكمبيوتر" : "من مجلد Drivers");
         }
-        if (!web) return (WebOutcome.Offline, string.Empty);
+        return web ? await AddSignedAsync(stationRoot, hardwareId, log, ct).ConfigureAwait(false) : (WebOutcome.Offline, string.Empty);
+    }
+
+    /// <summary>The same from the internet only: a package signed by Microsoft, from the chip maker, Microsoft's library, Google or the phone maker.</summary>
+    public static async Task<(WebOutcome Outcome, string Source)> AddSignedAsync(string stationRoot, string hardwareId, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(log);
         // Unisoc / Rockchip: Microsoft signed their drivers but has them in no library, so asking it first is only a wait
         if (SignedPackages.For([hardwareId]) is { } package
             && await SignedPackageStore.StageAsync(stationRoot, package, [hardwareId], log, ct).ConfigureAwait(false) == WebOutcome.Fixed)

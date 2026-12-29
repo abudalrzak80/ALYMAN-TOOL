@@ -60,6 +60,7 @@
         </div>
       </header>
       <div class="banner warn" id="bk-notice" hidden><span id="bk-notice-text"></span><span class="actions"><button id="bk-notice-go" class="link">نسخة المحل</button><button id="bk-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
+      <div class="banner warn" id="policy-notice" hidden><span id="policy-notice-text"></span><span class="actions"><button id="policy-notice-go" class="link">الحل</button><button id="policy-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner warn" id="sys-notice" hidden><span id="sys-notice-text"></span><span class="actions"><button id="sys-notice-go" class="link">التفاصيل</button><button id="sys-notice-x" class="link" aria-label="إخفاء">✕</button></span></div>
       <div class="banner bad" id="usb-fail" hidden>في جهاز USB موصول ويندوز ما قدر يقرأه أبداً (Device Descriptor Request Failed). هاد غالباً من <b>الكابل أو المنفذ</b>: بدّل الكابل بكابل بيانات أصلي، أو جرّب منفذ خلفي مباشر.</div>
       <div class="banner quiet" id="quiet" hidden></div>
@@ -220,9 +221,9 @@
       <div class="pane" data-pane="ready" hidden>
       <h2 class="section">جاهزية ويندوز للتفليش</h2>
       <div id="pc-ready" class="list"></div>
-      <div class="card-head" style="margin-top:22px"><h2 class="section" style="margin:0">التعاريف القديمة وويندوز 11</h2><button id="legacy-run" class="primary">افحص التعاريف</button></div>
-      <p class="muted">ويندوز 11 (من تحديث نيسان 2026) عم يوقّف الثقة بالتعاريف الموقّعة بالطريقة القديمة (cross-signed)، ومنها كتير من تعاريف التفليش. هالفحص <b>قراءة بس</b>: بيقلّك أي تعريف جوال حديث، وأي واحد قديم، وشو بديله.</p>
-      <div id="legacy"></div>
+      <div class="card-head" style="margin-top:22px"><h2 class="section" style="margin:0">إنذار التعاريف القديمة (سياسة ويندوز 11)</h2><div class="actions"><button id="policy-prepare" class="primary" hidden>جهّز البدائل الموقّعة</button><button id="policy-run" class="primary">افحص التعاريف</button></div></div>
+      <p class="muted">من سنة 2026 ويندوز 11 عم يوقّف التعاريف الموقّعة من الشركات بالطريقة القديمة، ومنها كتير من تعاريف التفليش والدونغلات. هون بتعرف <b>بالاسم</b> مين رح يوقف قبل ما يوقف، حسب لائحة مايكروسوفت نفسها. وعلى ويندوز 11 البرنامج بيراقب لحاله وبيعطيك إشعار.</p>
+      <div id="policy"></div>
       </div>
       <div class="pane" data-pane="tools" hidden>
       <h2 class="section">أدوات الإصلاح</h2>

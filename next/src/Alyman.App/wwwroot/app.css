@@ -55,6 +55,7 @@ html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--text); font: 14px/1.65 "Segoe UI", Tahoma, Arial, sans-serif; }
 button { font: inherit; cursor: pointer; }
 bdi { unicode-bidi: isolate; direction: ltr; }
+bdi.rtl { direction: rtl; }
 [hidden] { display: none !important; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -237,6 +238,10 @@ h2.section::before, .section-head h2::before { content: ""; width: 4px; height: 
 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 16px; box-shadow: var(--shadow); }
 .card::before { content: ""; position: absolute; inset-inline: 18px; top: -1px; height: 1px; background: linear-gradient(to left, rgba(212, 175, 55, 0), var(--gold-edge), rgba(212, 175, 55, 0)); }
 .card.flat { margin-top: 0; }
+.policy-card { margin-bottom: 14px; }
+.policy-card .hint { margin-top: 12px; }
+#policy details { margin-top: 14px; }
+#policy details > .list { margin-top: 10px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .card-head h2 { margin: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }

@@ -61,11 +61,13 @@ public static class PcInfo
         }
         if (bad.Count == 0) return bad;
         var rows = bad.Select(p => p with { Minor = MinorOf(p.InstanceId, p.Name, p.Code, DeviceProps.CompatibleIds(p.InstanceId), working) }).ToList();
-        // a refused driver (48, 52): which one, by name and file, and why on this PC
-        if (rows.Any(p => p.Code is 48 or 52 && p.Minor is null))
+        // a refused driver: which one, by name and file, and why on this PC. A driver the policy stops may show as "did not load" too
+        bool policy = DriverPolicyStore.Build() >= Alyman.Core.Drivers.DriverPolicy.FirstBuild;
+        bool Refused(DeviceProblem p) => p.Minor is null && (p.Code is 48 or 52 || policy && p.Code is 10 or 31 or 37 or 39);
+        if (rows.Any(Refused))
         {
             var win = WindowsReadiness.Read();
-            rows = rows.Select(p => p.Code is 48 or 52 && p.Minor is null ? p with { Blocked = BlockedFor(p, win) } : p).ToList();
+            rows = rows.Select(p => Refused(p) ? p with { Blocked = BlockedFor(p, win) } : p).ToList();
         }
         return rows;
     }
@@ -75,7 +77,7 @@ public static class PcInfo
         var b = DeviceProps.Binding(p.InstanceId, p.Code);
         string file = DeviceProps.ServiceFile(DeviceProps.Service(p.InstanceId));
         return BlockedDriver.Explain(new BlockedFacts(p.Code, b?.Description ?? p.Name, b?.Provider ?? string.Empty, b?.Version ?? string.Empty,
-            b?.Inf ?? string.Empty, file, win.MemoryIntegrity, win.VulnerableDriverBlocklist, win.SecureBoot));
+            b?.Inf ?? string.Empty, file, win.MemoryIntegrity, win.VulnerableDriverBlocklist, win.SecureBoot, DriverPolicyStore.Stopped(file)));
     }
 
     /// <summary>Why this device's mark does not matter, or null (it is a real problem). See <see cref="DeviceProblem.Triage"/>.</summary>

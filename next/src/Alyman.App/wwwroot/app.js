@@ -16,7 +16,7 @@
       else if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
       else el.setAttribute(k, v === true ? '' : String(v));
     }
-    for (const k of kids.flat()) {
+    for (const k of kids.flat(Infinity)) {
       if (k === null || k === undefined || k === false) continue;
       el.append(k instanceof Node ? k : document.createTextNode(String(k)));
     }
@@ -1096,40 +1096,67 @@
         h('div', null, b.lastResort), h('div', { class: 'b-cost' }, '⚠ ' + b.lastResortCost)) : null);
   }
 
-  // ---------- old (cross-signed) drivers and Windows 11 ----------
-  const TRUST = { CrossSigned: ['warn', 'قديم (cross-signed)'], NotSigned: ['bad', 'غير موقّع'], WindowsDriver: ['ok', 'بيستعمل تعريف ويندوز'], Microsoft: ['ok', 'حديث (مايكروسوفت)'] };
-  async function loadLegacy() {
-    const btn = $('legacy-run'); btn.disabled = true;
-    fill($('legacy'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ مخزن التعاريف…'));
+  // ---------- old drivers and Windows' driver policy ----------
+  const FATE = { Stopped: 'bad', WillStop: 'bad', NotSigned: 'warn', Unread: 'warn', Listed: 'ok', Microsoft: 'ok', Windows: 'ok' };
+  const MODE = { NotHere: ['ok', 'توقّع لويندوز 11'], NotYet: ['ok', 'مش مفعّلة'], Evaluation: ['warn', 'وضع التقييم'], Enforced: ['bad', 'مفعّلة'] };
+  function policyRow(d) {
+    const no = d.missing.length ? ['ما في لهلّق بديل موقّع لـ: ', d.missing.map((m, i) => [i ? '، ' : '', h('bdi', null, m)]), d.missingCount > d.missing.length ? ' وغيرهن' : ''] : null;
+    return h('div', { class: 'row' }, h('span', { class: 'dot ' + (d.risk && d.replacement && !d.missing.length ? 'warn' : FATE[d.fate] || 'warn') }),
+      h('div', { class: 'body' },
+        h('div', { class: 'title' }, ltr(d.name), d.loose ? ' · جابه برنامج' : [' · ', ltr(d.cls)]),
+        h('div', { class: 'sub' }, ltr([d.published, d.version ? 'v' + d.version : '', d.files.join(', ')].filter(Boolean).join(' · ')), d.signer && d.signer !== d.name ? ['  ·  موقّع من ', ltr(d.signer)] : null),
+        d.recorded ? h('div', { class: 'hint' }, 'ويندوز نفسه سجّل إنه مخالف للسياسة') : null,
+        d.replacement ? h('div', { class: 'hint' }, 'بديله الموقّع موجود بويندوز: ', ltr(d.replacement)) : null,
+        d.risk && no ? h('div', { class: 'hint' }, no) : null,
+        d.risk && !d.phone ? h('div', { class: 'hint' }, 'مو تعريف جوال: بديله نسخة أحدث من موقع الشركة أو البرنامج يلي جابه') : null),
+      chip(FATE[d.fate] || 'warn', d.word));
+  }
+  async function loadPolicy() {
+    const btn = $('policy-run'); btn.disabled = true;
+    fill($('policy'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ التعاريف ولائحة مايكروسوفت…'));
     try {
-      const r = await call('drivers.legacy');
-      const old = r.drivers.filter((d) => d.trust === 'CrossSigned' || d.trust === 'NotSigned');
-      const rest = r.drivers.filter((d) => !(d.trust === 'CrossSigned' || d.trust === 'NotSigned'));
-      const row = (d) => {
-        const [k, t] = TRUST[d.trust] || TRUST.NotSigned;
-        return h('div', { class: 'row' }, h('span', { class: 'dot ' + k }),
-          h('div', { class: 'body' },
-            h('div', { class: 'title' }, ltr(d.provider || d.published), ' · ', ltr(d.cls)),
-            h('div', { class: 'sub' }, ltr([d.published, d.version ? 'v' + d.version : '', d.files.join(', '), d.signer ? 'موقّع من: ' + d.signer : ''].filter(Boolean).join(' · '))),
-            d.alternative ? h('div', { class: 'hint' }, 'في بديل حديث بالنظام: ', ltr(d.alternative)) : null,
-            !d.alternative && (d.trust === 'CrossSigned' || d.trust === 'NotSigned') && d.catalog ? h('div', { class: 'actions' },
-              h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: d.catalog }).catch((e) => toast(e.message)) } }, 'دوّر على نسخة حديثة بمكتبة مايكروسوفت')) : null),
-          chip(k, t));
-      };
-      fill($('legacy'),
-        h('div', { class: 'card flat' },
+      const r = await call('drivers.policy');
+      const of = (...f) => r.drivers.filter((d) => f.includes(d.fate));
+      const risk = r.drivers.filter((d) => d.risk), listed = of('Listed'), odd = of('NotSigned', 'Unread'), good = of('Microsoft', 'Windows');
+      const ready = risk.filter((d) => d.replacement && !d.missing.length).length;
+      const group = (title, list, open) => list.length ? h('details', open ? { open: '' } : null, h('summary', null, title + ' (' + list.length + ')'), h('div', { class: 'list' }, list.map(policyRow))) : null;
+      const [kind, word] = MODE[r.mode] || MODE.NotYet;
+      $('policy-prepare').hidden = !r.open;
+      fill($('policy'),
+        h('div', { class: 'card flat policy-card' },
+          h('div', { class: 'card-head' }, h('b', null, r.title), chip(kind, word)),
+          h('p', { class: 'muted' }, r.words),
           h('div', { class: 'grid' },
-            h('div', { class: 'kv' }, h('span', null, 'ويندوز'), h('b', null, ltr(r.windows))),
-            h('div', { class: 'kv' }, h('span', null, 'حديث أو تعريف ويندوز'), h('b', null, r.counts.microsoft + r.counts.windowsDriver)),
-            h('div', { class: 'kv' }, h('span', null, 'قديم أو غير موقّع'), h('b', { class: r.counts.old ? 'bad-text' : null }, r.counts.old))),
-          h('div', { class: 'hint' }, r.words),
-          h('ol', { class: 'plan' }, r.plan.map((p) => h('li', null, p)))),
-        old.length ? [h('h3', { class: 'section' }, 'قديمة (' + old.length + ')'), h('div', { class: 'list' }, old.map(row))] : null,
-        rest.length ? h('details', null, h('summary', null, 'الحديثة (' + rest.length + ')'), h('div', { class: 'list' }, rest.map(row))) : null);
-    } catch (e) { fill($('legacy'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message)); }
+            h('div', { class: 'kv' }, h('span', null, r.mode === 'Enforced' ? 'ما بتشتغل' : 'رح توقف'), h('b', { class: risk.length ? 'bad-text' : null }, risk.length)),
+            h('div', { class: 'kv' }, h('span', null, 'بديلها الموقّع جاهز'), h('b', null, ready)),
+            h('div', { class: 'kv' }, h('span', null, 'قديمة ومسموحة'), h('b', null, listed.length))),
+          risk.length ? h('ol', { class: 'plan' },
+            r.open ? h('li', null, 'اكبس «جهّز البدائل الموقّعة»: بينجاب لكل وضع جوال تعريف موقّع من مايكروسوفت، والقديم بيضل مكانه') : null,
+            risk.some((d) => !d.phone) ? h('li', null, 'الدونغلات والبرامج: نزّل أحدث نسخة من موقع الشركة صاحبتها') : null,
+            h('li', null, 'لا تطفّي حماية ويندوز لتمشّي تعريف قديم: هيك الكمبيوتر كله بيصير مكشوف')) : null,
+          h('div', { class: 'hint' }, 'هالكمبيوتر: ', h('bdi', { dir: 'rtl', class: 'rtl' }, r.windows), '. ', r.list.own ? 'الحكم من لائحة هالويندوز نفسه (' : 'الحكم من لائحة مايكروسوفت يلي مع البرنامج (', ltr(r.list.version + (r.list.day ? ' · ' + r.list.day : '')), ')  ',
+            h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: r.page }).catch((e) => toast(e.message)) } }, 'صفحة مايكروسوفت عن السياسة'))),
+        risk.length ? h('div', { class: 'list' }, risk.map(policyRow)) : h('div', { class: 'empty' }, h('b', null, 'ولا تعريف عندك بيوقف'), 'كل تعاريفك موقّعة من مايكروسوفت أو على لائحة السماح تبعها'),
+        group('ما انقرأت أو بلا توقيع', odd, true), group('قديمة، بس على لائحة السماح: بتكمّل', listed), group('الحديثة وتعاريف ويندوز', good));
+    } catch (e) { fill($('policy'), h('div', { class: 'empty' }, h('b', null, 'تعذّر الفحص'), e.message)); }
     btn.disabled = false;
   }
-  $('legacy-run').addEventListener('click', loadLegacy);
+  $('policy-run').addEventListener('click', loadPolicy);
+  $('policy-prepare').addEventListener('click', () => startJob('policy.prepare', '', 'تجهيز البدائل الموقّعة', loadPolicy));
+  // on the first page only when something has to be done now or soon; put off for a week by its ✕
+  function tellPolicy(s) {
+    let later = 0;
+    try { later = Number(localStorage.getItem('policy-later')) || 0; } catch (_) { /* it is said again, that is all */ }
+    $('policy-notice-text').textContent = s.words;
+    $('policy-notice').hidden = !s.words || (later > Date.now() - 7 * 864e5 && later <= Date.now());
+  }
+  $('policy-notice-x').addEventListener('click', () => {
+    $('policy-notice').hidden = true;
+    try { localStorage.setItem('policy-later', String(Date.now())); } catch (_) { /* only until the next start */ }
+  });
+  $('policy-notice-go').addEventListener('click', () => { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); });
+  onEvent('policy', tellPolicy);
+  setTimeout(() => call('policy.state').then(tellPolicy).catch(() => {}), 4500);
 
   async function runPc() {
     loadReadiness();
@@ -1500,18 +1527,23 @@
         case 'page.ready': return ok({ autoHeal: null, job: null });
         case 'settings.set': return ok({});
         case 'tools.list': return ok(Mock.tools);
-        case 'drivers.legacy': return ok({ windows: 'ويندوز 10 (build 19044.7943)', applies: false,
-          words: 'على هالويندوز السياسة ما بتنطبق. التعاريف القديمة بتضل تشتغل. بتنطبق بس إذا انتقلت لويندوز 11',
-          plan: ['التعاريف القديمة تحت: لكل وحدة إلها بديل حديث (موقّع من مايكروسوفت) استعمل البديل، ولغير هيك دوّر بمكتبة مايكروسوفت',
-            'إذا انتقلت لويندوز 11: بأول أيام بعد تنصيب ويندوز 11، وصّل الجوالات بالأوضاع يلي بتشتغل عليها (BROM، Preloader، EDL، Download، SPD) حتى تنحمّل تعاريفها، وبعدها شغّل فحص هالصفحة مرة تانية',
-            'إذا تعريف قديم انمنع بعد التفعيل (رمز 48 أو 52): صفحة «الأعطال» بتقلّك مين هو وشو البديل. وما في داعي تطفي حمايات ويندوز كحل عام',
-            'حقيبة نقل المحل بتاخد كل هالتعاريف معك، والبرنامج بيرجّعها بعد الفرمت'],
-          counts: { microsoft: 6, windowsDriver: 3, old: 2 },
-          drivers: [
-            { published: 'oem17.inf', provider: 'MediaTek Inc.', version: '3.0.1512.0', cls: 'Ports (COM)', files: ['usb2ser.sys'], trust: 'CrossSigned', signer: 'MediaTek Inc.', alternative: '', catalog: 'https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_0E8D%26PID_0003' },
-            { published: 'oem31.inf', provider: 'Spreadtrum', version: '4.20.42.134', cls: 'Ports (COM)', files: ['sprdvcom.sys'], trust: 'CrossSigned', signer: 'Spreadtrum Communications Inc.', alternative: 'oem44.inf (UNISOC 4.20.48.1)', catalog: '' },
-            { published: 'oem23.inf', provider: 'Qualcomm Incorporated', version: '2.1.2.2', cls: 'Ports (COM)', files: ['qcusbser.sys'], trust: 'Microsoft', signer: 'Microsoft Windows Hardware Compatibility Publisher', alternative: '', catalog: '' },
-            { published: 'oem9.inf', provider: 'Xiaomi', version: '1.0.0.0', cls: 'Android ADB', files: ['WinUSB.sys'], trust: 'WindowsDriver', signer: 'Xiaomi Inc.', alternative: '', catalog: '' }] });
+        case 'policy.state': return ok({ words: location.hash === '#policy-on' ? 'ويندوز وقّف تعريفين من النوع القديم: MediaTek Inc.، Spreadtrum' : '' });
+        case 'drivers.policy': {
+          const on = location.hash === '#policy-on', here = on || location.hash === '#policy-watch', stop = on ? 'ما بيشتغل' : here ? 'رح يوقف' : 'بيوقف على ويندوز 11';
+          const d = (published, provider, version, cls, files, signer, fate, word, more) => Object.assign({ published, provider, version, cls, phone: true, loose: false, files, signer, name: provider || files[0], risk: fate === 'WillStop' || fate === 'Stopped', recorded: false, fate, word, replacement: '', covered: 0, missing: [], missingCount: 0 }, more);
+          return ok({ windows: here ? 'ويندوز 11 (build 26200.7019)' : 'ويندوز 10 (build 19044.7943)', mode: on ? 'Enforced' : here ? 'Evaluation' : 'NotHere', page: 'https://support.microsoft.com/', open: 1,
+            title: on ? 'مفعّلة: ويندوز عم يوقّف التعاريف القديمة' : here ? 'وضع التقييم: ويندوز عم يراقب وما عم يوقّف' : 'ما بتنطبق على هالويندوز',
+            words: on ? 'أي تعريف قديم مش على لائحة مايكروسوفت ما عاد يشتغل. الحل الصح تعريف أحدث موقّع من مايكروسوفت، مش إطفاء الحماية'
+              : here ? 'بلّشت 2026/12/11. بتتفعّل بعد 30 يوم على الأقل و250 ساعة شغل و3 إقلاعات بلا ولا تعريف مخالف، يعني مو قبل 2027/01/10. وكل ما اشتغل تعريف مخالف بيرجع عدّاد الساعات والإقلاعات من الصفر'
+              : 'السياسة بتوصل بس لويندوز 11 (24H2 وأحدث). هون كل التعاريف بتضل تشتغل، والنتيجة تحت توقّع: شو بيصير فيهن إذا نقلت لويندوز 11',
+            list: { version: '10.29480.0.0', day: here ? '' : '2026-12-29', own: here },
+            drivers: [
+              d('oem17.inf', 'MediaTek Inc.', '3.0.1512.0', 'Ports (COM)', ['usb2ser.sys'], 'MediaTek Inc.', on ? 'Stopped' : 'WillStop', on ? 'وقّفه ويندوز' : stop, { missing: ['MediaTek BROM', 'MediaTek Preloader'], missingCount: 2, recorded: here }),
+              d('oem31.inf', 'Spreadtrum', '4.20.42.134', 'Ports (COM)', ['sprdvcom.sys'], 'Spreadtrum Communications Inc.', 'WillStop', stop, { replacement: 'oem44.inf (UNISOC 4.20.48.1)', covered: 3 }),
+              d('BoxDongle', 'Example Dongle Ltd.', '', 'برنامج', ['boxdongle.sys'], 'Example Dongle Ltd.', 'WillStop', stop, { phone: false, loose: true }),
+              d('oem12.inf', 'libusb-win32', '1.2.6.0', 'libusb-win32', ['libusb0.sys'], 'Travis Lee Robinson', 'Listed', 'قديم، وعلى لائحة السماح'),
+              d('oem23.inf', 'Qualcomm Incorporated', '2.1.2.2', 'Ports (COM)', ['qcusbser.sys'], 'Microsoft Windows Hardware Compatibility Publisher', 'Microsoft', 'موقّع من مايكروسوفت'),
+              d('oem9.inf', 'Xiaomi', '1.0.0.0', 'Android ADB', ['WinUSB.sys'], 'Xiaomi Inc.', 'Windows', 'بيستعمل تعريف ويندوز')] }); }
         case 'jobs.list': return ok({ count: 3, notice: location.hash === '#notice' ? 'سجل الزبائن كان معطوب (متل انقطاع الكهربا)، ورجّعت آخر نسخة سليمة منه. المعطوب محفوظ: visits-damaged-20261225.json' : null, visits: [
           { id: 'v1', start: '2026-12-19T15:42:00', device: 'Samsung SM-A546E', modes: ['MTP / ADB / Modem', 'Download (Odin)'], done: ['فتح Chimera Tool'], open: true, customer: '', work: '', price: '' },
           { id: 'v2', start: '2026-12-19T13:10:00', device: 'Xiaomi', modes: ['MTP / ADB', 'EDL 9008'], done: ['إصلاح تعريف ✔', 'فتح UnlockTool'], open: false, customer: 'أبو محمد', work: 'سوفت + فك حساب', price: '400 TL' },
@@ -1626,6 +1658,7 @@
   if (location.hash === '#pc') show('pc');
   if (location.hash === '#format') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'format'); }
   if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
+  if (location.hash.startsWith('#policy') && location.hash !== '#policy-on') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); }
   if (location.hash === '#about') show('about');
   if (location.hash === '#backup' || location.hash === '#backup-none') show('backup');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
