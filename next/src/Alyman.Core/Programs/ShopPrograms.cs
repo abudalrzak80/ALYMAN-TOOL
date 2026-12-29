@@ -149,6 +149,18 @@ public static partial class ShopPrograms
         return parts.Count switch { 0 => new Version(0, 0), 1 => new Version(parts[0], 0), 2 => new Version(parts[0], parts[1]), 3 => new Version(parts[0], parts[1], parts[2]), _ => new Version(parts[0], parts[1], parts[2], parts[3]) };
     }
 
+    [GeneratedRegex(@"\d+(\.\d+){2,3}", RegexOptions.CultureInvariant)]
+    private static partial Regex LongNumber();
+    [GeneratedRegex(@"\d+(\.\d+)+", RegexOptions.CultureInvariant)]
+    private static partial Regex AnyNumber();
+
+    /// <summary>The version as people know it: ".NET 10.0.16" calls itself 80.64.63230 when Visual Studio brought it, and AnyDesk "ad 9.8.6".</summary>
+    public static string Shown(InstalledApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return LongNumber().Match(app.Name) is { Success: true } n ? n.Value : AnyNumber().Match(app.Version) is { Success: true } v ? v.Value : app.Version;
+    }
+
     public static ProgramState State(ProgramPart part, IEnumerable<InstalledApp> apps)
     {
         ArgumentNullException.ThrowIfNull(part);
@@ -173,7 +185,7 @@ public static partial class ShopPrograms
         {
             var state = State(p, apps, netFx3);
             bool had = state == ProgramState.Missing && p.Id != NetFx3 && p.Parts.Any(x => Installed(x, before) is not null);
-            string version = state == ProgramState.Missing ? string.Empty : p.Parts.Select(x => Installed(x, apps)?.Version).Where(v => v is not null).MinBy(Number) ?? string.Empty;
+            string version = state == ProgramState.Missing ? string.Empty : p.Parts.Select(x => Installed(x, apps)).OfType<InstalledApp>().Select(Shown).MinBy(Number) ?? string.Empty;
             return new ProgramRow(p, state, version, had, state != ProgramState.Here && (p.Usual || had));
         }).ToList();
     }

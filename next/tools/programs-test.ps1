@@ -29,7 +29,7 @@ try {
   Open $app
   Tab
   Check ((Ask "document.querySelectorAll('#prog-list .row[data-id]').length") -ge 25) 'every program of the catalogue is there'
-  Check ((Row 'net10').Contains('منصّب') -and -not (Row 'net10').Contains('مش')) "what is installed is seen: $((Row 'net10') -replace '\s+', ' ')"
+  Check ((Row 'net10').Contains('منصّب 10.0.') -and -not (Row 'net10').Contains('مش')) "what is installed is seen: $((Row 'net10') -replace '\s+', ' ')"
   Check ((Row 'vc2015').Contains('ناقص')) "one half of it is not enough: $((Row 'vc2015') -replace '\s+', ' ')"
   Check ((Row 'vc2005').Contains('ناقص')) 'what flashing tools need and is not there is seen'
   Check ((Chosen) -match 'vc2005' -and (Chosen) -notmatch 'anydesk|teamviewer|ultraviewer') "the basics are chosen, remote access is not: $(Chosen)"

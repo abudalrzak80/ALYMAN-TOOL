@@ -206,6 +206,14 @@ public class ShopProgramsTests
 {
     private static InstalledApp App(string name, string version = "1.0", string publisher = "", string site = "") => new(name, version, publisher, site);
 
+    [Theory]
+    [InlineData("Microsoft Windows Desktop Runtime - 10.0.16 (x64)", "80.64.63230", "10.0.16")]
+    [InlineData("AnyDesk", "ad 9.8.6", "9.8.6")]
+    [InlineData("7-Zip 26.06 (x64)", "26.06", "26.06")]
+    [InlineData("Microsoft Visual C++ 2010  x64 Redistributable - 10.0.40219", "10.0.40219", "10.0.40219")]
+    [InlineData("iTunes", "", "")]
+    public void A_version_is_shown_as_people_know_it(string name, string version, string shown) => Assert.Equal(shown, ShopPrograms.Shown(App(name, version)));
+
     [Fact]
     public void After_a_format_the_first_page_names_what_is_missing()
     {
