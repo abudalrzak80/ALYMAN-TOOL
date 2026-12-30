@@ -41,14 +41,7 @@ internal sealed class PolicyWatch : IDisposable
         try
         {
             _log = new EventLogWatcher(new EventLogQuery(DriverPolicy.LogName, PathType.LogName, DriverPolicyStore.Query));
-            _log.EventRecordWritten += (_, e) =>
-            {
-                using var record = e.EventRecord;
-                if (_stop.IsCancellationRequested || record is null || DriverPolicy.Event(record.ToXml()) is not { } written) return;
-                if (written.Stopped) Volatile.Write(ref _stopped, true);
-                Volatile.Write(ref _written, true);
-                wake();
-            };
+            _log.EventRecordWritten += (_, e) => { if (Heard(e)) wake(); };
             _log.Enabled = true;
         }
         catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or InvalidOperationException)
@@ -57,6 +50,23 @@ internal sealed class PolicyWatch : IDisposable
             _log?.Dispose();
             _log = null;
         }
+    }
+
+    /// <summary>Windows wrote something down. True when it is worth a look. Runs on a thread of the pool, where nothing may escape: it would end the program.</summary>
+    private bool Heard(EventRecordWrittenEventArgs e)
+    {
+        if (_stop.IsCancellationRequested) return false;
+        try
+        {
+            using var record = e.EventRecord;
+            if (record is null || DriverPolicy.Event(record.ToXml()) is not { } written) return false;
+            if (written.Stopped) Volatile.Write(ref _stopped, true);
+        }
+#pragma warning disable CA1031 // the log was emptied or went on meanwhile: the look reads what is there
+        catch (Exception x) { AppLog.Info("إنذار سياسة ويندوز: سطر من سجل ويندوز ما انقرا، بقرا السجل من جديد: " + x.Message); }
+#pragma warning restore CA1031
+        Volatile.Write(ref _written, true);
+        return true;
     }
 
     private bool Running => Volatile.Read(ref _run) is { IsCompleted: false };

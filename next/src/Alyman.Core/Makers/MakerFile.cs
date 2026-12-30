@@ -39,6 +39,8 @@ public static class MakerFile
             end = Math.Max(end, (long)at + size);
             if (head.AsSpan(s, 6).SequenceEqual(".rsrc\0"u8)) (resources, resourceBytes, address) = (at, size, BitConverter.ToUInt32(head, s + 12));
         }
+        // cut off before its resources: a download that did not come whole
+        if (resourceBytes > 0 && resources >= exe.Length) return none;
         // ASUS: the drivers' archive is a resource of the program, next to an Inno Setup program that would install them
         if (resourceBytes > 0 && Resource(exe, resources, Math.Min(resourceBytes, exe.Length - resources), address, "ZIP") is var (zip, zipped))
         {

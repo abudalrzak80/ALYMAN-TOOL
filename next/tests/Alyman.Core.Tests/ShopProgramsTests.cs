@@ -347,6 +347,15 @@ public class ShopProgramsTests
         Assert.Equal(["honorsuite"], ShopPrograms.Asked("honorsuite", p => p.Id == "vc2015" ? ProgramState.Here : ProgramState.Missing)!.Select(p => p.Id));
         Assert.Null(ShopPrograms.Asked("winrar,something", _ => ProgramState.Missing));
         Assert.Empty(ShopPrograms.Asked("", _ => ProgramState.Missing)!);
+
+        // for a phone's driver: the maker's program, unless it is here already and only its driver is gone
+        foreach (var plan in Alyman.Core.Drivers.DriverInstallPlan.Keys.Select(k => Alyman.Core.Drivers.DriverInstallPlan.For(k)!).Where(p => p.Method == Alyman.Core.Drivers.InstallMethod.Winget))
+        {
+            Assert.Equal(plan.Program.Length > 0, ShopPrograms.Bringing(plan.Program, _ => ProgramState.Missing).Any(p => p.Id == plan.Program));
+            Assert.Equal(plan.Program.Length > 0, ShopPrograms.Bringing(plan.Program, _ => ProgramState.Old).Count > 0);
+            Assert.Empty(ShopPrograms.Bringing(plan.Program, _ => ProgramState.Here));
+            Assert.NotNull(Alyman.Core.Devices.ModeDrivers.Find(plan.Key));      // the driver alone can be fetched for each of them
+        }
     }
 
     [Theory]

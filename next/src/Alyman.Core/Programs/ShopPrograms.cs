@@ -117,6 +117,13 @@ public static partial class ShopPrograms
 
     public static ShopProgram? Find(string? id) => All.FirstOrDefault(p => p.Id == id);
 
+    /// <summary>
+    /// What to install for a phone's driver that is missing: the maker's program with what it needs. Empty when there is
+    /// none, or when it is here already: then only the driver itself is gone, and installing the program again would do nothing.
+    /// </summary>
+    public static IReadOnlyList<ShopProgram> Bringing(string program, Func<ShopProgram, ProgramState> state) =>
+        Asked(program, state) is { } asked && asked.Any(p => state(p) != ProgramState.Here) ? asked : [];
+
     /// <summary>The programs a page asks for ("7zip,winrar"), with what they need, in the order they are installed in. Null when one is unknown.</summary>
     public static IReadOnlyList<ShopProgram>? Asked(string? ids, Func<ShopProgram, ProgramState> state)
     {

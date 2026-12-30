@@ -174,7 +174,9 @@ public sealed class MakerStore(string stationRoot) : IDisposable
                 infs = await Task.Run(() => UnpackAsync(exe, x, ct), ct).ConfigureAwait(false);
             }
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or OperationCanceledException && !ct.IsCancellationRequested)
+        // the last three: a package without a sum may be damaged in any way, and must never end the repair of the other parts
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException
+            or OverflowException or ArgumentException or IndexOutOfRangeException or OperationCanceledException && !ct.IsCancellationRequested)
         { log.Write(LogKind.Warn, "  ما مشي حالها: " + e.Message); }
         CatalogFetcher.TryDelete(infs is null ? dir : exe);
         return _open[p.Url] = infs;

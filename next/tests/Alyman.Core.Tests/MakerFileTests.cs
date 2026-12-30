@@ -156,6 +156,24 @@ public sealed class MakerFileTests : IDisposable
             }
     }
 
+    /// <summary>ASUS lists packages without a sum: one that did not come whole is no package, and nothing worse.</summary>
+    [Fact]
+    public void A_program_that_was_cut_off_anywhere_is_no_package()
+    {
+        byte[] whole = Exe(resources: Resources(0, ("ZIP", Pack("lzma2-arm64.7z"))), behind: new byte[3000]).ToArray();
+        for (int length = 0; length < 1536 + 200; length += 7)
+        {
+            using var cut = new MemoryStream(whole[..length]);
+            Assert.Equal(PackKind.None, MakerFile.Find(cut).Kind);
+        }
+        foreach (uint at in new uint[] { (uint)whole.Length, 0x7FFFFFFF, 0xFFFFFFFF })
+        {
+            using var exe = new MemoryStream((byte[])whole.Clone()) { Position = 0x98 + 0xE0 + 40 + 20 };      // where the resources are said to be
+            exe.Write(BitConverter.GetBytes(at));
+            Assert.Equal(PackKind.None, MakerFile.Find(exe).Kind);
+        }
+    }
+
     /// <summary>HP's programs keep their settings in front of the archive, and name the archive's own mark in them.</summary>
     [Fact]
     public void An_archive_behind_settings_is_found_and_a_false_mark_is_not()

@@ -70,13 +70,11 @@ public static partial class ShopBackupStore
         finally { One.Release(); }
     }
 
-    internal static bool Return(string stationRoot, string folder, BackupInfo info, IJobLog log, CancellationToken ct)
+    /// <param name="room">For the tests: how much is free on the station's disk.</param>
+    internal static bool Return(string stationRoot, string folder, BackupInfo info, IJobLog log, CancellationToken ct, long? room = null)
     {
         var list = ReadList(folder);
         if (list.Count == 0) { log.Write(LogKind.Bad, "النسخة فاضية أو قائمتها مش موجودة"); return false; }
-        long bytes = list.Sum(f => f.Bytes), free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(stationRoot))!).AvailableFreeSpace;
-        if (!ShopKit.Fits(free, bytes)) { log.Write(LogKind.Bad, "المساحة ما بتكفي: بدها " + FormatPlan.Size(bytes + ShopKit.Margin) + " والفاضي " + FormatPlan.Size(free)); return false; }
-
         bool same = info.Here.Equals(ShopKitStore.Here(), StringComparison.OrdinalIgnoreCase);
         string data = Path.Combine(folder, ShopBackup.DataFolder);
         string aside = Path.Combine(stationRoot, "Backups", "BeforeReturn-" + ShopBackup.OldName(DateTime.Now));
@@ -85,8 +83,8 @@ public static partial class ShopBackupStore
         var stay = sound.Select(p => @"Drivers\Vault\" + p.Folder + "\\").ToList();
         var failed = new List<(string What, string Why)>();
         int back = 0, already = 0, replaced = 0;
-        var pace = new KitCopy.Pace(log, "رجع", bytes);
-        var joins = new List<BackupFile>();
+        List<BackupFile> joins = [], missing = [];
+        log.Write(LogKind.Progress, "عم شوف شو ناقص هون…");
         foreach (var f in list)
         {
             ct.ThrowIfCancellationRequested();
@@ -94,7 +92,18 @@ public static partial class ShopBackupStore
             var way = ShopBackup.WayBack(f.Path, same);
             if (way == ShopBackup.Way.Leave) continue;
             if (way == ShopBackup.Way.Join) { joins.Add(f); continue; }                 // last: the vault's list only once its files are there
-            if (way == ShopBackup.Way.IfMissing && File.Exists(to) || stay.Any(s => f.Path.StartsWith(s, StringComparison.OrdinalIgnoreCase))) { already++; continue; }
+            if (way == ShopBackup.Way.IfMissing && File.Exists(to) || stay.Any(s => f.Path.StartsWith(s, StringComparison.OrdinalIgnoreCase)) || IsHere(to, f, ct)) already++;
+            else missing.Add(f);
+        }
+        // room only for what is written: most of a shop that lost one folder is still there
+        long bytes = missing.Sum(f => f.Bytes), need = bytes + joins.Sum(f => f.Bytes), free = room ?? new DriveInfo(Path.GetPathRoot(Path.GetFullPath(stationRoot))!).AvailableFreeSpace;
+        if (!ShopKit.Fits(free, need)) { log.Write(LogKind.Bad, "المساحة ما بتكفي: بدها " + FormatPlan.Size(need + ShopKit.Margin) + " والفاضي " + FormatPlan.Size(free)); return false; }
+
+        var pace = new KitCopy.Pace(log, "رجع", bytes);
+        foreach (var f in missing)
+        {
+            ct.ThrowIfCancellationRequested();
+            string to = Path.Combine(stationRoot, f.Path);
             if (!Sound(folder, f, ct)) { failed.Add((f.Path, "خربان بالنسخة، فما لمست يلي هون")); continue; }
             var (how, _, why) = ShopKitStore.Place(Path.Combine(data, f.Path), to, Path.Combine(aside, f.Path), ct);
             switch (how)
@@ -130,5 +139,12 @@ public static partial class ShopBackupStore
             + (replaced > 0 ? "  ·  " + N(replaced) + " كان إلهم نسخة مختلفة هون: محفوظة بـ " + aside : string.Empty));
         foreach (var (what, why) in failed.Take(25)) log.Write(LogKind.Warn, "  ما رجع: " + what + "  ·  " + why);
         return failed.Count == 0;
+    }
+
+    /// <summary>The very same file is at its place here. One that cannot be read is not: putting it back says why.</summary>
+    private static bool IsHere(string path, BackupFile f, CancellationToken ct)
+    {
+        try { return new FileInfo(path) is { Exists: true } i && i.Length == f.Bytes && KitCopy.Fingerprint(path, ct).Sha256 == f.Sha256; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }

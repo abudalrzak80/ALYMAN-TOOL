@@ -407,13 +407,22 @@ internal sealed class Bridge : IDisposable
         return new { given = given == ClaudeGiven.Given, app = given != ClaudeGiven.NoApp, status = TheLink().Status() };
     }
 
+    /// <summary>
+    /// Why no program may be installed now; null when it may. A silent installer closes whatever uses a file it replaces:
+    /// never a tool in the middle of a phone.
+    /// </summary>
+    private string? OpenTools() => ShopToolStore.Open(_stationRoot) is { Count: > 0 } open
+        ? "سكّر " + string.Join("، ", open) + " أول: التنصيب ممكن يسكّر البرامج المفتوحة لحاله، وإذا في جوال عم يتفلّش بيخرب" : null;
+
     private object StartJob(string task, string arg, string title, bool byItself, IJobLog? also = null, TaskCompletionSource<JobResult>? done = null)
     {
         Func<IJobLog, CancellationToken, Task<JobResult>> work = task switch
         {
-            "driver.install" => DriverInstallPlan.For(arg) is { } plan
-                ? (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct)
-                : throw new BridgeException("تعريف غير معروف"),
+            "driver.install" => DriverInstallPlan.For(arg) is not { } plan
+                ? throw new BridgeException("تعريف غير معروف")
+                : plan.Method == InstallMethod.Winget && OpenTools() is { } inUse
+                ? throw new BridgeException(inUse)
+                : (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct),
             "drivers.backup" => (log, ct) => DriverBackupStore.BackupAsync(_stationRoot, log, ct),
             "drivers.restore" => DriverBackup.IsValidName(arg)
                 ? (log, ct) => DriverBackupStore.RestoreAsync(_stationRoot, arg, log, ct)
@@ -430,9 +439,8 @@ internal sealed class Bridge : IDisposable
                 ? (log, ct) => ModeDriverStore.PrepareAsync(_stationRoot, arg.Length == 0 ? null : arg, log, ct)
                 : throw new BridgeException("مجموعة غير معروفة"),
             "policy.prepare" => (log, ct) => DriverPolicyStore.PrepareAsync(_stationRoot, log, ct),
-            // a silent installer closes whatever uses a file it replaces: never a tool in the middle of a phone
-            "programs.install" => ShopToolStore.Open(_stationRoot) is { Count: > 0 } open
-                ? throw new BridgeException("سكّر " + string.Join("، ", open) + " أول: التنصيب ممكن يسكّر البرامج المفتوحة لحاله، وإذا في جوال عم يتفلّش بيخرب")
+            "programs.install" => OpenTools() is { } open
+                ? throw new BridgeException(open)
                 : ShopPrograms.Asked(arg, ProgramStore.State) is { Count: > 0 } programs
                 ? (log, ct) => ProgramStore.InstallAsync(_stationRoot, programs, log, ct)
                 : throw new BridgeException("ما اخترت شي، أو القائمة قديمة: حدّث الصفحة"),

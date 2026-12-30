@@ -185,6 +185,27 @@ public sealed class ShopBackupStoreTests : IDisposable
     private const string DriverGuardText = """{"Version":1,"Entries":[{"Key":"USB\\VID_0E8D&PID_2000","Label":"x","Inf":"oem1.inf","Description":"MediaTek","Provider":"MediaTek","Version":"1","LearnedAt":"2026-12-01T00:00:00"}]}""";
 
     [Fact]
+    public void Only_what_is_missing_needs_room()
+    {
+        string big = Put(@"Reports\big.bin", new string('x', 300_000)), small = Put(@"Reports\small.txt", "small");
+        Run();
+        long room = Alyman.Core.Pc.ShopKit.Margin + 50_000;
+        File.Delete(small);
+        File.WriteAllText(Data(@"Reports\big.bin"), "rotten");      // the one here is right: what became of its copy is no matter
+        Assert.True(ShopBackupStore.Return(_shop, _folder, _info, _log, default, room), _log.Text);
+        Assert.Equal("small", File.ReadAllText(small));
+        Assert.False(Directory.Exists(Path.Combine(_shop, "Backups")) && Directory.EnumerateFiles(Path.Combine(_shop, "Backups"), "big.bin", SearchOption.AllDirectories).Any());
+
+        File.WriteAllText(Data(@"Reports\big.bin"), new string('x', 300_000));
+        File.Delete(small);
+        File.WriteAllText(big, new string('y', 300_000));           // as long as the other, and not the same
+        Assert.False(ShopBackupStore.Return(_shop, _folder, _info, _log, default, room));
+        Assert.False(File.Exists(small));
+        Assert.True(ShopBackupStore.Return(_shop, _folder, _info, _log, default), _log.Text);
+        Assert.Equal('x', File.ReadAllText(big)[0]);
+    }
+
+    [Fact]
     public void A_file_that_rotted_on_the_disk_never_goes_over_the_one_here()
     {
         Run();

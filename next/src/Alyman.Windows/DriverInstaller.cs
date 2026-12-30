@@ -36,7 +36,7 @@ public static class DriverInstaller
         }
     }
 
-    /// <summary>Null when winget is not there or did not manage.</summary>
+    /// <summary>Null when winget is not there, did not manage, or has nothing to do although the driver is missing.</summary>
     private static async Task<JobResult?> WingetAsync(DriverInstallPlan plan, IJobLog log, CancellationToken ct)
     {
         if (FindWinget() is not { } wg) return null;
@@ -48,7 +48,7 @@ public static class DriverInstaller
         switch (InstallResult.Winget(r.ExitCode, r.Lines))
         {
             case InstallOutcome.Installed: log.Write(LogKind.Ok, "تمّ التثبيت: " + plan.Title); return JobResult.Done(true);
-            case InstallOutcome.AlreadyInstalled: log.Write(LogKind.Ok, "مثبّت مسبقاً: " + plan.Title); return JobResult.Done(true);
+            case InstallOutcome.AlreadyInstalled: log.Write(LogKind.Info, "البرنامج مثبّت من قبل: " + plan.Title); return null;
             default:
                 foreach (var l in r.Lines.TakeLast(6)) log.Write(LogKind.Info, l);
                 log.Write(LogKind.Info, "winget ما زبط (رمز " + r.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")، بجيبه أنا من موقع الشركة");
@@ -56,9 +56,13 @@ public static class DriverInstaller
         }
     }
 
-    private static Task<JobResult> WithoutWingetAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct) =>
-        ShopPrograms.Asked(plan.Program, ProgramStore.State) is { Count: > 0 } programs ? ProgramStore.InstallAsync(stationRoot, programs, log, ct)
-            : ModeDriverStore.PrepareAsync(stationRoot, plan.Key, log, ct);
+    private static async Task<JobResult> WithoutWingetAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct)
+    {
+        var programs = await Task.Run(() => ShopPrograms.Bringing(plan.Program, ProgramStore.State), ct).ConfigureAwait(false);
+        if (programs.Count > 0) return await ProgramStore.InstallAsync(stationRoot, programs, log, ct).ConfigureAwait(false);
+        if (plan.Program.Length > 0) log.Write(LogKind.Note, "برنامج الشركة موجود، والتعريف لحاله هو الناقص: بجيب التعريف نفسه");
+        return await ModeDriverStore.PrepareAsync(stationRoot, plan.Key, log, ct).ConfigureAwait(false);
+    }
 
     private static async Task<JobResult> InfFolderAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct)
     {

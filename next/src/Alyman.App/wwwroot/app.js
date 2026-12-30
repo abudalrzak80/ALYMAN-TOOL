@@ -917,17 +917,24 @@
   async function setBackup(cmd, args) {
     try { const r = await call(cmd, args); drawBackup(r); tellBackup(r.state); return true; } catch (e) { toast(e.message); loadBackup(); return false; }
   }
-  // on the first page, until it is done or put off for a week
-  function tellBackup(s) {
-    let later = 0;
-    try { later = Number(localStorage.getItem('backup-later')) || 0; } catch (_) { /* it is said again, that is all */ }
-    $('bk-notice-text').textContent = s.title + ': ' + s.words;
-    $('bk-notice').hidden = s.running || s.level === 'Good' || s.level === 'Off' || (later > Date.now() - 7 * 864e5 && later <= Date.now());
+  // ✕ puts a notice off for a week, but only what it said: when things get worse it comes back at once
+  function putOff(key, what) {
+    try { localStorage.setItem(key, Date.now() + '|' + what); } catch (_) { /* only until the next start */ }
   }
-  $('bk-notice-x').addEventListener('click', () => {
-    $('bk-notice').hidden = true;
-    try { localStorage.setItem('backup-later', String(Date.now())); } catch (_) { /* only until the next start */ }
-  });
+  function isPutOff(key, what) {
+    let was = '';
+    try { was = localStorage.getItem(key) || ''; } catch (_) { /* it is said again, that is all */ }
+    const cut = was.indexOf('|'), at = Number(was.slice(0, Math.max(cut, 0)));
+    return at > Date.now() - 7 * 864e5 && at <= Date.now() && was.slice(cut + 1) === what;
+  }
+  // on the first page, until it is done or put off. Its words count the days, its title does not
+  let backupSays = '';
+  function tellBackup(s) {
+    backupSays = s.level + ' ' + s.title;
+    $('bk-notice-text').textContent = s.title + ': ' + s.words;
+    $('bk-notice').hidden = s.running || s.level === 'Good' || s.level === 'Off' || isPutOff('backup-later', backupSays);
+  }
+  $('bk-notice-x').addEventListener('click', () => { $('bk-notice').hidden = true; putOff('backup-later', backupSays); });
   $('bk-notice-go').addEventListener('click', () => show('backup'));
   $('bk-refresh').addEventListener('click', loadBackup);
   $('bk-run').addEventListener('click', () => startJob('backup.run', '', 'نسخة المحل الأسبوعية', loadBackup));
@@ -1146,15 +1153,10 @@
   $('policy-prepare').addEventListener('click', () => startJob('policy.prepare', '', 'تجهيز البدائل الموقّعة', loadPolicy));
   // on the first page only when something has to be done now or soon; put off for a week by its ✕
   function tellPolicy(s) {
-    let later = 0;
-    try { later = Number(localStorage.getItem('policy-later')) || 0; } catch (_) { /* it is said again, that is all */ }
     $('policy-notice-text').textContent = s.words;
-    $('policy-notice').hidden = !s.words || (later > Date.now() - 7 * 864e5 && later <= Date.now());
+    $('policy-notice').hidden = !s.words || isPutOff('policy-later', s.words);
   }
-  $('policy-notice-x').addEventListener('click', () => {
-    $('policy-notice').hidden = true;
-    try { localStorage.setItem('policy-later', String(Date.now())); } catch (_) { /* only until the next start */ }
-  });
+  $('policy-notice-x').addEventListener('click', () => { $('policy-notice').hidden = true; putOff('policy-later', $('policy-notice-text').textContent); });
   $('policy-notice-go').addEventListener('click', () => { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); });
   onEvent('policy', tellPolicy);
   setTimeout(() => call('policy.state').then(tellPolicy).catch(() => {}), 4500);
