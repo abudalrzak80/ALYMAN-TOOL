@@ -26,7 +26,7 @@ public static class ProgramStore
 {
     private static readonly ShopFile<ProgramMemory> Kept = new("قائمة برامج المحل", s => Path.Combine(s, "Tools", ProgramMemory.FileName), ProgramMemory.IsGood, ProgramMemory.Parse, ProgramMemory.Serialize);
 
-    private static readonly TimeSpan SetupLimit = TimeSpan.FromMinutes(25), FeatureLimit = TimeSpan.FromMinutes(45), ListWait = TimeSpan.FromSeconds(90), BusyWait = TimeSpan.FromSeconds(20), StillThere = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan SetupLimit = TimeSpan.FromMinutes(25), FeatureLimit = TimeSpan.FromMinutes(45), ListWait = TimeSpan.FromSeconds(90), BusyWait = TimeSpan.FromSeconds(20), StillThere = TimeSpan.FromMinutes(2), OpenLook = TimeSpan.FromSeconds(3);
     private const int BusyTries = 9;
     private const long LeastFree = 1536L << 20;
     /// <summary>From this Windows on .NET Framework 3.5 is no part of Windows any more, but a program to download.</summary>
@@ -117,7 +117,7 @@ public static class ProgramStore
             var way = Way.Done;
             try
             {
-                if (p.Id == ShopPrograms.NetFx3) way = await NetFx3Async(folder, log, ct).ConfigureAwait(false);
+                if (p.Id == ShopPrograms.NetFx3) way = await NetFx3Async(stationRoot, folder, log, ct).ConfigureAwait(false);
                 else
                 {
                     if (list is null && noList is null)
@@ -131,7 +131,7 @@ public static class ProgramStore
                         for (int part = 0; part < p.Parts.Count && way != Way.Failed; part++)
                         {
                             if (ShopPrograms.State(p.Parts[part], ShopKitStore.Listed(hidden: true)) == ProgramState.Here) continue;
-                            var one = await PartAsync(p, p.Parts[part], list, folder.Sub(p.Id + "-" + N(part)), log, ct).ConfigureAwait(false);
+                            var one = await PartAsync(stationRoot, p, p.Parts[part], list, folder.Sub(p.Id + "-" + N(part)), log, ct).ConfigureAwait(false);
                             if (one != Way.Done) way = one;
                             restart |= one == Way.Restart;
                         }
@@ -164,7 +164,7 @@ public static class ProgramStore
         _ => null,
     };
 
-    private static async Task<Way> PartAsync(ShopProgram program, ProgramPart part, IReadOnlyDictionary<string, ListedProgram> list, string folder, IJobLog log, CancellationToken ct)
+    private static async Task<Way> PartAsync(string stationRoot, ShopProgram program, ProgramPart part, IReadOnlyDictionary<string, ListedProgram> list, string folder, IJobLog log, CancellationToken ct)
     {
         if (!list.TryGetValue(part.Package, out var listed)) throw new ProgramException("مش موجود بقائمة مايكروسوفت اليوم");
         var (installer, version) = await ProgramFetcher.FindAsync(listed, part, ct).ConfigureAwait(false);
@@ -172,15 +172,17 @@ public static class ProgramStore
         log.Write(LogKind.Info, "    عم نزّل النسخة " + version + what + " من " + installer.Url.Host);
         using var setup = await ProgramFetcher.SetupAsync(installer, version, part, folder, log, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        log.Write(LogKind.Progress, "    عم ينصّب…");
-        return await RunAsync(program.Name, setup.File, part.Args, () => ShopPrograms.State(part, ShopKitStore.Listed(hidden: true)) == ProgramState.Here, log, ct).ConfigureAwait(false);
+        return await RunAsync(stationRoot, program.Name, setup.File, part.Args, () => ShopPrograms.State(part, ShopKitStore.Listed(hidden: true)) == ProgramState.Here, log, ct).ConfigureAwait(false);
     }
 
     /// <summary>Runs an installer to its end and then asks Windows whether the program is there: only that counts.</summary>
-    private static async Task<Way> RunAsync(string name, string file, string args, Func<bool> here, IJobLog log, CancellationToken ct)
+    private static async Task<Way> RunAsync(string stationRoot, string name, string file, string args, Func<bool> here, IJobLog log, CancellationToken ct)
     {
         for (int round = 1; ; round++)
         {
+            // the job began with no tool open, but the download took minutes
+            await SetupRunner.WhenClosedAsync(() => ShopToolStore.Open(stationRoot), OpenLook, log, ct).ConfigureAwait(false);
+            if (round == 1) log.Write(LogKind.Progress, "    عم ينصّب…");
             var (code, late) = await SetupRunner.RunAsync(file, args, SetupLimit, () => log.Write(LogKind.Note, "    بخلّي " + name + " يكمّل تنصيبه وبعدين بوقف"), ct).ConfigureAwait(false);
             if (late) { log.Write(LogKind.Bad, "    التنصيب ما خلص بـ " + N((int)SetupLimit.TotalMinutes) + " دقيقة: وقّفته"); return Way.Failed; }
             var end = ShopPrograms.End(code);
@@ -209,14 +211,13 @@ public static class ProgramStore
 
     // ---------- .NET Framework 3.5 ----------
 
-    private static async Task<Way> NetFx3Async(SafeFolder folder, IJobLog log, CancellationToken ct)
+    private static async Task<Way> NetFx3Async(string stationRoot, SafeFolder folder, IJobLog log, CancellationToken ct)
     {
         if (DriverPolicyStore.Build() >= NoNetFx3)
         {
             log.Write(LogKind.Info, "    بهالويندوز صار برنامج لحاله: عم نزّله من مايكروسوفت");
             using var setup = await ProgramFetcher.FromMicrosoftAsync(NetFx3Setup, folder.Sub(ShopPrograms.NetFx3), log, ct).ConfigureAwait(false);
-            log.Write(LogKind.Progress, "    عم ينصّب…");
-            return await RunAsync(".NET 3.5", setup.File, "/quiet /norestart", NetFx3, log, ct).ConfigureAwait(false);
+            return await RunAsync(stationRoot, ".NET 3.5", setup.File, "/quiet /norestart", NetFx3, log, ct).ConfigureAwait(false);
         }
         log.Write(LogKind.Progress, "    ويندوز عم يجيبه من Windows Update. ممكن ياخد دقيقة وممكن نص ساعة، وويندوز ما بيبيّن شي لحتى يخلص…");
         // one, eleven and fifteen minutes of silence were measured on real Windows: long enough to look dead
@@ -233,6 +234,24 @@ public static class ProgramStore
 /// <summary>Runs an installer without a window.</summary>
 internal static class SetupRunner
 {
+    /// <summary>
+    /// Waits until no flashing tool of the technician's list is open: a silent installer closes whatever uses a file it
+    /// replaces, also a tool in the middle of a phone. The stop button ends the wait.
+    /// </summary>
+    /// <param name="open">The tools that are open now.</param>
+    public static async Task WhenClosedAsync(Func<IReadOnlyList<string>> open, TimeSpan every, IJobLog log, CancellationToken ct)
+    {
+        for (string told = string.Empty; ;)
+        {
+            ct.ThrowIfCancellationRequested();
+            string names = string.Join("، ", open());
+            if (names.Length == 0) return;
+            if (names != told) log.Write(LogKind.Warn, "    " + names + " مفتوحة: بستنّى لتخلّص شغلك وتسكّرها، وبعدين بكمّل التنصيب لحالي");
+            told = names;
+            await Task.Delay(every, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Waits for its end. An installer is never cut off by the stop button: half a program is worse than one too many.
     /// </summary>

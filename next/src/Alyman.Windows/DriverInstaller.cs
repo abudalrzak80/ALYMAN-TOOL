@@ -27,8 +27,10 @@ public static class DriverInstaller
         switch (plan.Method)
         {
             case InstallMethod.Winget:
-                // ALYMAN fetches the maker's program itself where Windows has no winget (LTSC), or it does not work yet (a fresh Windows)
-                return await WingetAsync(plan, log, ct).ConfigureAwait(false) ?? await WithoutWingetAsync(plan, stationRoot, log, ct).ConfigureAwait(false);
+                // a maker's big program is never left to winget: it downloads for minutes and installs at once, with no moment in
+                // between to see whether a flashing tool was opened meanwhile. And a Windows LTSC has no winget
+                return (plan.Program.Length > 0 ? null : await WingetAsync(plan, stationRoot, log, ct).ConfigureAwait(false))
+                    ?? await WithoutWingetAsync(plan, stationRoot, log, ct).ConfigureAwait(false);
             case InstallMethod.InfFolder: return await InfFolderAsync(plan, stationRoot, log, ct).ConfigureAwait(false);
             default:
                 log.Write(LogKind.Note, "هذا التعريف يُثبَّت مع أداة التفليش التي تحتاجه (مثل TR Tools أو Chimera)");
@@ -37,9 +39,10 @@ public static class DriverInstaller
     }
 
     /// <summary>Null when winget is not there, did not manage, or has nothing to do although the driver is missing.</summary>
-    private static async Task<JobResult?> WingetAsync(DriverInstallPlan plan, IJobLog log, CancellationToken ct)
+    private static async Task<JobResult?> WingetAsync(DriverInstallPlan plan, string stationRoot, IJobLog log, CancellationToken ct)
     {
         if (FindWinget() is not { } wg) return null;
+        await SetupRunner.WhenClosedAsync(() => ShopToolStore.Open(stationRoot), TimeSpan.FromSeconds(3), log, ct).ConfigureAwait(false);
         log.Write(LogKind.Progress, "جاري التنزيل والتثبيت… قد يأخذ عدة دقائق");
         var r = await ProcessRunner.RunAsync(wg,
             ["install", "--id", plan.Target, "-e", "--source", "winget", "--silent", "--no-upgrade", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],

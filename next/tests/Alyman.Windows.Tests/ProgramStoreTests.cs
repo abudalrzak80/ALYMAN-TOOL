@@ -101,6 +101,34 @@ public sealed class ProgramStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task No_installer_is_started_while_a_flashing_tool_is_open()
+    {
+        var log = new Log();
+        int looks = 0;
+        await SetupRunner.WhenClosedAsync(() => ++looks switch { 1 or 2 => ["Chimera"], 3 => ["Chimera", "Pandora"], _ => [] }, TimeSpan.FromMilliseconds(5), log, CancellationToken.None);
+        Assert.Equal(4, looks);
+        Assert.Equal(2, log.Lines.Count);                                 // told once for each change, not at every look
+        Assert.Contains("Pandora", log.Lines[1], StringComparison.Ordinal);
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetupRunner.WhenClosedAsync(() => ["Chimera"], TimeSpan.FromMilliseconds(5), log, stop.Token));
+    }
+
+    [Fact]
+    public async Task A_tool_that_was_opened_during_the_download_holds_the_installer_back()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string tool = Path.Combine(_root, "AlymanTestTool.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), tool);
+        ShopToolStore.Change(_root, f => ShopTools.Add(f, "TestTool", tool, null));
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, "/c \"ping -n 5 127.0.0.1 >nul\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        var log = new Log();
+        await SetupRunner.WhenClosedAsync(() => ShopToolStore.Open(_root), TimeSpan.FromMilliseconds(200), log, CancellationToken.None);
+        Assert.True(p.HasExited);
+        Assert.Contains("TestTool", Assert.Single(log.Lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task An_installer_that_never_ends_is_ended()
     {
         if (!OperatingSystem.IsWindows()) return;

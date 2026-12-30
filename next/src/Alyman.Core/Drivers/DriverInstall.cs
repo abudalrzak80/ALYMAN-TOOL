@@ -13,7 +13,7 @@ public enum InstallMethod
 /// <summary>How one driver family is installed.</summary>
 /// <param name="Target">winget id, or the folder name under Drivers\.</param>
 /// <param name="HelpUrl">https page where the INF package can be downloaded (InfFolder only).</param>
-/// <param name="Program">For a Windows without winget: the program of ALYMAN's own catalogue that brings the driver; empty when one of its driver groups does.</param>
+/// <param name="Program">The program of ALYMAN's own catalogue that brings the driver, installed without winget; empty when winget is asked first.</param>
 public sealed record DriverInstallPlan(string Key, InstallMethod Method, string Target, string Title, string HelpUrl, string Program = "")
 {
     private static readonly Dictionary<string, DriverInstallPlan> Plans = new(StringComparer.OrdinalIgnoreCase)
