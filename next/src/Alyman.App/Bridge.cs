@@ -842,10 +842,10 @@ internal sealed class Bridge : IDisposable
     private object AllLook()
     {
         using var activity = Doing.Begin("نظرة على التعاريف");
-        var (problems, lacking, ready, all) = AllDrivers.Look();
+        var (todo, ready, all) = AllDrivers.Look();
         return new
         {
-            problems = problems.Select(p => new { p.Name, p.Code, p.Meaning, phone = p.Phone?.Label }).ToList(), lacking, ready, all,
+            todo = todo.Select(t => new { name = t.Name, phone = t.Phone }).ToList(), ready, all,
             last = AppSettings.Read(_stationRoot).All is { } l ? new { l.At, l.Restart, l.Online, l.Left, words = OneButton.Say(l) } : null,
         };
     }

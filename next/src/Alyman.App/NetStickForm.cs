@@ -13,8 +13,8 @@ internal sealed class NetStickForm : Form
 {
     public const string Caption = "ALYMAN - تعاريف الشبكة";
 
-    private static readonly Color Back = Color.FromArgb(0x0B, 0x0D, 0x12), Card = Color.FromArgb(0x12, 0x16, 0x1F), Gold = Color.FromArgb(0xE0, 0xB9, 0x4A),
-        Ink = Color.FromArgb(0xF4, 0xEF, 0xE2), Muted = Color.FromArgb(0x9A, 0xA3, 0xB2), Good = Color.FromArgb(0x5F, 0xD0, 0x8A), Warn = Color.FromArgb(0xF0, 0xB4, 0x5A), Bad = Color.FromArgb(0xF0, 0x6A, 0x6A);
+    private static readonly Color Back = Color.FromArgb(0x0E, 0x0F, 0x11), Card = Color.FromArgb(0x16, 0x17, 0x1A), Gold = Color.FromArgb(0xE3, 0xBD, 0x55),
+        Ink = Color.FromArgb(0xEC, 0xED, 0xEE), Muted = Color.FromArgb(0x9A, 0x9C, 0xA3), Good = Color.FromArgb(0x5F, 0xD0, 0x8A), Warn = Color.FromArgb(0xF0, 0xB4, 0x5A), Bad = Color.FromArgb(0xF0, 0x6A, 0x6A);
 
     private readonly string _stick;
     private readonly StickManifest? _made;
@@ -97,7 +97,7 @@ internal sealed class NetStickForm : Form
             Text = text, AutoSize = true, MinimumSize = new Size(120, 40), FlatStyle = FlatStyle.Flat, BackColor = back, ForeColor = fore,
             Margin = new Padding(0, 0, 10, 6), Padding = new Padding(12, 2, 12, 2), UseMnemonic = false, Visible = false,
         };
-        b.FlatAppearance.BorderColor = Color.FromArgb(0x2A, 0x31, 0x40);
+        b.FlatAppearance.BorderColor = Color.FromArgb(0x2C, 0x2E, 0x33);
         b.FlatAppearance.BorderSize = back == Gold ? 0 : 1;
         return b;
     }

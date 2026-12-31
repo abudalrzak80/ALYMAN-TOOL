@@ -7,7 +7,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 . "$PSScriptRoot/page.ps1"
 $station = 'C:\pr' + [Guid]::NewGuid().ToString('N').Substring(0, 6); $app = "$station\ALYMAN.exe"; $null = New-Item -ItemType Directory $station
 $memory = "$station\Tools\shop-programs.json"
-function Tab { Press "document.querySelector('[data-page=pc]')"; Press "document.querySelector('.tabs[data-tabs=pc] [data-tab=programs]')"; Read-Rows }
+function Tab { Press "document.querySelector('[data-page=setup]')"; Press "document.querySelector('.tabs[data-tabs=setup] [data-tab=programs]')"; Read-Rows }
 function Read-Rows { if (-not (WaitFor { Ask "!document.getElementById('prog-refresh').disabled && document.querySelectorAll('#prog-list .row').length > 0" } 60)) { throw "no list: $(Ask "document.getElementById('prog-list').innerText")" } }
 function Row([string]$id) { "$(Ask "([...document.querySelectorAll('#prog-list .row')].find((r) => r.dataset.id === '$id') || {}).innerText || ''")" }
 function Chosen { "$(Ask "[...document.querySelectorAll('#prog-list input:checked')].map((c) => c.dataset.id).join(',')")" }
@@ -77,7 +77,7 @@ try {
   Check (-not (Get-ChildItem $env:ProgramData -Directory -Filter 'ALYMAN-Setup-*')) 'no installer is left behind'
   Check (WaitFor { Ask "!$quiet && document.getElementById('prog-notice-text').textContent.includes('Chimera')" } 20) 'what is still missing is still said'
   if ($Shot) {
-    Ask "document.getElementById('job').hidden = true; document.querySelector('.tabs[data-tabs=pc]').scrollIntoView(); 1" | Out-Null; Start-Sleep 1
+    Ask "document.getElementById('job').hidden = true; document.querySelector('.tabs[data-tabs=setup]').scrollIntoView(); 1" | Out-Null; Start-Sleep 1
     Add-Type -AssemblyName System.Drawing, System.Windows.Forms
     $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = [Drawing.Bitmap]::new($r.Width, $r.Height)
     [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save($Shot)

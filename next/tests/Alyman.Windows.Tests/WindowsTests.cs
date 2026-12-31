@@ -98,6 +98,10 @@ public class ReadersTests
         Assert.Equal(Environment.MachineName, i.Machine);
         Assert.NotEmpty(i.Cpu);
         Assert.True(i.RamGb > 0);
+        // what Windows wrote down at its start is what WMI says
+        Assert.Equal(PcInfo.Query("SELECT Name FROM Win32_Processor").Select(o => PcInfo.S(o, "Name")).First(n => n.Length > 0), i.Cpu);
+        Assert.Equal(PcInfo.Query("SELECT Manufacturer, Product FROM Win32_BaseBoard").Select(o => (PcInfo.S(o, "Manufacturer"), PcInfo.S(o, "Product"))).First(), (i.BoardVendor, i.BoardModel));
+        Assert.Equal(PcInfo.Query("SELECT SMBIOSBIOSVersion FROM Win32_BIOS").Select(o => PcInfo.S(o, "SMBIOSBIOSVersion")).First(), i.Bios);
         _ = PcInfo.Problems();
         _ = UsbScanner.Scan();
     }

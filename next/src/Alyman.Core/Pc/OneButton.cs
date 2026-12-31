@@ -22,11 +22,11 @@ public static class OneButton
 
     public static IReadOnlyList<JobStep> Steps { get; } =
     [
-        new(Look, "نظرة على الكمبيوتر والموصول"),
+        new(Look, "نظرة سريعة"),
         new(Phones, "الجوالات الموصولة"),
         new(Modes, "أوضاع كل الجوالات"),
         new(Pc, "قطع الكمبيوتر"),
-        new(Check, "التأكد من مدير الأجهزة"),
+        new(Check, "التأكد"),
     ];
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);

@@ -1,25 +1,57 @@
 using System.Globalization;
 using System.Management;
+using System.Security;
 using Alyman.Core.Pc;
+using Microsoft.Win32;
 
 namespace Alyman.Windows;
 
 /// <summary>Reads this PC's hardware and Device Manager problems through WMI. Read-only.</summary>
 public static class PcInfo
 {
+    /// <summary>What Windows wrote down about this PC when it started, or empty.</summary>
+    private static string Noted(string key, string name)
+    {
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\" + key);
+            return k?.GetValue(name)?.ToString()?.Trim() ?? string.Empty;
+        }
+        catch (Exception e) when (e is SecurityException or IOException or UnauthorizedAccessException) { return string.Empty; }
+    }
+
+    /// <summary>The processor's name. Asked over WMI only where Windows did not write it down: WMI measures its load first, a second long.</summary>
+    internal static string Processor() => Noted(@"CentralProcessor\0", "ProcessorNameString") is { Length: > 0 } name ? name : One("Win32_Processor", "Name");
+
+    private static string One(string kind, string what) =>
+        Query("SELECT " + what + " FROM " + kind).Select(o => S(o, what)).FirstOrDefault(v => v.Length > 0) ?? string.Empty;
+
     public static HardwareInfo Read()
     {
         string vendor = "", board = "", bios = "", cpu = "", os = "";
         double ram = 0;
-        foreach (var o in Query("SELECT Manufacturer, Product FROM Win32_BaseBoard")) { vendor = S(o, "Manufacturer"); board = S(o, "Product"); }
-        foreach (var o in Query("SELECT SMBIOSBIOSVersion FROM Win32_BIOS")) bios = S(o, "SMBIOSBIOSVersion");
-        foreach (var o in Query("SELECT Name FROM Win32_Processor")) { if (cpu.Length == 0) cpu = S(o, "Name"); }
-        foreach (var o in Query("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
-            if (o["TotalPhysicalMemory"] is ulong b) ram = Math.Round(b / 1073741824.0, 1);
-        foreach (var o in Query("SELECT Caption, BuildNumber FROM Win32_OperatingSystem")) os = (S(o, "Caption") + " (build " + S(o, "BuildNumber") + ")").Trim();
-        var gpus = Query("SELECT Name, DriverVersion FROM Win32_VideoController").Select(o => new GpuInfo(S(o, "Name"), S(o, "DriverVersion"))).ToList();
-        bool battery = Query("SELECT DeviceID FROM Win32_Battery").Count > 0;
-        return new HardwareInfo(Environment.MachineName, os, vendor, board, bios, cpu, ram, gpus, Disks(), battery);
+        bool battery = false;
+        IReadOnlyList<GpuInfo> gpus = [];
+        IReadOnlyList<DiskInfo> disks = [];
+        // every question waits for Windows on its own: asked together, only the longest one counts
+        Parallel.Invoke(
+            () =>
+            {
+                (vendor, board, bios, cpu) = (Noted("BIOS", "BaseBoardManufacturer"), Noted("BIOS", "BaseBoardProduct"), Noted("BIOS", "BIOSVersion"), Processor());
+                if (vendor.Length == 0) vendor = One("Win32_BaseBoard", "Manufacturer");
+                if (board.Length == 0) board = One("Win32_BaseBoard", "Product");
+                if (bios.Length == 0) bios = One("Win32_BIOS", "SMBIOSBIOSVersion");
+            },
+            () =>
+            {
+                foreach (var o in Query("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                    if (o["TotalPhysicalMemory"] is ulong b) ram = Math.Round(b / 1073741824.0, 1);
+            },
+            () => { foreach (var o in Query("SELECT Caption, BuildNumber FROM Win32_OperatingSystem")) os = (S(o, "Caption") + " (build " + S(o, "BuildNumber") + ")").Trim(); },
+            () => gpus = Query("SELECT Name, DriverVersion FROM Win32_VideoController").Select(o => new GpuInfo(S(o, "Name"), S(o, "DriverVersion"))).ToList(),
+            () => battery = Query("SELECT DeviceID FROM Win32_Battery").Count > 0,
+            () => disks = Disks());
+        return new HardwareInfo(Environment.MachineName, os, vendor, board, bios, cpu, ram, gpus, disks, battery);
     }
 
     /// <summary>Physical disks with SMART-like counters (temperature, wear, hours) where Windows has them.</summary>

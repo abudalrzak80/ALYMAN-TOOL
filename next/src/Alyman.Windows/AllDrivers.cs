@@ -17,11 +17,14 @@ public static class AllDrivers
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>What is without a driver now, read from this PC alone: a moment.</summary>
-    public static (IReadOnlyList<DeviceProblem> Problems, int Lacking, int ModesReady, int ModesAll) Look()
+    /// <summary>What is without a driver now, by name, and how many phone modes are ready. Read from this PC alone: a moment.</summary>
+    public static (IReadOnlyList<(string Name, bool Phone)> Todo, int ModesReady, int ModesAll) Look()
     {
+        var problems = Real(PcInfo.Problems());
+        var known = problems.Select(p => p.InstanceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var plain = OneButton.Lacking(PcCatalog.ReadParts()).Where(p => !known.Contains(p.InstanceId));
         var modes = ModeDriverStore.Status();
-        return (PcInfo.Problems().Where(p => p.Minor is null && OneButton.MayHeal(p.Code)).ToList(), OneButton.Lacking(PcCatalog.ReadParts()).Count, modes.Count(m => m.Ready), modes.Count);
+        return ([.. problems.Select(p => (Called(p), IsPhone(p))), .. plain.Select(p => (p.Name, false))], modes.Count(m => m.Ready), modes.Count);
     }
 
     /// <param name="busy">Why nothing may be installed now (a flashing tool is open), or null; asked again before every stage.</param>

@@ -46,7 +46,7 @@ public static class LinkFiles
             ["versions"] = new JsonArray(McpServer.Legacy.Select(v => (JsonNode)v).ToArray()),
             ["initialize"] = McpServer.Write(hello),
             ["tools"] = McpServer.Write(McpServer.ToolList()),
-            ["closed"] = McpServer.Write(Sorry("اليمان مسكّر، أو الربط مع Claude مطفي فيه. خلّي صاحب المحل يفتح ALYMAN ← «حول البرنامج» ← «الربط مع Claude»، وبعدها جرّب من جديد")),
+            ["closed"] = McpServer.Write(Sorry("اليمان مسكّر، أو الربط مع Claude مطفي فيه. خلّي صاحب المحل يفتح ALYMAN ← «الإعدادات» ← «الربط مع Claude»، وبعدها جرّب من جديد")),
             ["cut"] = McpServer.Write(Sorry("اليمان سكّر قبل ما يجاوب (ممكن عم يتحدّث أو يعيد تشغيل حاله). جرّب من جديد بعد نص دقيقة")),
             // put before the first field of a result for a client of the newest revision
             ["modern"] = McpServer.Write(me.Extra())[..^1] + ",",

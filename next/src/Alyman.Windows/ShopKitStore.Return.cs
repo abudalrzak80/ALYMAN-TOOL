@@ -75,7 +75,7 @@ public static partial class ShopKitStore
         if (back.Count > 0)
         {
             log.Write(LogKind.Warn, "كانوا عندك وبيرجعوا بكبسة وحدة (" + N(back.Count) + "): " + string.Join("، ", back));
-            log.Write(LogKind.Note, "صفحة «الكمبيوتر» ← «برامج المحل» ← «نصّب المحدد»: كل برنامج بينزل من موقع شركته");
+            log.Write(LogKind.Note, "صفحة «الفورمات والتجهيز» ← «برامج المحل» ← «نصّب المحدد»: كل برنامج بينزل من موقع شركته");
         }
         if (hand.Count > 0) log.Write(LogKind.Warn, "وبدها إيدك، لأن إلها حساب أو بوكس (" + N(hand.Count) + "): " + string.Join("، ", hand.Take(40)));
         if (back.Count + hand.Count > 0) log.Write(LogKind.Note, "القائمة كاملة بملف " + ShopKit.AppsName + " بمجلد البرنامج");

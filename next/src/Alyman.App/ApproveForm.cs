@@ -28,8 +28,8 @@ internal sealed class ApproveForm : Form
 
     private ApproveForm(IReadOnlyList<LinkFix> fixes, Icon? icon)
     {
-        var back = Color.FromArgb(0x12, 0x16, 0x1F);
-        var gold = Color.FromArgb(0xE0, 0xB9, 0x4A);
+        var back = Color.FromArgb(0x16, 0x17, 0x1A);
+        var gold = Color.FromArgb(0xE3, 0xBD, 0x55);
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -42,7 +42,7 @@ internal sealed class ApproveForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
         BackColor = back;
-        ForeColor = Color.FromArgb(0xF4, 0xEF, 0xE2);
+        ForeColor = Color.FromArgb(0xEC, 0xED, 0xEE);
         Font = new Font("Segoe UI", 11F);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -62,10 +62,10 @@ internal sealed class ApproveForm : Form
             if (x.Warning.Length > 0) rows.Controls.Add(Say("     " + x.Warning, Color.FromArgb(0xF0, 0xB4, 0x5A), new Font("Segoe UI", 9.5F)));
             if (x.Restart) rows.Controls.Add(Say("     بعدها بده إعادة تشغيل الكمبيوتر", Color.FromArgb(0xF0, 0xB4, 0x5A), new Font("Segoe UI", 9.5F)));
         }
-        rows.Controls.Add(Say("وافق بس إذا إنت طلبت من Claude يصلّح. إذا ما كبست شي، ما بينعمل شي.", Color.FromArgb(0x9A, 0xA3, 0xB2), new Font("Segoe UI", 9.5F)));
+        rows.Controls.Add(Say("وافق بس إذا إنت طلبت من Claude يصلّح. إذا ما كبست شي، ما بينعمل شي.", Color.FromArgb(0x9A, 0x9C, 0xA3), new Font("Segoe UI", 9.5F)));
 
-        var yes = Button("موافق، صلّح", gold, Color.FromArgb(0x12, 0x16, 0x1F));
-        var no = Button("لا", Color.FromArgb(0x2A, 0x31, 0x40), ForeColor);
+        var yes = Button("موافق، صلّح", gold, Color.FromArgb(0x16, 0x17, 0x1A));
+        var no = Button("لا", Color.FromArgb(0x2C, 0x2E, 0x33), ForeColor);
         yes.Enabled = false;           // a click meant for what was under it does not count
         yes.TabIndex = 1;
         no.TabIndex = 0;

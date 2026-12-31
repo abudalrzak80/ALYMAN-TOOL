@@ -334,7 +334,7 @@ internal sealed class Engine : IDisposable
             cards.Add(new
             {
                 key = g.Key, title = sit.Title, mode = mode.Label, family = mode.Family.ToString(), model, level = step.Level.ToString(),
-                step.Rule, step.Sentence, step.Action, step.Arg, step.Label, step.HelpTitle, step.Help, first = rows[0].InstanceId,
+                step.Rule, step.Sentence, step.Action, step.Arg, step.Label, step.HelpTitle, step.Help, ids = rows.Select(r => r.InstanceId).ToList(),
             });
         }
         return cards;

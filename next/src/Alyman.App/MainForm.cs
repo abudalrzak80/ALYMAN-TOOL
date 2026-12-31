@@ -42,7 +42,7 @@ internal sealed class MainForm : Form
     private readonly Label _opens = new()
     {
         Text = Moment, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
-        BackColor = Color.FromArgb(0x0B, 0x0D, 0x12), ForeColor = Color.FromArgb(0xE0, 0xB9, 0x4A), Font = new Font("Segoe UI", 15F),
+        BackColor = Color.FromArgb(0x0E, 0x0F, 0x11), ForeColor = Color.FromArgb(0xE3, 0xBD, 0x55), Font = new Font("Segoe UI", 15F),
     };
     private WebView2? _web;
     private bool _opening, _begun;
@@ -79,7 +79,7 @@ internal sealed class MainForm : Form
         MinimumSize = new Size(980, 640);
         Size = new Size(1240, 800);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(0x0B, 0x0D, 0x12);    // the page's dark background: no white flash before it loads
+        BackColor = Color.FromArgb(0x0E, 0x0F, 0x11);    // the page's dark background: no white flash before it loads
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(_opens);
         _opens.Click += (_, _) => _ = OpenPageAsync();      // does nothing while a page is there or on its way
@@ -259,15 +259,15 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>
-    /// The title bar in the sidebar's near-black with gold text and a gold edge, so the window reads as one piece:
+    /// The title bar in the sidebar's near-black with a quiet text and edge, so the window reads as one piece:
     /// Windows 11 takes the exact colours, Windows 10 (20H1 and later) its dark title bar. Older Windows ignore both.
     /// </summary>
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         _handle = Handle;
-        // COLORREF is 0x00BBGGRR: caption #12161F, text #F0D78C, edge #A8841F
-        int dark = 1, caption = 0x001F1612, text = 0x008CD7F0, edge = 0x001F84A8;
+        // COLORREF is 0x00BBGGRR: caption #0A0B0D, text #A3A5AB, edge #26282D
+        int dark = 1, caption = 0x000D0B0A, text = 0x00ABA5A3, edge = 0x002D2826;
         _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.UseImmersiveDarkMode, ref dark, sizeof(int));
         _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.CaptionColor, ref caption, sizeof(int));
         _ = NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.BorderColor, ref edge, sizeof(int));

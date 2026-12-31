@@ -36,8 +36,7 @@ assign letter=K
 
   '== the check of the PC'
   Open $app
-  Press "document.querySelector('[data-page=pc]')"
-  Press "document.querySelector('[data-tab=format]')"
+  Press "document.querySelector('[data-page=setup]')"
   Check (WaitFor { (Ask "document.querySelectorAll('#fmt-rows .row').length") -ge 6 } 90) 'the check of the PC answers'
   Ask "document.getElementById('fmt-verdict').innerText + '\n' + document.getElementById('fmt-rows').innerText + '\n' + document.getElementById('fmt-map').innerText"
   Check ((Ask "document.querySelectorAll('#fmt-steps li').length") -ge 12) 'the steps are there'

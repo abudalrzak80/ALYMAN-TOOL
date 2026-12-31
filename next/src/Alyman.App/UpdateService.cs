@@ -57,18 +57,28 @@ internal sealed class UpdateService : IDisposable
         }
     }
 
+    /// <summary>The technician asks: always a fresh look.</summary>
     public async Task<object> CheckNowAsync(CancellationToken ct)
     {
-        if (_updater is null) return Status();
-        lock (_state) { if (_ready is not null) return Status(); }
+        await CheckAsync(TimeSpan.Zero, ct).ConfigureAwait(false);
+        return Status();
+    }
+
+    /// <summary>Is there nothing ready yet, and is the last look older than this?</summary>
+    private bool Due(TimeSpan every)
+    {
+        lock (_state) return _ready is null && (every <= TimeSpan.Zero || UpdateSchedule.IsDue(_lastCheck, DateTimeOffset.Now, every));
+    }
+
+    private async Task CheckAsync(TimeSpan every, CancellationToken ct)
+    {
+        if (_updater is null || !Due(every)) return;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // a check that waited here behind one that just staged the update must not stage it again:
-            // that would delete the trial marker of the new version (no rollback any more)
-            bool already;
-            lock (_state) already = _ready is not null;
-            if (already) return Status();
+            // asked again after the wait behind another check: that one may just have looked (once is enough), or staged the
+            // update, and staging it again would delete the trial marker of the new version (no rollback any more)
+            if (!Due(every)) return;
             string result;
             bool answered = false;
             StagedUpdate? staged = null;
@@ -101,7 +111,6 @@ internal sealed class UpdateService : IDisposable
             }
             AppLog.Info("فحص التحديث: " + result);
             if (staged is not null) _staged(staged);
-            return Status();
         }
         finally
         {
@@ -119,13 +128,13 @@ internal sealed class UpdateService : IDisposable
             await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             while (true)
             {
-                bool due;
+                TimeSpan every;
                 lock (_state)
                 {
                     if (_ready is not null) return;
-                    due = UpdateSchedule.IsDue(_lastCheck, DateTimeOffset.Now, UpdateSchedule.After(_failures));
+                    every = UpdateSchedule.After(_failures);
                 }
-                if (due) await CheckNowAsync(ct).ConfigureAwait(false);
+                if (Due(every)) await CheckAsync(every, ct).ConfigureAwait(false);
                 else await Task.Delay(TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);      // short: it stands still while the PC sleeps
             }
         }
@@ -135,8 +144,7 @@ internal sealed class UpdateService : IDisposable
     /// <summary>The window was opened: somebody may be waiting for the new version, so an older look is made again now.</summary>
     public async Task OpenedAsync(CancellationToken ct)
     {
-        lock (_state) { if (_updater is null || _ready is not null || !UpdateSchedule.IsDue(_lastCheck, DateTimeOffset.Now, UpdateSchedule.WhenOpened)) return; }
-        try { await CheckNowAsync(ct).ConfigureAwait(false); }
+        try { await CheckAsync(UpdateSchedule.WhenOpened, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }      // the program closes
     }
 

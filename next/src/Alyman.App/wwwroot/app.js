@@ -25,6 +25,20 @@
   const ltr = (t) => h('bdi', null, t);
   const chip = (kind, text) => h('span', { class: 'chip ' + kind }, text);
   function fill(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter(Boolean)); }
+  const SVG = 'http://www.w3.org/2000/svg';
+  function icon(name) {
+    const s = document.createElementNS(SVG, 'svg'), u = document.createElementNS(SVG, 'use');
+    s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + name);
+    s.append(u);
+    return s;
+  }
+  const spin = () => h('span', { class: 'spin' });
+  // what is on the page stays there while it is read again; only an empty place says that something is on its way
+  function wait(el, words) { if (!el.querySelector('.row, .card, .tool')) fill(el, h('div', { class: 'empty' }, spin(), ' ' + words)); }
+  // one way to write a day and an hour everywhere: 19/12/2026 15:42
+  const DAY = { day: '2-digit', month: '2-digit', year: 'numeric' }, HOUR = { hour: '2-digit', minute: '2-digit' };
+  const stamp = (iso, how) => { const d = new Date(iso); return iso && !Number.isNaN(d.getTime()) ? d.toLocaleString('en-GB', how || { ...DAY, ...HOUR }).replace(',', '') : ''; };
+  const when = (iso) => (iso ? stamp(iso) || '—' : 'لم يُفحص بعد');
   let toastTimer = 0;
   function toast(msg) {
     const t = $('toast'); t.textContent = msg; t.hidden = false;
@@ -75,44 +89,56 @@
 
   // ---------- navigation ----------
   const loaded = {};
-  function show(page) {
-    for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.page === page);
+  // what a page reads when it is opened for the first time
+  const OPEN = {
+    phone: () => loadPhones(),
+    drivers: () => { loadBackups(); loadGuard(); openTab('drivers'); },
+    pc: () => { runPc(); openTab('pc'); },
+    setup: () => openTab('setup'),
+    jobs: () => loadJobs(),
+    backup: () => loadBackup(),
+    about: () => loadAbout(),
+  };
+  // what a tab reads when it is looked at for the first time, and not before: some of it is seconds of work
+  const TAB = {
+    'drivers/modes': () => loadModes(),
+    'drivers/vault': () => loadVault(),
+    'pc/ready': () => loadReadiness(),
+    'pc/tools': () => loadTools(),
+    'pc/security': () => loadSecurity(),
+    'setup/format': () => { checkFormat(); loadKit(); },
+    'setup/programs': () => loadPrograms(),
+    'setup/netstick': () => loadNet(),
+  };
+  const bar = (page) => document.querySelector('.tabs[data-tabs=' + page + ']');
+  function openTab(page) {
+    const key = page + '/' + bar(page).querySelector('.on').dataset.tab;
+    if (loaded[key] || !TAB[key]) return;
+    loaded[key] = true;
+    TAB[key]();
+  }
+  function show(page, tab) {
+    for (const b of $('nav').querySelectorAll('[data-page]')) b.classList.toggle('on', b.dataset.page === page);
     for (const s of document.querySelectorAll('.page')) s.hidden = s.id !== 'page-' + page;
-    if (!loaded[page]) { loaded[page] = true; if (page === 'phone') loadPhones(); if (page === 'drivers') { loadBackups(); loadGuard(); openDriversTab(); } if (page === 'pc') { loadTools(); loadNet(); runPc(); openPcTab(); } if (page === 'about') loadAbout(); }
-    if (page === 'jobs') loadJobs();
-    if (page === 'backup') loadBackup();
+    if (tab) showTab(bar(page), tab);
+    $('main').scrollTop = 0;
+    if (!loaded[page]) { loaded[page] = true; if (OPEN[page]) OPEN[page](); }
   }
-  $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.page); });
-
-  // these two lists are read when their tab is opened for the first time, not only by the full check
-  function openDriversTab() {
-    const key = $('page-drivers').querySelector('.tabs .on').dataset.tab;
-    if (key === 'modes' && !loaded.modes) loadModes();
-    if (key === 'vault' && !loaded.vault) loadVault();
-  }
-
-  function openPcTab() {
-    const key = $('page-pc').querySelector('.tabs .on').dataset.tab;
-    if (key === 'security') openSecurity();
-    if (key === 'format') openFormat();
-    if (key === 'programs') loadPrograms();
-  }
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) show(b.dataset.page); });
 
   // ---------- tabs inside a page (the last one opened is remembered) ----------
-  function showTab(bar, key) {
-    const page = bar.closest('.page');
-    if (!bar.querySelector(`[data-tab="${key}"]`)) return;
-    for (const b of bar.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
-    for (const p of page.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
-    if (page.id === 'page-pc' && loaded.pc) openPcTab();
-    if (page.id === 'page-drivers' && loaded.drivers) openDriversTab();
-    try { localStorage.setItem('tab-' + bar.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
+  function showTab(tabs, key) {
+    if (!tabs.querySelector(`[data-tab="${key}"]`)) return;
+    for (const b of tabs.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+    for (const p of tabs.closest('.page').querySelectorAll('.pane')) p.hidden = p.dataset.pane !== key;
+    if (loaded[tabs.dataset.tabs]) openTab(tabs.dataset.tabs);
+    try { localStorage.setItem('tab-' + tabs.dataset.tabs, key); } catch (_) { /* not remembered, that is all */ }
   }
-  for (const bar of document.querySelectorAll('.tabs')) {
-    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(bar, b.dataset.tab); });
+  for (const tabs of document.querySelectorAll('.tabs')) {
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(tabs, b.dataset.tab); });
     let last = null;
-    try { last = localStorage.getItem('tab-' + bar.dataset.tabs); } catch (_) { /* first time */ }
-    if (last) showTab(bar, last);
+    try { last = localStorage.getItem('tab-' + tabs.dataset.tabs); } catch (_) { /* first time */ }
+    if (last) showTab(tabs, last);
   }
 
   // ---------- theme ----------
@@ -155,14 +181,13 @@
   }
   autoBox.checked = autoHeal;
   autoBox.addEventListener('change', () => setAutoHeal(autoBox.checked, true));
-  const jobBusy = () => !$('job').hidden && !$('job-stop').hidden;
   function watchModes(list) {
     const ids = new Set(list.map((d) => d.instanceId));
     if (seenUsb) {
       for (const d of list) {
         if (seenUsb.has(d.instanceId) || !d.phone) continue;
         fresh.add(d.instanceId);
-        setTimeout(() => { fresh.delete(d.instanceId); }, 15000);
+        setTimeout(() => { fresh.delete(d.instanceId); drawSoon(); }, 15000);
         if (d.phone.service) {
           toast('دخل الجوال وضع ' + d.phone.label + (d.driverOk ? '، والتعريف شغّال' : '، لكنه يحتاج تعريف'));
           chime();
@@ -175,18 +200,15 @@
   // each phone's link (speed, hub, drops), sent by the app after every USB change
   let links = {};
   let lastUsb = [];
-  const LINK = { ok: 'ok', info: 'info', warn: 'warn', bad: 'bad', plain: 'plain' };
   // who each phone is (model), read by the app without unlocking it
   let idents = {};
-  const SOURCE = { usb: 'من اسم الجوال على USB', mtp: 'من اسم الجوال (MTP)', windows: 'من معلومات ويندوز عن الجهاز',
-    modem: 'من الجوال نفسه (سؤال قراءة على منفذ المودم)', download: 'من وضع Download', fastboot: 'من البوتلودر' };
   const asking = new Set();
   // «كل المعلومات»: everything the phone tells, read-only, grouped like a spec sheet
   const GROUPS = [['phone', 'الجوال'], ['system', 'النظام'], ['security', 'الحماية'], ['storage', 'التخزين']];
   let detailsFor = '';
   async function showDetails(d, title) {
     detailsFor = d.instanceId;
-    fill($('phone-details'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' عم اقرأ كل معلومات الجوال (قراءة بس)…'));
+    fill($('phone-details'), h('div', { class: 'card' }, spin(), ' عم اقرأ كل معلومات الجوال (قراءة بس)…'));
     $('phone-details').scrollIntoView({ block: 'nearest' });
     try {
       const r = await call('phone.details', { instanceId: d.instanceId });
@@ -209,68 +231,155 @@
   }
   async function askModel(instanceId) {
     if (asking.has(instanceId)) return;
-    asking.add(instanceId); renderUsb(lastUsb, true);
+    asking.add(instanceId); drawPhones();
     try {
       const r = await call('phone.identify', { instanceId });
       idents[instanceId] = r;
       toast(r.model ? 'الموديل: ' + r.model : r.note);
     } catch (e) { toast(e.message); }
-    asking.delete(instanceId); renderUsb(lastUsb, true);
+    asking.delete(instanceId); drawPhones();
   }
   onEvent('ident', (rows) => {
     idents = {};
     for (const r of rows || []) idents[r.instanceId] = r;
-    renderUsb(lastUsb, true);
+    drawSoon();
   });
   onEvent('link', (d) => {
     links = {};
     for (const l of (d && d.links) || []) links[l.instanceId] = l;
     $('usb-fail').hidden = !(d && d.failed);
-    renderUsb(lastUsb, true);
+    drawSoon();
   });
 
-  function renderUsb(list, again) {
-    list = Array.isArray(list) ? list : [];
-    lastUsb = list;
-    if (!again) watchModes(list);
-    const phones = list.filter((d) => d.phone);
-    const broken = phones.filter((d) => !d.driverOk).length;
-    const flash = phones.filter((d) => d.phone.service).length;
-    fill($('stats'),
-      h('div', { class: 'stat' }, h('b', null, phones.length), h('span', null, 'جوال موصول')),
-      h('div', { class: 'stat' }, h('b', null, flash), h('span', null, 'بوضع صيانة أو تفليش')),
-      h('div', { class: 'stat' }, h('b', { class: broken ? 'bad-text' : null }, broken), h('span', null, 'يحتاج تعريف')),
-      h('div', { class: 'stat' }, h('b', null, list.length), h('span', null, 'جهاز USB إجمالاً')));
-    if (!phones.length) {
-      fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'لا يوجد جوال موصول'),
-        'صِل الجوال بكبل USB وسيظهر هنا خلال ثانية. إذا الجوال مقفول وعم يشحن بس، ما في بيانات أبداً: ادخل وضع التحميل (Download) أو افتح القفل، أو بدّل الكابل بكابل بيانات',
-        h('div', null, h('b', null, 'سامسونج حديث وما عم يبين؟ '), 'ممكن Auto Blocker مانع USB، خصوصي مع «أقصى القيود». إذا الجوال مفتوح: الإعدادات ← الأمان والخصوصية ← Auto Blocker ← إطفاء، وبعدها افصل الكابل ووصله')));
-      return;
+  // ---------- «عرّف كل شي»: one button for every phone and every part of the PC ----------
+  let look = null;              // what the program saw last: what lacks a driver, and how many phone modes are ready
+  let steps = { id: 0, list: [] };     // the stages of the job that runs, or of the last one
+  const MARK = { Done: 'check', Warn: 'warn', Skipped: 'minus' };
+  const mark = (state) => h('span', { class: 'mark ' + state }, state === 'Running' ? spin() : MARK[state] ? icon(MARK[state]) : null);
+  const allRuns = () => steps.list.length > 0 && jobBusy() && steps.id === jobId;
+  const many = (n, one, two, few, lots) => (n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + lots);
+  function drawAll() {
+    const runs = allRuns(), now = steps.list.find((s) => s.state === 'Running');
+    const todo = look ? look.todo : [], last = look && look.last;
+    let kind = '', sign = 'plug', title = 'عم نشوف التعاريف…', sub = '';
+    if (!look && !runs && steps.list.length) title = 'خلص. عم نتأكد من مدير الأجهزة…';
+    if (runs) {
+      [kind, title, sub] = ['gold', 'عم نعرّف كل شي…', now ? now.title + (now.detail ? ': ' + now.detail : '') : 'فيك تكمّل شغلك، وبيخلص لحاله'];
+    } else if (look) {
+      const names = [todo.slice(0, 4).map((t, i) => [i ? '، ' : '', ltr(t.name)]), todo.length > 4 ? ' و' + (todo.length - 4) + ' غيرهم' : ''];
+      if (todo.length) [kind, sign, title, sub] = ['warn', 'warn', many(todo.length, 'جهاز واحد بده تعريف', 'جهازين بدهم تعريف', 'أجهزة بدها تعريف', 'جهاز بده تعريف'), names];
+      else if (look.ready < look.all && !(last && last.online)) [kind, sign, title, sub] = ['ok', 'check', 'الكمبيوتر والجوالات الموصولة معرّفة', 'ضل تجهيز أوضاع باقي الجوالات: كبسة وحدة بتجيبها كلها'];
+      else [kind, sign, title, sub] = ['ok', 'check', 'كل شي معرّف', 'أي جوال أو قطعة بتوصلها بتتعرّف لحالها'];
+      if (last) sub = [sub, ' · آخر مرة ' + when(last.at)];
+      if (last && last.restart && steps.list.length) sub = ['أعد تشغيل الكمبيوتر ليكمّل التعريف. ', sub];
     }
-    fill($('usb-list'), phones.map((d) => {
-      const p = d.phone;
-      const kind = !d.driverOk ? 'bad' : p.service ? 'info' : 'ok';
-      const l = links[d.instanceId];
-      const who = idents[d.instanceId];
-      const model = (who && who.model) || d.model;
-      return h('div', { class: 'row' + (fresh.has(d.instanceId) ? ' new' : '') },
-        h('span', { class: 'dot ' + kind }),
-        h('div', { class: 'body' },
-          h('div', { class: 'title' }, model ? [ltr(model), ' · '] : '', ltr(p.brand), p.mode ? ' · ' : '', p.mode ? ltr(p.mode) : '', fresh.has(d.instanceId) ? ['  ', chip('info', 'وصل الآن')] : null),
-          h('div', { class: 'sub' }, ltr(d.name), d.comPort ? ['  ·  منفذ ', ltr(d.comPort)] : ''),
-          who && who.model && (who.extra || who.source !== 'usb') ? h('div', { class: 'sub' }, 'الموديل ', ltr(who.model), ' ', SOURCE[who.source] || '', who.extra ? ['  ·  ', who.extra] : '') : null,
-          who && !model && who.note ? h('div', { class: 'hint' }, who.note) : null,
-          // never in a flash mode other than Samsung Download: EDL / BROM ports must not be asked anything
-          who && (!p.service || (p.brand === 'Samsung' && /^Download/.test(p.mode))) && (who.note || /\\[^\\&]+$/.test(d.instanceId)) ? h('div', { class: 'actions' },
-            !model && who.note ? h('button', { class: 'link', disabled: asking.has(d.instanceId) ? '' : null,
-              on: { click: () => askModel(d.instanceId) } }, asking.has(d.instanceId) ? [h('span', { class: 'spin' }), ' عم اسأل الجوال…'] : 'اقرأ الموديل') : null,
-            h('button', { class: 'link', on: { click: () => showDetails(d, model || p.brand) } }, 'كل المعلومات')) : null,
-          (!d.driverOk || p.service) && p.hintAr ? h('div', { class: 'hint' }, p.hintAr) : null,
-          l && l.advice ? h('div', { class: 'hint' }, l.advice) : null),
-        l && l.chip ? chip(LINK[l.level] || 'plain', l.chip) : null,
-        p.family && p.family !== 'None' ? chip('plain', FAMILY[p.family] || p.family) : null,
-        driverChip(d.errorCode));
-    }));
+    $('all-ic').className = 'hero-ic ' + kind;
+    fill($('all-ic'), runs ? spin() : icon(sign));
+    $('all-title').textContent = title;
+    fill($('all-sub'), h('span', null, sub));
+    $('all-run').disabled = runs;
+    $('all-steps').hidden = !steps.list.length;
+    fill($('all-steps'), steps.list.map((s) => h('li', { class: s.state }, h('b', null, s.state === 'Waiting' ? null : mark(s.state), s.title), h('span', null, s.detail))));
+    drawFacts();
+  }
+  let shop = null, today = null;       // the weekly copy's state and today's phones
+  function drawFacts() {
+    const phones = lastUsb.filter((d) => d.phone).length, pc = look ? look.todo.filter((t) => !t.phone).length : 0;
+    const fact = (label, value, go, extra) => h(go ? 'button' : 'div', { class: 'fact', on: go ? { click: go } : null }, h('span', null, label), h('b', null, value), extra || null);
+    fill($('stats'),
+      fact('جوالات موصولة', phones),
+      fact('قطع الكمبيوتر', !look ? '…' : pc ? pc + ' بدها تعريف' : 'كلها معرّفة', () => show('pc', 'faults')),
+      fact('أوضاع الجوال الجاهزة', look ? look.ready + ' من ' + look.all : '…', () => show('drivers', 'modes'), look ? h('progress', { max: look.all || 1, value: look.ready }) : null),
+      fact('نسخة المحل', shop ? (BACKUP[shop.level] || BACKUP.None)[1] : '…', () => show('backup')),
+      fact('زبائن اليوم', today === null ? '…' : today, () => show('jobs')));
+    $('nav-n-pc').textContent = look ? look.todo.length : '';
+    $('nav-n-pc').hidden = !look || !look.todo.length;
+  }
+  let looking = 0;
+  // devices come and go in bursts, and a driver takes a moment to start: one look after it is quiet again
+  function lookSoon(ms) {
+    clearTimeout(looking);
+    looking = setTimeout(async () => {
+      if (jobBusy()) return;           // the end of the job asks again
+      try { look = await call('all.look'); } catch (e) { $('all-title').textContent = 'تعذّرت قراءة التعاريف'; $('all-sub').textContent = e.message; return; }
+      drawAll();
+    }, ms);
+  }
+  async function countToday() {
+    const d = isoDay(new Date());
+    try { today = (await call('jobs.list', { from: d, to: d })).count; drawFacts(); } catch (_) { /* its page says why */ }
+  }
+  $('all-run').addEventListener('click', () => startJob('all.drivers', '', 'عرّف كل شي', () => {
+    if (loaded.pc) loadProblems();
+    if (loaded['drivers/modes']) loadModes();
+  }, true));
+  onEvent('jobsteps', (d) => { if (early) early.push(['jobsteps', d]); else if (mine(d.id)) { steps = { id: d.id, list: d.steps }; drawAll(); jobNow(); } });
+
+  // ---------- home: the connected phones, each one card ----------
+  function drawPhones() {
+    drawing = 0;
+    const here = new Map(lastUsb.filter((d) => d.phone).map((d) => [d.instanceId, d]));
+    const open = new Set([...$('cards').querySelectorAll('details[open]')].map((d) => d.dataset.key));
+    const cards = [], taken = new Set();
+    for (const c of lastCards) {
+      const parts = c.ids.map((i) => here.get(i)).filter(Boolean);
+      if (!parts.length) continue;
+      for (const p of parts) taken.add(p.instanceId);
+      cards.push(phoneCard(c, parts, open));
+    }
+    // one that was plugged a moment ago: shown at once, its advice follows
+    for (const d of here.values()) if (!taken.has(d.instanceId)) cards.push(phoneCard(null, [d], open));
+    fill($('cards'), cards);
+    if (cards.length) fill($('usb-list'));
+    else if (!$('usb-list').firstChild) fill($('usb-list'), h('div', { class: 'empty' }, h('b', null, 'وصّل جوال بكبل USB'), 'بيظهر هون خلال ثانية، وبيتعرّف لحاله',
+      h('details', null, h('summary', null, 'الجوال موصول وما عم يبين؟'),
+        h('p', null, 'إذا الجوال مقفول وعم يشحن بس، ما في بيانات أبداً: ادخل وضع التحميل ', ltr('(Download)'), ' أو افتح القفل، أو بدّل الكابل بكابل بيانات أصلي ومنفذ خلفي.'),
+        h('p', null, h('b', null, 'سامسونج حديث؟ '), 'ممكن ', ltr('Auto Blocker'), ' مانع ', ltr('USB'), '، خصوصي مع «أقصى القيود». إذا الجوال مفتوح: الإعدادات ← الأمان والخصوصية ← ', ltr('Auto Blocker'), ' ← إطفاء. وإذا بيرفض أدوات التفليش بعدها، جرّب وضع ', ltr('Download'), '.'))));
+    drawFacts();
+  }
+  let drawing = 0;
+  const drawSoon = () => { if (!drawing) drawing = setTimeout(drawPhones, 20); };
+  const LEVEL_IC = { Ready: ['ok', 'جاهز'], Attention: ['warn', 'انتبه'], Problem: ['bad', 'لازم يتصلّح'] };
+  function phoneCard(c, parts, open) {
+    const bad = parts.find((d) => !d.driverOk && !(c && c.level !== 'Problem')), d = bad || parts[0], p = d.phone;
+    const level = c ? c.level : bad ? 'Problem' : 'Ready', [kind, word] = LEVEL_IC[level] || LEVEL_IC.Ready;
+    const known = parts.find((x) => idents[x.instanceId] && idents[x.instanceId].model) || parts.find((x) => idents[x.instanceId]) || d;
+    const who = idents[known.instanceId], l = parts.map((x) => links[x.instanceId]).find(Boolean);
+    const model = (who && who.model) || (c && c.model) || d.model;
+    const mode = c ? c.mode : [p.brand, p.mode].filter(Boolean).join(' · ');
+    const ports = [...new Set(parts.map((x) => x.comPort).filter(Boolean))], key = c ? c.key : d.instanceId;
+    const isNew = parts.some((x) => fresh.has(x.instanceId)), mayAsk = who && (!p.service || (p.brand === 'Samsung' && /^Download/.test(p.mode)));
+    const acts = [];
+    if (c && c.action) acts.push(h('button', { class: 'primary', on: { click: () => {
+      if (c.action === 'heal') startJob('pc.heal', c.arg, 'إصلاح: ' + c.title, null);
+      else if (c.action === 'guard') startJob('guard.restore', c.arg, 'إرجاع تعريف: ' + c.title, () => { if (loaded.drivers) loadGuard(); });
+      else if (c.action === 'page') show(c.arg);
+    } } }, c.label));
+    if (c && level !== 'Problem') for (const t of toolsFor(c.family)) acts.push(h('button', { class: 'link', on: { click: () => launchTool(t) } }, 'افتح ' + t.name));
+    // never in a flash mode other than Samsung Download: EDL / BROM ports must not be asked anything
+    if (mayAsk && (who.note || /\\[^\\&]+$/.test(known.instanceId))) {
+      const busy = asking.has(known.instanceId);
+      if (!model && who.note) acts.push(h('button', { class: 'link', disabled: busy, on: { click: () => askModel(known.instanceId) } }, busy ? [spin(), ' عم اسأل الجوال…'] : 'اقرأ الموديل'));
+      acts.push(h('button', { class: 'link', on: { click: () => showDetails(known, model || p.brand) } }, 'كل المعلومات'));
+    }
+    return h('div', { class: 'phone ' + level + (isNew ? ' new' : '') },
+      h('div', { class: 'phone-top' }, h('span', { class: 'phone-ic ' + kind }, icon('phone')),
+        h('div', null, h('b', null, ltr(model || (c ? c.title : p.brand))), model || !c || c.title !== mode ? h('span', { class: 'muted' }, ltr(mode)) : null),
+        chip(isNew ? 'info' : kind, isNew ? 'وصل هلّق' : word)),
+      h('div', { class: 'say' }, c ? c.sentence : p.hintAr || (bad ? 'عم نشوف تعريفه…' : 'موصول والتعريف شغّال')),
+      who && !model && who.note ? h('div', { class: 'hint' }, who.note) : null,
+      who && who.extra ? h('div', { class: 'hint' }, who.extra) : null,
+      l && l.level === 'info' && l.advice ? h('div', { class: 'hint' }, l.advice) : null,
+      h('div', { class: 'chips' }, parts.length > 1 && !bad ? chip('ok', 'التعاريف شغّالة') : driverChip(d.errorCode), ports.map((x) => chip('plain', ltr(x))), l && l.chip ? chip(l.level || 'plain', l.chip) : null),
+      c && c.help && c.help.length ? h('details', { 'data-key': key, open: open.has(key) }, h('summary', null, c.helpTitle), h('ol', null, c.help.map((x) => h('li', null, x)))) : null,
+      acts.length ? h('div', { class: 'actions' }, acts) : null);
+  }
+  function renderUsb(list) {
+    const before = new Map(lastUsb.map((d) => [d.instanceId, d.errorCode]));
+    lastUsb = Array.isArray(list) ? list : [];
+    watchModes(lastUsb);
+    if (lastUsb.length !== before.size || lastUsb.some((d) => before.get(d.instanceId) !== d.errorCode)) lookSoon(look ? 2500 : 600);
+    drawPhones();
   }
   onEvent('usb', renderUsb);
 
@@ -281,7 +390,7 @@
     $('jobs-from').value = isoDay(from); $('jobs-to').value = isoDay(to);
   }
   jobRange(6);
-  const jobWhen = (x) => new Date(x).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const jobWhen = (x) => new Date(x).toLocaleDateString('ar', { weekday: 'long' }) + ' ' + stamp(x);
   async function loadJobs() {
     try {
       const r = await call('jobs.list', { from: $('jobs-from').value, to: $('jobs-to').value });
@@ -293,7 +402,7 @@
           on: { change: (e) => saveJob(v.id, e.target.closest('.fields')) } });
         return h('div', { class: 'row job' },
           h('div', null,
-            h('div', { class: 'when' }, ltr(jobWhen(v.start))),
+            h('div', { class: 'when' }, jobWhen(v.start)),
             h('div', { class: 'dev' }, ltr(v.device || 'جهاز')),
             h('div', { class: 'tags' }, v.open ? chip('ok', 'موصول هلّق') : null, v.modes.map((m) => chip('plain', m)), v.done.map((d) => chip('info', d)))),
           h('button', { class: 'link', title: 'احذف من السجل', on: { click: async () => {
@@ -331,13 +440,13 @@
     tools = t || tools;
     $('quiet').hidden = !tools.quiet;
     $('quiet').textContent = tools.quiet ? 'وضع الهدوء: ' + tools.running.join('، ') + ' شغّالة. اليمان ما بيصلّح ولا بيرجّع تعاريف ولا بيسأل الجوال لحاله لحد ما تتسكّر' : '';
-    fill($('tool-list'), tools.tools.length ? tools.tools.map((x) => h('span', { class: 'mytool' + (x.present ? '' : ' missing'), title: x.path },
-      h('b', null, ltr(x.name)), h('span', { class: 'fam' }, x.families.map(famWord).join('، ') + (x.present ? '' : ' · الملف مش موجود')),
-      x.present ? h('button', { title: 'افتح', on: { click: () => launchTool(x) } }, '▶') : null,
-      h('button', { title: 'لأي جوالات', on: { click: () => editTool(x) } }, '✎'),
-      h('button', { title: 'شيلها من القائمة', on: { click: () => call('tools.remove', { id: x.id }).then(renderTools).catch((e) => toast(e.message)) } }, '✕')))
-      : h('div', { class: 'muted' }, 'ما في أدوات مسجّلة لسّا'));
-    if (lastCards.length) drawCards(lastCards);
+    fill($('tool-list'), tools.tools.length ? tools.tools.map((x) => h('div', { class: 'mytool' + (x.present ? '' : ' missing'), title: x.path },
+      h('button', { class: 'mytool-go', disabled: !x.present, on: { click: () => launchTool(x) } }, h('i', null, ltr(x.name.slice(0, 2))),
+        h('span', null, h('b', null, ltr(x.name)), h('small', null, x.present ? x.families.map(famWord).join('، ') : 'الملف مش بمكانه'))),
+      h('button', { class: 'bare', title: 'لأي جوالات', 'aria-label': 'لأي جوالات', on: { click: () => editTool(x) } }, icon('edit')),
+      h('button', { class: 'bare', title: 'شيلها من القائمة', 'aria-label': 'شيلها من القائمة', on: { click: () => call('tools.remove', { id: x.id }).then(renderTools).catch((e) => toast(e.message)) } }, icon('x'))))
+      : h('div', { class: 'empty' }, 'ضيف أدوات التفليش تبعك (', ltr('Chimera'), '، ', ltr('Pandora'), '، ', ltr('TFT'), '…) ولأي جوالات هي: بطاقة كل جوال بتعرضلك أداته'));
+    drawSoon();
   }
   async function launchTool(t) {
     try { renderTools(await call('tools.launch', { id: t.id })); toast('انفتحت ' + t.name + '. اليمان بيسكت لحد ما تسكّرها'); }
@@ -372,29 +481,16 @@
   setTimeout(() => call('tools.list').then(renderTools).catch(() => {}), 0);
 
   // «الخطوة الجاية»: one card per phone, from the fixed rules of NextSteps (C#): a light, one sentence, one button
-  const STEP_WORD = { Ready: 'جاهز', Attention: 'انتبه', Problem: 'لازم يتصلّح' };
   let jobsTimer = 0;
   onEvent('cards', (cards) => {
-    lastCards = cards || []; drawCards(lastCards);
-    // the log follows plugged phones while it is open (a typed field is never redrawn under the cursor)
-    if (!$('page-jobs').hidden && !$('page-jobs').contains(document.activeElement)) { clearTimeout(jobsTimer); jobsTimer = setTimeout(loadJobs, 800); }
+    lastCards = cards || []; drawSoon();
+    clearTimeout(jobsTimer);
+    jobsTimer = setTimeout(() => {
+      countToday();
+      // the log follows plugged phones while it is open (a typed field is never redrawn under the cursor)
+      if (!$('page-jobs').hidden && !$('page-jobs').contains(document.activeElement)) loadJobs();
+    }, 800);
   });
-  function drawCards(cards) {
-    fill($('cards'), (cards || []).map((c) => h('div', { class: 'pcard ' + c.level },
-      h('span', { class: 'light', title: STEP_WORD[c.level] || '' }),
-      h('div', { class: 'body' },
-        h('div', { class: 'name' }, ltr(c.title)),
-        c.model && c.mode ? h('div', { class: 'mode' }, ltr(c.mode)) : null,
-        h('div', { class: 'say' }, c.sentence),
-        c.help && c.help.length ? h('details', { class: 'help' }, h('summary', null, c.helpTitle), h('ol', null, c.help.map((x) => h('li', null, x)))) : null,
-        c.level !== 'Problem' && toolsFor(c.family).length ? h('div', { class: 'tools' }, toolsFor(c.family).map((t) =>
-          h('button', { class: 'link', on: { click: () => launchTool(t) } }, 'افتح ' + t.name))) : null),
-      c.action ? h('button', { class: 'primary go', on: { click: () => {
-        if (c.action === 'heal') startJob('pc.heal', c.arg, 'إصلاح: ' + c.title, null);
-        else if (c.action === 'guard') startJob('guard.restore', c.arg, 'إرجاع تعريف: ' + c.title, () => { if (loaded.drivers) loadGuard(); });
-        else if (c.action === 'page') show(c.arg);
-      } } }, c.label) : null)));
-  }
   // adb and fastboot just arrived from Google: the phone page can use them at once
   onEvent('tools', () => { if (loaded.phone) loadPhones(); });
 
@@ -415,7 +511,7 @@
       h('button', { class: 'link', on: { click: () => call('guard.forget', { key: r.key }).then(loadGuard).catch((e) => toast(e.message)) } }, 'انسَ'));
   }
   async function loadGuard() {
-    fill($('guard-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    wait($('guard-list'), 'جاري القراءة…');
     try {
       const rows = await call('guard.list');
       fill($('guard-list'), rows.length ? rows.map(guardRow)
@@ -446,7 +542,7 @@
   let selected = '';
   async function loadPhones() {
     const btn = $('phone-refresh'); btn.disabled = true;
-    fill($('phone-devices'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري البحث عن الأجهزة…'));
+    wait($('phone-devices'), 'جاري البحث عن الأجهزة…');
     try {
       const r = await call('phone.list');
       if (!r.adbFound) {
@@ -490,7 +586,7 @@
   }
   async function readCard(serial) {
     selected = serial;
-    fill($('phone-card'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري قراءة البطاقة… قد يطلب الجوال السماح'));
+    fill($('phone-card'), h('div', { class: 'card' }, spin(), ' جاري قراءة البطاقة… قد يطلب الجوال السماح'));
     try {
       const c = await call('phone.read', { serial });
       const [lk, lt] = LOCK[c.lock] || LOCK.Unknown;
@@ -530,7 +626,7 @@
     if (!fastboot) {
       const shotBtn = h('button', { class: 'link', on: { click: async () => {
         shotBtn.disabled = true;
-        fill(result, h('span', { class: 'spin' }), ' جاري أخذ اللقطة…');
+        fill(result, spin(), ' جاري أخذ اللقطة…');
         try {
           const r = await call('phone.shot', { serial });
           fill(result, h('div', { class: 'actions' }, h('span', { class: 'muted small' }, 'حُفظت في ', ltr(r.path)),
@@ -543,7 +639,7 @@
       const runShell = async () => {
         const cmd = input.value.trim();
         if (!cmd) return;
-        fill(result, h('span', { class: 'spin' }), ' جاري التنفيذ…');
+        fill(result, spin(), ' جاري التنفيذ…');
         try {
           const r = await call('phone.shell', { serial, cmd });
           fill(result, h('div', { class: 'log' }, h('pre', { class: 'out' }, r.lines.join('\n') || '(لا يوجد ناتج)'),
@@ -563,7 +659,7 @@
 
   async function readFastboot(serial) {
     selected = serial;
-    fill($('phone-card'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    fill($('phone-card'), h('div', { class: 'card' }, spin(), ' جاري القراءة…'));
     try {
       const c = await call('fastboot.read', { serial });
       if (!c) throw new Error('أداة fastboot غير موجودة');
@@ -580,8 +676,7 @@
 
   // ---------- drivers ----------
   async function loadModes() {
-    loaded.modes = true;
-    fill($('mode-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري الفحص…'));
+    wait($('mode-list'), 'جاري الفحص…');
     try {
       const rows = await call('modes.status');
       const packs = [];
@@ -607,8 +702,7 @@
   // ---------- the Alyman driver vault ----------
   const SIG = { Whql: 'ok', Vendor: 'ok', NotSigned: 'warn' };
   async function loadVault() {
-    loaded.vault = true;
-    fill($('vault-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    wait($('vault-list'), 'جاري القراءة…');
     try {
       const rows = await call('vault.list');
       fill($('vault-list'), rows.length ? rows.map((v) => h('div', { class: 'row' },
@@ -628,18 +722,15 @@
   $('vault-verify').addEventListener('click', () => startJob('vault.verify', '', 'فحص سلامة الخزنة', loadVault));
 
   async function runDrivers() {
-    loadModes();
-    loadVault();
     const btn = $('drv-run'); btn.disabled = true;
-    fill($('drv-sum'));
-    fill($('drv-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري فحص التعاريف… قد يأخذ دقيقة'));
+    wait($('drv-list'), 'جاري فحص التعاريف… قد يأخذ دقيقة');
     try {
       const rows = await call('drivers.health');
       const ok = rows.filter((r) => r.ok).length;
       const missing = rows.filter((r) => !r.ok && !r.infoOnly).length;
       fill($('drv-sum'),
-        h('div', { class: 'stat' }, h('b', null, ok + ' / ' + rows.length), h('span', null, 'عائلة تعاريف سليمة')),
-        h('div', { class: 'stat' }, h('b', null, missing), h('span', null, 'ناقصة أو معطّلة')));
+        h('div', { class: 'fact' }, h('span', null, 'عائلة تعاريف سليمة'), h('b', null, ok + ' من ' + rows.length)),
+        h('div', { class: 'fact' }, h('span', null, 'ناقصة أو معطّلة'), h('b', { class: missing ? 'bad-text' : null }, missing)));
       fill($('drv-list'), rows.map((r) => {
         const kind = r.ok ? 'ok' : r.infoOnly ? 'info' : 'bad';
         return h('div', { class: 'row' },
@@ -679,17 +770,14 @@
   const LEVEL = { Ok: 'ok', Info: 'warn', Warn: 'bad' };
   const WIPED = { desktop: 'سطح المكتب', documents: 'المستندات', downloads: 'التنزيلات', pictures: 'الصور', videos: 'الفيديو', music: 'الموسيقى' };
   let kitDrives = null, kitFiles = null;
-  // read when the tab is opened for the first time: adding up every folder of the drive is work
-  let formatRead = false;
-  function openFormat() { if (!formatRead) { formatRead = true; checkFormat(); loadKit(); } }
 
   async function checkFormat() {
     const btn = $('fmt-run'); btn.disabled = true;
     fill($('fmt-verdict')); fill($('fmt-links'));
-    fill($('fmt-rows'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم افحص الكمبيوتر…'));
+    fill($('fmt-rows'), h('div', { class: 'empty' }, spin(), ' عم افحص الكمبيوتر…'));
     try {
       const r = await call('format.check');
-      const [bar, mark] = { Ok: ['update', '✔ '], Info: ['warn', ''], Warn: ['bad', '⛔ '] }[r.verdict.level];
+      const [bar, mark] = { Ok: ['good', '✔ '], Info: ['warn', ''], Warn: ['bad', '⛔ '] }[r.verdict.level];
       fill($('fmt-verdict'), h('div', { class: 'banner ' + bar }, h('span', null, mark + r.verdict.text)));
       fill($('fmt-rows'), r.rows.map((x) => h('div', { class: 'row' },
         h('span', { class: 'dot ' + LEVEL[x.level] }),
@@ -729,8 +817,8 @@
     const btn = $('kit-refresh'); btn.disabled = true;
     kitDrives = null; kitFiles = null;
     fill($('kit-made'));
-    fill($('kit-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
-    fill($('fmt-files'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم احسب ملفاتك… ممكن ياخد دقيقة'));
+    fill($('kit-list'), h('div', { class: 'empty' }, spin(), ' جاري قراءة الأقراص…'));
+    fill($('fmt-files'), h('div', { class: 'empty' }, spin(), ' عم احسب ملفاتك… ممكن ياخد دقيقة'));
     try {
       const wiped = call('format.contents'), r = await call('kit.targets');
       kitDrives = r;
@@ -782,7 +870,7 @@
     fill($('kit-made'), kits.length ? [h('h2', { class: 'section' }, 'حقائب جاهزة'), h('div', { class: 'list' }, kits.map((k) => h('div', { class: 'row' },
       h('span', { class: 'dot ' + (k.complete ? 'ok' : 'bad') }),
       h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(k.folder)),
-        h('div', { class: 'sub' }, k.machine ? ['من ', ltr(k.machine), '  ·  '] : '', ltr(detectedAt(k.created)), k.files ? ['  ·  ', ltr(String(k.files)), ' ملف  ·  ', ltr(SIZE(k.bytes))] : ''),
+        h('div', { class: 'sub' }, k.machine ? ['من ', ltr(k.machine), '  ·  '] : '', ltr(stamp(k.created)), k.files ? ['  ·  ', ltr(String(k.files)), ' ملف  ·  ', ltr(SIZE(k.bytes))] : ''),
         k.complete ? null : h('div', { class: 'hint' }, k.machine ? 'ناقصة، أو من إصدار قديم ما كان يفحصها: اعمل وحدة جديدة' : 'انقطعت بنص الشغل: ما بتنفع، امسح مجلدها')),
       k.files ? h('button', { class: 'link', on: { click: () => startJob('kit.verify', k.folder, 'فحص الحقيبة') } }, 'افحص الحقيبة') : null)))] : null);
   }
@@ -791,7 +879,7 @@
   // ---------- network stick: drivers for a customer's PC that has no internet ----------
   async function loadNet() {
     const btn = $('net-refresh'); btn.disabled = true;
-    fill($('net-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    wait($('net-list'), 'جاري قراءة الأقراص…');
     try {
       const r = await call('netstick.targets');
       fill($('net-list'), r.targets.length ? r.targets.map((t) => {
@@ -840,7 +928,7 @@
   }
   async function scanClean() {
     const btn = $('cln-scan'); btn.disabled = true; $('cln-actions').hidden = true;
-    fill($('cln-list'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري فحص مخزن التعاريف… قد يأخذ دقيقة'));
+    fill($('cln-list'), h('div', { class: 'card' }, spin(), ' جاري فحص مخزن التعاريف… قد يأخذ دقيقة'));
     try {
       const items = await call('clean.scan');
       if (!items.length) { fill($('cln-list'), h('div', { class: 'empty' }, h('b', null, 'نظيف'), 'لا يوجد تعاريف مكرّرة ولا معطوبة ولا أجهزة شبح')); return; }
@@ -873,7 +961,7 @@
     const c = r.choice, [kind, label] = BACKUP[r.state.level] || BACKUP.None;
     $('bk-run').disabled = !c || !c.there || r.state.running;
     fill($('bk-state'), h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', null, r.state.title), r.state.running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), ' عم ينتسخ هلّق لحاله') : chip(kind, label)),
+      h('div', { class: 'card-head' }, h('h2', null, r.state.title), r.state.running ? h('span', { class: 'chip info' }, spin(), ' عم ينتسخ هلّق لحاله') : chip(kind, label)),
       h('p', { class: 'muted' }, r.state.words),
       c ? h('div', { class: 'grid' },
         h('div', { class: 'kv' }, h('span', null, 'القرص'), h('b', null, c.disk, ' ', c.there ? chip('ok', 'موصول') : chip('plain', 'مش موصول'))),
@@ -909,7 +997,7 @@
   }
   async function loadBackup() {
     const btn = $('bk-refresh'); btn.disabled = true;
-    if (!backup) fill($('bk-state'), h('div', { class: 'card' }, h('span', { class: 'spin' }), ' جاري قراءة الأقراص…'));
+    if (!backup) fill($('bk-state'), h('div', { class: 'card' }, spin(), ' جاري قراءة الأقراص…'));
     try { const r = await call('backup.status'); drawBackup(r); tellBackup(r.state); }
     catch (e) { fill($('bk-state'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message)); }
     finally { btn.disabled = false; }
@@ -930,6 +1018,7 @@
   // on the first page, until it is done or put off. Its words count the days, its title does not
   let backupSays = '';
   function tellBackup(s) {
+    shop = s; drawFacts();
     backupSays = s.level + ' ' + s.title;
     $('bk-notice-text').textContent = s.title + ': ' + s.words;
     $('bk-notice').hidden = s.running || s.level === 'Good' || s.level === 'Off' || isPutOff('backup-later', backupSays);
@@ -939,53 +1028,70 @@
   $('bk-refresh').addEventListener('click', loadBackup);
   $('bk-run').addEventListener('click', () => startJob('backup.run', '', 'نسخة المحل الأسبوعية', loadBackup));
   onEvent('backup', (s) => { tellBackup(s); if (!$('page-backup').hidden) loadBackup(); });
-  setTimeout(() => call('backup.state').then(tellBackup).catch(() => {}), 4000);
+  setTimeout(() => call('backup.state').then(tellBackup).catch(() => {}), 1500);
 
-  // ---------- jobs (driver install) ----------
+  // ---------- the running job, at the foot of the window ----------
   // jobId is null between asking the app to start a job and getting its id back: a quick job can
   // send its first lines (or even finish) before that reply arrives, so those events must not be dropped.
   let jobId = 0;
   let jobAfter = null;
-  // one job at a time: a second one is refused here, before the running job's panel is touched
-  // (resetting it would drop the running job's lines and hide its Stop button). True when it started.
-  async function startJob(task, arg, title, after) {
-    if (jobBusy() || jobId === null) {
-      toast('في مهمة شغّالة هلّق. استنّى لتخلص، أو اكبس «إيقاف»');
-      $('job').scrollIntoView({ block: 'nearest' });
-      return false;
-    }
+  let jobLast = 0;     // the number of the last line shown: a line that came with the state is not shown twice
+  let jobText = '';
+  const jobBusy = () => !$('job').hidden && !$('job-stop').hidden;
+  function fold(on) { $('job').classList.toggle('folded', on); $('job-fold').setAttribute('aria-expanded', !on); }
+  // the one line beside the title when the panel is folded: the stage that runs, or the last line
+  function jobNow() {
+    const n = steps.id === jobId ? steps.list.findIndex((s) => s.state === 'Running') : -1;
+    $('job-now').textContent = n < 0 ? jobText : 'الخطوة ' + (n + 1) + ' من ' + steps.list.length + ': ' + steps.list[n].title + (steps.list[n].detail ? ' · ' + steps.list[n].detail : '');
+  }
+  function openPanel(title, folded) {
     $('job').hidden = false;
     $('job-title').textContent = title;
     fill($('job-log')); fill($('job-links'));
     $('job-stop').hidden = false; $('job-close').hidden = true;
-    jobId = null; jobAfter = after || null; jobLast = 0;
-    $('job').scrollIntoView({ block: 'nearest' });
+    $('job-ic').className = 'mark Running'; fill($('job-ic'), spin());
+    jobLast = 0; jobText = '';
+    fold(!!folded); jobNow();
+  }
+  // one job at a time: a second one is refused here, before the running job's panel is touched
+  // (resetting it would drop the running job's lines and hide its Stop button). True when it started.
+  async function startJob(task, arg, title, after, folded) {
+    if (jobBusy() || jobId === null) {
+      toast('في مهمة شغّالة هلّق. استنّى لتخلص، أو اكبس «إيقاف»');
+      return false;
+    }
+    jobId = null; jobAfter = after || null;
+    openPanel(title, folded);
     try { const r = await call('job.start', { task, arg, title }); if (jobId === null) jobId = r.id; return true; }
     catch (e) {
       // one of the program's own jobs started in the same moment: its panel is the one that is open now
       if (jobId !== null) { toast(e.message); return false; }
-      jobId = 0; jobLine({ kind: 'Bad', text: e.message }); $('job-stop').hidden = true; $('job-close').hidden = false; return false;
+      jobId = 0; fold(false); jobLine({ kind: 'Bad', text: e.message }); closeable(false); return false;
     }
+  }
+  function closeable(ok) {
+    $('job-stop').hidden = true; $('job-close').hidden = false;
+    $('job-ic').className = 'mark ' + (ok ? 'Done' : 'Warn'); fill($('job-ic'), icon(ok ? 'check' : 'warn'));
   }
   // the panel of a job this page did not start: one the program started by itself, or one that ran before the page opened
   function openJob(d) {
-    jobId = d.id; jobAfter = null; jobLast = 0;
-    $('job').hidden = false;
-    $('job-title').textContent = d.title;
-    fill($('job-log')); fill($('job-links'));
-    $('job-stop').hidden = false; $('job-close').hidden = true;
+    jobId = d.id; jobAfter = null;
+    const staged = d.steps && d.steps.length > 0;
+    if (staged) steps = { id: d.id, list: d.steps };
+    openPanel(d.title, staged);
     for (const l of d.lines || []) jobLine(l);
+    if (staged) { drawAll(); jobNow(); }
     if (d.lines && !d.running) endJob(d);
   }
   onEvent('jobstart', (d) => { openJob(d); jobAfter = () => { if (loaded.drivers) loadGuard(); }; });
   const startInstall = (key, title) => startJob('driver.install', key, 'تثبيت: ' + title, runDrivers);
   const mine = (id) => { if (jobId === null) jobId = id; return id === jobId; };
-  let jobLast = 0;     // the number of the last line shown: a line that came with the state is not shown twice
   function jobLine(d) {
     if (d.n) { if (d.n <= jobLast) return; jobLast = d.n; }
-    const log = $('job-log');
+    const log = $('job-log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.append(h('div', { class: 'k-' + d.kind }, d.text));
-    log.scrollTop = log.scrollHeight;
+    if (atEnd) log.scrollTop = log.scrollHeight;          // somebody who reads higher up is not pulled down
+    jobText = d.text.trim(); jobNow();
   }
   // until the program told which job runs, its lines wait: they belong to a panel that is not open yet
   let early = [];
@@ -993,27 +1099,25 @@
   onEvent('jobdone', (d) => { if (early) early.push(['jobdone', d]); else if (mine(d.id)) endJob(d); });
   function endJob(d) {
     if (!$('job-close').hidden) return;      // already shown as ended
-    $('job-stop').hidden = true; $('job-close').hidden = false;
+    closeable(d.ok);
     jobLine({ kind: d.ok ? 'Ok' : 'Warn', text: d.ok ? 'انتهت المهمة بنجاح' : 'انتهت المهمة' });
     if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
+    drawAll(); lookSoon(400);
     // also after a job that failed or was stopped half way: what it did change must be seen
     if (jobAfter) jobAfter();
   }
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
   $('job-close').addEventListener('click', () => { $('job').hidden = true; });
+  $('job-fold').addEventListener('click', () => { fold(!$('job').classList.contains('folded')); $('job-log').scrollTop = $('job-log').scrollHeight; });
 
   // ---------- Defender review (read-only) ----------
   const THREAT = { Danger: ['bad', 'فيروس حقيقي'], Remote: ['bad', 'تحكّم عن بعد'], Suspect: ['warn', 'مشكوك فيه'],
     ShopTool: ['info', 'أداة محل'], Unwanted: ['plain', 'غير مرغوب'] };
-  const detectedAt = (x) => (x ? new Date(x).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
-  // reading Defender's history takes it seconds of work: only when its tab is really opened, and once
-  let securityRead = false;
-  function openSecurity() { if (!securityRead) { securityRead = true; loadSecurity(); } }
   async function loadSecurity() {
     const btn = $('sec-run'); btn.disabled = true;
-    fill($('sec-list'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ من Defender…'));
+    wait($('sec-list'), 'عم اقرأ من Defender…');
     try {
       const r = await call('security.review');
       const st = r.status;
@@ -1022,7 +1126,7 @@
         h('div', { class: 'kv' }, h('span', null, 'Defender'), h('b', { class: st.antivirusOn ? null : 'bad-text' }, yesNo(st.antivirusOn))),
         h('div', { class: 'kv' }, h('span', null, 'الحماية الفورية'), h('b', { class: st.realTimeOn ? null : 'bad-text' }, yesNo(st.realTimeOn))),
         h('div', { class: 'kv' }, h('span', null, 'الحماية من التلاعب'), h('b', null, yesNo(st.tamperProtected))),
-        h('div', { class: 'kv' }, h('span', null, 'آخر تحديث لقاعدة الفيروسات'), h('b', null, ltr(detectedAt(st.signaturesUpdated)))))) :
+        h('div', { class: 'kv' }, h('span', null, 'آخر تحديث لقاعدة الفيروسات'), h('b', null, ltr(stamp(st.signaturesUpdated)))))) :
         h('div', { class: 'empty' }, h('b', null, 'ما قدرت اقرأ Defender'), 'ممكن يكون في برنامج حماية تاني مكانه، أو Defender مطفي'));
 
       const rank = { Danger: 0, Remote: 1, Suspect: 2, ShopTool: 3, Unwanted: 4 };
@@ -1037,7 +1141,7 @@
         return h('div', { class: 'row' }, h('span', { class: 'dot ' + (k === 'plain' ? 'info' : k) }),
           h('div', { class: 'body' },
             h('div', { class: 'title' }, d.title),
-            h('div', { class: 'sub' }, ltr(d.name), '  ·  آخر حالة: ', d.status, d.at ? ['  ·  ', ltr(detectedAt(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
+            h('div', { class: 'sub' }, ltr(d.name), '  ·  آخر حالة: ', d.status, d.at ? ['  ·  ', ltr(stamp(d.at))] : '', d.severity ? '  ·  الخطورة: ' + d.severity : ''),
             count ? h('div', { class: 'sub' }, count) : null,
             d.files.length ? h('div', { class: 'sub mono' }, d.files.map((f) => h('div', { class: d.present.includes(f) ? 'bad-text' : null }, f))) : null,
             d.fileCount > d.files.length ? h('div', { class: 'sub' }, 'وغيرهم ' + (d.fileCount - d.files.length) + ' ملف') : null,
@@ -1121,7 +1225,7 @@
   }
   async function loadPolicy() {
     const btn = $('policy-run'); btn.disabled = true;
-    fill($('policy'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' عم اقرأ التعاريف ولائحة مايكروسوفت…'));
+    fill($('policy'), h('div', { class: 'empty' }, spin(), ' عم اقرأ التعاريف ولائحة مايكروسوفت…'));
     try {
       const r = await call('drivers.policy');
       const of = (...f) => r.drivers.filter((d) => f.includes(d.fate));
@@ -1157,7 +1261,7 @@
     $('policy-notice').hidden = !s.words || isPutOff('policy-later', s.words);
   }
   $('policy-notice-x').addEventListener('click', () => { $('policy-notice').hidden = true; putOff('policy-later', $('policy-notice-text').textContent); });
-  $('policy-notice-go').addEventListener('click', () => { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); });
+  $('policy-notice-go').addEventListener('click', () => { show('pc', 'ready'); loadPolicy(); });
   onEvent('policy', tellPolicy);
   setTimeout(() => call('policy.state').then(tellPolicy).catch(() => {}), 4500);
 
@@ -1227,16 +1331,18 @@
     $('prog-notice').hidden = true;
     try { localStorage.setItem('prog-later', String(Date.now())); } catch (_) { /* only until the next start */ }
   });
-  $('prog-notice-go').addEventListener('click', () => { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'programs'); loadPrograms(); });
+  $('prog-notice-go').addEventListener('click', () => { show('setup', 'programs'); loadPrograms(); });
   setTimeout(() => call('programs.state').then(tellPrograms).catch(() => {}), 5500);
 
   async function runPc() {
-    loadReadiness();
     const btn = $('pc-run'); btn.disabled = true;
-    fill($('pc-info'), h('div', { class: 'empty' }, h('span', { class: 'spin' }), ' جاري القراءة…'));
+    await Promise.all([loadProblems(), loadHardware(), loaded['pc/ready'] ? loadReadiness() : null]);
+    btn.disabled = false;
+  }
+  async function loadHardware() {
+    wait($('pc-info'), 'جاري القراءة…');
     try {
-      const [r, problems] = await Promise.all([call('pc.info'), call('pc.problems')]);
-      const i = r.info;
+      const r = await call('pc.info'), i = r.info;
       renderVendorLinks(r.links);
       fill($('pc-info'), h('div', { class: 'card flat' }, h('div', { class: 'grid' },
         kv('اسم الكمبيوتر', i.machine, true), kv('النظام', i.os, true),
@@ -1252,6 +1358,15 @@
             d.powerOnHours ? 'ساعات التشغيل ' + d.powerOnHours : ''].filter(Boolean).join('  ·  '))),
         chip(d.healthy ? 'ok' : 'bad', d.healthy ? 'سليم' : d.health === 'Warning' ? 'تحذير' : 'معطوب')))
         : h('div', { class: 'empty' }, 'تعذّرت قراءة الأقراص'));
+      fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
+    } catch (e) {
+      fill($('pc-info'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    }
+  }
+  async function loadProblems() {
+    wait($('pc-problems'), 'عم اقرأ مدير الأجهزة…');
+    try {
+      const problems = await call('pc.problems');
       fill($('pc-problems'), problems.length ? problems.map((p) => p.minor ? h('div', { class: 'row' },
         h('span', { class: 'dot info' }),
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
@@ -1261,22 +1376,22 @@
         h('span', { class: 'dot ' + (p.code === 22 ? 'warn' : 'bad') }),
         h('div', { class: 'body' }, h('div', { class: 'title' }, ltr(p.name || p.maker || p.instanceId)),
           h('div', { class: 'sub' }, p.meaning, p.maker && p.maker !== p.name ? ['  ·  ', ltr(p.maker)] : '', p.phone ? ['  ·  ', ltr(p.phone.brand + (p.phone.mode ? ' ' + p.phone.mode : ''))] : ''),
-          p.blocked ? blockedView(p.blocked) : p.fix ? h('div', { class: 'hint' }, p.fix) : null),
-        chip('plain', 'رمز ' + p.code),
-        p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
-          startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), runPc) } }, 'ربط تعريف') : null,
-        h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
-          startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), runPc) } }, p.blocked ? 'دوّر على بديل موقّع' : 'إصلاح تلقائي')))
+          p.blocked ? blockedView(p.blocked) : p.fix ? h('div', { class: 'hint' }, p.fix) : null,
+          h('div', { class: 'actions below' },
+            h('button', { class: 'link', title: 'إصلاح حسب العطل، ربط تعريف موثوق، الخزنة ومجلد Drivers، مكتبة مايكروسوفت، ثم ويندوز أبديت', on: { click: () =>
+              startJob('pc.heal', p.instanceId, 'إصلاح تلقائي: ' + (p.name || p.instanceId), loadProblems) } }, p.blocked ? 'دوّر على بديل موقّع' : 'إصلاح تلقائي'),
+            p.phone || (p.code === 28 && /^USB\\/i.test(p.instanceId)) ? h('button', { class: 'link', title: 'يربط تعريف ويندوز موقّع على الواجهة، متل Have Disk', on: { click: () =>
+              startJob('driver.bind', 'auto|' + p.instanceId, 'ربط تعريف: ' + (p.name || p.instanceId), loadProblems) } }, 'ربط تعريف') : null)),
+        chip('plain', 'رمز ' + p.code)))
         : h('div', { class: 'empty' }, h('b', null, 'مدير الأجهزة نظيف'), 'لا يوجد أي جهاز عليه علامة صفراء'));
       const real = problems.filter((p) => !p.minor).length;
       $('pc-heal').hidden = real < 2;
       $('tab-n-faults').textContent = real;
       $('tab-n-faults').hidden = real === 0;
-      loadNeeds();
-      fill($('pc-advice'), r.advice.length ? h('ul', { class: 'advice' }, r.advice.map((a) => h('li', null, a))) : h('span', { class: 'muted' }, 'لا توجد توصيات'));
     } catch (e) {
-      fill($('pc-info'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
-    } finally { btn.disabled = false; }
+      fill($('pc-problems'), h('div', { class: 'empty' }, h('b', null, 'تعذّرت القراءة'), e.message));
+    }
+    loadNeeds();
   }
   // ---------- devices auto-heal could not fix ----------
   async function copyText(text) {
@@ -1300,7 +1415,7 @@
 
   // ---------- the whole PC's drivers ----------
   const ADVICE = { Recommended: ['ok', 'مستحسن'], Optional: ['plain', 'اختياري'], Risky: ['warn', 'بحذر'] };
-  const day = (iso) => { const d = new Date(iso); return iso && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('ar-SY') : ''; };
+  const day = (iso) => stamp(iso, DAY);
   function pcdCount() {
     const n = document.querySelectorAll('#pcd-list input:checked').length;
     $('pcd-count').textContent = n ? 'محدد ' + n : '';
@@ -1350,7 +1465,7 @@
   }
 
   $('pc-run').addEventListener('click', runPc);
-  $('pc-heal').addEventListener('click', () => startJob('pc.heal', '', 'الإصلاح التلقائي لكل الأجهزة', runPc));
+  $('pc-heal').addEventListener('click', () => startJob('pc.heal', '', 'الإصلاح التلقائي لكل الأجهزة', loadProblems));
 
   async function loadTools() {
     try {
@@ -1368,11 +1483,6 @@
   // ---------- about ----------
   let info = {};
   let infoReady = null;
-  function when(iso) {
-    if (!iso) return 'لم يُفحص بعد';
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-SY', { dateStyle: 'medium', timeStyle: 'short' });
-  }
   function renderUpdate(s) {
     fill($('upd-state'),
       kv('النسخة الحالية', s.version ? 'v' + s.version : '', true),
@@ -1427,7 +1537,7 @@
   }
   $('link-go').addEventListener('click', async () => {
     const btn = $('link-go'); btn.disabled = true;
-    const old = btn.textContent; btn.replaceChildren(h('span', { class: 'spin' }), ' عم نفتح Claude…');
+    const old = btn.textContent; btn.replaceChildren(spin(), ' عم نفتح Claude…');
     try {
       const r = await call('link.install');
       btn.textContent = old;
@@ -1441,7 +1551,7 @@
   });
   $('upd-check').addEventListener('click', async () => {
     const btn = $('upd-check'); btn.disabled = true;
-    const old = btn.textContent; btn.replaceChildren(h('span', { class: 'spin' }), ' جاري الفحص…');
+    const old = btn.textContent; btn.replaceChildren(spin(), ' جاري الفحص…');
     try { renderUpdate(await call('update.check')); } catch (e) { toast(e.message); btn.disabled = false; } finally { btn.textContent = old; }
   });
   $('upd-restart').addEventListener('click', () => call('app.restart').catch((e) => toast(e.message)));
@@ -1459,10 +1569,63 @@
     } catch (_) { /* the PC page shows it anyway */ }
   }, 6000);
   $('sys-notice-x').addEventListener('click', () => { $('sys-notice').hidden = true; });
-  $('sys-notice-go').addEventListener('click', () => {
-    show('pc');
-    const tab = document.querySelector('.tabs[data-tabs=pc] [data-tab=ready]');
-    if (tab) tab.click();
+  $('sys-notice-go').addEventListener('click', () => show('pc', 'ready'));
+
+  // ---------- quick search: every page, tab, tool and common piece of work, by a few letters ----------
+  const plain = (t) => t.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  const words = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || n.nodeName === 'BDI').map((n) => n.textContent).join('').trim();
+  function commands() {
+    const pages = [...$('nav').querySelectorAll('[data-page]')], list = [];
+    const press = (page, tab, id) => () => { show(page, tab); $(id).click(); };
+    list.push({ ic: 'bolt', name: 'عرّف كل شي', note: 'الكمبيوتر وكل الجوالات', more: 'drivers تعريف تعاريف driver', run: press('home', null, 'all-run') });
+    for (const t of tools.tools) if (t.present) list.push({ ic: 'play', name: 'افتح ' + t.name, note: 'أدواتي', more: 'open', run: () => launchTool(t) });
+    for (const p of pages) list.push({ ic: p.querySelector('use').getAttribute('href').slice(3), name: words(p), note: 'صفحة', more: p.dataset.page, run: () => show(p.dataset.page) });
+    for (const t of document.querySelectorAll('.tabs [data-tab]')) {
+      const page = t.closest('.tabs').dataset.tabs, from = pages.find((p) => p.dataset.page === page);
+      list.push({ ic: from.querySelector('use').getAttribute('href').slice(3), name: words(t), note: words(from), more: t.dataset.tab, run: () => show(page, t.dataset.tab) });
+    }
+    list.push(
+      { ic: 'pc', name: 'افحص تعاريف الكمبيوتر', note: 'شو في أحدث', more: 'update driver scan تحديث', run: press('pc', 'pcd', 'pcd-scan') },
+      { ic: 'shield', name: 'افحص تعاريف الجوال', note: 'صحّة التعاريف', more: 'scan health', run: press('drivers', 'scan', 'drv-run') },
+      { ic: 'phone', name: 'نظّف التعاريف المتضاربة', note: 'فحص بس، وإنت بتختار', more: 'clean تنظيف', run: press('drivers', 'clean', 'cln-scan') },
+      { ic: 'copy', name: 'انسخ المحل هلّق', note: 'نسخة المحل', more: 'backup نسخ احتياطي', run: () => show('backup') },
+      { ic: 'book', name: 'تقرير زبائن للطباعة', note: 'سجل الزبائن', more: 'print report طباعه', run: () => show('jobs') },
+      { ic: 'gear', name: 'افحص التحديثات', note: 'الإعدادات', more: 'update نسخه جديده', run: press('about', null, 'upd-check') },
+      { ic: 'gear', name: 'تقرير للمساعدة', note: 'الإعدادات', more: 'support help log سجل', run: press('about', null, 'report-make') },
+      { ic: 'sun', name: 'بدّل الوضع الفاتح والداكن', note: 'الشكل', more: 'theme dark light', run: () => $('theme').click() });
+    return list;
+  }
+  let found = [], at = 0;
+  function pick(n) {
+    const rows = $('cmd-list').querySelectorAll('button');
+    if (!rows.length) return;
+    at = (n + rows.length) % rows.length;
+    rows.forEach((b, i) => b.setAttribute('aria-selected', i === at));
+    rows[at].scrollIntoView({ block: 'nearest' });
+  }
+  function search() {
+    const ask = plain($('cmd-q').value).split(/\s+/).filter(Boolean);
+    const rank = (c) => (plain(c.name).startsWith(ask[0] || '') ? 0 : ask.every((w) => plain(c.name).includes(w)) ? 1 : 2);
+    found = commands().filter((c) => { const all = plain(c.name + ' ' + c.note + ' ' + c.more); return ask.every((w) => all.includes(w)); });
+    if (ask.length) found = found.map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+    fill($('cmd-list'), found.length ? found.map((c, i) => h('button', { type: 'button', role: 'option', on: { click: () => run(c), mousemove: () => { if (at !== i) pick(i); } } },
+      icon(c.ic), h('span', { dir: 'auto' }, c.name), h('small', null, c.note))) : h('p', null, 'ما لقيت شي بهالاسم'));
+    pick(0);
+  }
+  function run(c) { $('cmd').close(); c.run(); }
+  function openFind() { if ($('cmd').open) return; $('cmd-q').value = ''; $('cmd').showModal(); search(); $('cmd-q').focus(); }
+  $('find').addEventListener('click', openFind);
+  $('cmd-q').addEventListener('input', search);
+  $('cmd').addEventListener('click', (e) => { if (e.target === $('cmd')) $('cmd').close(); });        // beside the box
+  $('cmd').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') pick(at + 1);
+    else if (e.key === 'ArrowUp') pick(at - 1);
+    else if (e.key === 'Enter' && found[at]) run(found[at]);
+    else return;
+    e.preventDefault();
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyK') { e.preventDefault(); openFind(); }        // the key, whatever the keyboard's language
   });
 
   // ---------- preview data (only when opened outside the exe) ----------
@@ -1481,6 +1644,8 @@
       { instanceId: 'USB\\VID_05C6&PID_9008\\6&2', name: 'Qualcomm HS-USB QDLoader 9008 (COM5)', errorCode: 0, comPort: 'COM5', driverOk: true,
         phone: { brand: 'Qualcomm', mode: 'EDL 9008', family: 'Qualcomm', service: true, hintAr: 'الجوال بوضع EDL وجاهز للتفليش' } },
       { instanceId: 'USB\\VID_046D&PID_C52B\\7&3', name: 'USB Receiver', errorCode: 0, comPort: '', driverOk: true, phone: null },
+      { instanceId: 'USB\\VID_04E8&PID_6861\\R5CX30ABCDE', name: 'SAMSUNG Mobile USB Composite Device', errorCode: 0, comPort: '', driverOk: true, model: 'SM-S948B',
+        phone: { brand: 'Samsung', mode: 'MTP / ADB / Modem', family: 'Samsung', service: false, hintAr: '' } },
     ],
     guard: [
       { key: 'USB\\VID_05C6&PID_9008', label: 'Qualcomm EDL 9008', state: 'replaced', instanceId: 'USB\\VID_05C6&PID_9008\\6&2',
@@ -1502,6 +1667,22 @@
         { folder: 'E:\\ALYMAN-Backup_SHOP-OLD', machine: 'SHOP-OLD', finished: '2026-11-20T10:00:00Z', files: 1102, bytes: 804000000, mine: false, weekly: false }] : [] }),
     link: { on: false, open: false, why: '', seen: null, last: null, count: 0, claude: true, file: 'C:\\ALYMAN\\Claude\\ALYMAN.mcpb' },
     upd: { version: '11.1.1', exe: 'C:\\ALYMAN\\ALYMAN.exe', enabled: true, lastCheck: null, lastResult: 'لم يُفحص بعد', ready: null, logs: 'C:\\ALYMAN\\logs' },
+    look: { todo: [{ name: 'MediaTek BROM', phone: true }, { name: 'PCI Simple Communications Controller', phone: false }, { name: 'Realtek PCIe GbE Family Controller', phone: false }],
+      ready: 47, all: 62, last: null },
+    fakeAll(id) {
+      const names = ['نظرة سريعة', 'الجوالات الموصولة', 'أوضاع كل الجوالات', 'قطع الكمبيوتر', 'التأكد'];
+      const keys = ['look', 'phones', 'modes', 'pc', 'check'], says = ['3 بلا تعريف', 'تعرّف 1 من 1', 'جاهز 62 من 62 (انضاف هلّق 15)', 'أخدت تعريفها 2', 'كل شي معرّف'];
+      const at = (n, detail) => names.map((title, i) => ({ key: keys[i], title, state: i < n ? 'Done' : i === n ? 'Running' : 'Waiting', detail: i < n ? says[i] : i === n ? detail || '' : '' }));
+      let n = 0;
+      const next = (ms, ev, data) => { n += ms; setTimeout(() => receive({ ev, data: Object.assign({ id }, data) }), n); };
+      next(50, 'jobsteps', { steps: at(0) }); next(500, 'job', { kind: 'Info', text: '71 جهاز بالكمبيوتر، بلا تعريف شغّال 3 (منها جوالات 1)' });
+      next(300, 'jobsteps', { steps: at(1, 'عم عرّف 1…') }); next(600, 'job', { kind: 'Ok', text: 'MediaTek BROM: انربط تعريفه من الخزنة' });
+      for (let i = 1; i <= 4; i++) next(500, 'jobsteps', { steps: at(2, i * 15 + ' من 62') });
+      next(300, 'jobsteps', { steps: at(3, 'عم دوّر على تعريف 2…') }); next(800, 'job', { kind: 'Ok', text: 'Realtek PCIe GbE Family Controller: انثبّت تعريفه من مكتبة مايكروسوفت' });
+      next(700, 'jobsteps', { steps: at(4) }); next(400, 'jobsteps', { steps: at(5) });
+      n += 50; setTimeout(() => { Mock.look = { todo: [], ready: 62, all: 62, last: { at: new Date().toISOString(), restart: false, online: true } }; }, n);
+      next(50, 'jobdone', { ok: true, restartNeeded: false, links: [] });
+    },
     fakeJob(id) {
       const lines = [['Head', 'تثبيت تعريف MediaTek'], ['Progress', 'MediaTek\\cdc-acm.inf'], ['Progress', 'MediaTek\\usb2ser_Win764.inf'], ['Ok', 'ثُبّت 2 · فشل 0']];
       lines.forEach(([kind, text], n) => setTimeout(() => receive({ ev: 'job', data: { id, kind, text } }), 300 * (n + 1)));
@@ -1557,8 +1738,10 @@
           fix: 'ثبّت تعريف الشركة من صفحة «تعاريف الجوال»', phone: { brand: 'MediaTek', mode: 'Preloader' }, maker: 'MediaTek Inc. · MT65xx Preloader' },
           { name: 'PCI Simple Communications Controller', instanceId: 'PCI\\VEN_8086&DEV_A0E8\\3&1', code: 28, meaning: 'لا يوجد تعريف', fix: '', phone: null, maker: null }]);
         case 'job.start':
-          Mock.fakeJob(1);
-          return ok({ id: 1 });
+          Mock.jobs = (Mock.jobs || 0) + 1;
+          if (args.task === 'all.drivers') Mock.fakeAll(Mock.jobs); else Mock.fakeJob(Mock.jobs);
+          return ok({ id: Mock.jobs });
+        case 'all.look': return ok(Mock.look);
         case 'job.stop': case 'shell.open': case 'app.restart': case 'logs.open': case 'vault.inbox': case 'needs.forget': return ok({});
         case 'pcdrivers.list': return ok({ scanned: true, left: ['PCI Encryption/Decryption Controller (PCI\\VEN_1022&DEV_15DF&SUBSYS_15DF1022&REV_00)'], rows: [
           { id: 'u1', title: 'Realtek - Net - 10.68.815.2023', cls: 'الشبكة', manufacturer: 'Realtek', device: 'Realtek PCIe GbE Family Controller', currentVersion: '10.38.1118.2019', currentDate: '2019-11-18T00:00:00', newVersion: '10.68.815.2023', newDate: '2023-08-15T00:00:00', bytes: 2210000, advice: 'Recommended', why: 'أحدث من المثبّت', source: 'WindowsUpdate' },
@@ -1736,15 +1919,19 @@
     $('ver').textContent = i.version ? 'v' + i.version : '';
     $('machine').textContent = i.machine || '';
   }).catch(() => { /* info is cosmetic */ });
+  drawAll();
   call('usb.scan').then(renderUsb).catch((e) => toast(e.message));
   checkKit();
+  setTimeout(countToday, 900);
   if (location.hash === '#phone') show('phone');
   if (location.hash === '#drivers') { show('drivers'); runDrivers(); }
   if (location.hash === '#pc') show('pc');
-  if (location.hash === '#format') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'format'); }
-  if (location.hash === '#pcdrivers') { show('pc'); loadPcDrivers(); }
-  if (location.hash.startsWith('#policy') && location.hash !== '#policy-on') { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'ready'); loadPolicy(); }
-  if (location.hash.startsWith('#programs')) { show('pc'); showTab(document.querySelector('.tabs[data-tabs=pc]'), 'programs'); loadPrograms(); }
+  if (location.hash === '#format') show('setup', 'format');
+  if (location.hash === '#pcdrivers') { show('pc', 'pcd'); loadPcDrivers(); }
+  if (location.hash.startsWith('#policy') && location.hash !== '#policy-on') { show('pc', 'ready'); loadPolicy(); }
+  if (location.hash.startsWith('#programs')) show('setup', 'programs');
+  if (location.hash === '#all') setTimeout(() => $('all-run').click(), 900);
+  if (location.hash === '#find') setTimeout(openFind, 600);
   if (location.hash === '#about') show('about');
   if (location.hash === '#backup' || location.hash === '#backup-none') show('backup');
   if (location.hash === '#update') setTimeout(() => receive({ ev: 'update', data: { version: '11.1.0', notes: '' } }), 600);
@@ -1780,14 +1967,14 @@
   }
   if (preview) {
     setTimeout(() => receive({ ev: 'cards', data: [
-      { key: 'USB\\VID_04E8&PID_6860', title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Attention', rule: 'cable',
+      { key: 'USB\\VID_04E8&PID_6860', ids: [Mock.usb[0].instanceId], title: 'SM-A546E', model: 'SM-A546E', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Attention', rule: 'cable',
         sentence: 'USB 1.1 · بطيئة: الوصلة بطيئة. غالباً الكابل للشحن بس أو تعبان: بدّل الكابل بكابل بيانات أصلي', action: '', arg: '', label: '' },
-      { key: 'USB\\VID_04E8&PID_6861', title: 'SM-S948B', model: 'SM-S948B', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Ready', rule: 'samsung-usb',
+      { key: 'USB\\VID_04E8&PID_6861', ids: [Mock.usb[4].instanceId], title: 'SM-S948B', model: 'SM-S948B', mode: 'Samsung MTP / ADB / Modem', family: 'Samsung', level: 'Ready', rule: 'samsung-usb',
         sentence: 'موصول والتعريف شغّال، بس ADB مو ظاهر. إذا بدك ADB أو الأداة ما عم تشوفه، جرّب الخطوات تحت', action: '', arg: '', label: '',
         helpTitle: 'سامسونج: افحص Auto Blocker وتصحيح USB', help: ['افتح قفل الجوال (صاحبه بيفتحه)، واختار «نقل الملفات» من إشعار USB', 'الإعدادات ← الأمان والخصوصية ← Auto Blocker (الحظر التلقائي) ← إطفاء. وإذا «أقصى القيود» (Maximum restrictions) شغّالة، اطفيها كمان'] },
-      { key: 'USB\\VID_0E8D&PID_0003', title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', family: 'MediaTek', level: 'Problem', rule: 'driver',
+      { key: 'USB\\VID_0E8D&PID_0003', ids: [Mock.usb[1].instanceId], title: 'MediaTek BROM', model: '', mode: 'MediaTek BROM', family: 'MediaTek', level: 'Problem', rule: 'driver',
         sentence: 'ناقصه تعريف', action: 'heal', arg: 'USB\\VID_0E8D&PID_0003\\5&1', label: 'ركّب التعريف' },
-      { key: 'USB\\VID_05C6&PID_9008', title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', family: 'Qualcomm', level: 'Ready', rule: 'flash',
+      { key: 'USB\\VID_05C6&PID_9008', ids: [Mock.usb[2].instanceId], title: 'Qualcomm EDL 9008', model: '', mode: 'Qualcomm EDL 9008', family: 'Qualcomm', level: 'Ready', rule: 'flash',
         sentence: 'جاهز بوضع Qualcomm EDL 9008: افتح أداة التفليش (وضع التفليش الطارئ)', action: '', arg: '', label: '' }] }), 900);
   }
   if (location.hash === '#guard') setTimeout(() => receive({ ev: 'guard', data: [Mock.guard[0]] }), 1200);

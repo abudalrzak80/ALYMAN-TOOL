@@ -30,10 +30,26 @@ public static partial class FormatCheck
     public static FormatFacts Read()
     {
         var win = WindowsReadiness.Read();
-        string cpu = PcInfo.Query("SELECT Name FROM Win32_Processor").Select(o => PcInfo.S(o, "Name")).FirstOrDefault(n => n.Length > 0) ?? string.Empty;
-        double ram = PcInfo.Query("SELECT Capacity FROM Win32_PhysicalMemory").Sum(o => o["Capacity"] is ulong b ? b / 1073741824.0 : 0);
-        if (ram <= 0) ram = PcInfo.Query("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem").Sum(o => o["TotalPhysicalMemory"] is ulong b ? b / 1073741824.0 : 0);
+        string channel = string.Empty, board = string.Empty, storage = string.Empty;
+        bool active = false;
+        double ram = 0;
+        int? tpm = null;
+        IReadOnlyList<string> locked = [];
+        IReadOnlyList<PlanDisk> disks = [];
+        // asked together: Windows' licence service alone can take seconds
+        Parallel.Invoke(() => ram = Memory(), () => (channel, active) = Licence(), () => board = BoardLicence(), () => locked = Locked(),
+            () => disks = Disks(), () => storage = StorageDriver(), () => tpm = Tpm());
+        return new FormatFacts(Uefi(), tpm, win.SecureBoot, Math.Round(ram, 1), PcInfo.Processor(), win.Build, win.Edition, channel, active, board, disks, locked, storage);
+    }
 
+    private static double Memory()
+    {
+        double ram = PcInfo.Query("SELECT Capacity FROM Win32_PhysicalMemory").Sum(o => o["Capacity"] is ulong b ? b / 1073741824.0 : 0);
+        return ram > 0 ? ram : PcInfo.Query("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem").Sum(o => o["TotalPhysicalMemory"] is ulong b ? b / 1073741824.0 : 0);
+    }
+
+    private static (string Channel, bool Active) Licence()
+    {
         string channel = string.Empty;
         bool active = false;
         foreach (var o in PcInfo.Query("SELECT Description, LicenseStatus FROM SoftwareLicensingProduct WHERE ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"))
@@ -43,14 +59,20 @@ public static partial class FormatCheck
             channel = ChannelName().Match(PcInfo.S(o, "Description")) is { Success: true } m ? m.Groups["c"].Value.ToUpperInvariant() : string.Empty;
             active = on;
         }
-        // which edition the key in the firmware is for; the key itself is never read
-        string board = PcInfo.Query("SELECT OA3xOriginalProductKeyDescription FROM SoftwareLicensingService").Select(o => PcInfo.S(o, "OA3xOriginalProductKeyDescription")).FirstOrDefault() ?? string.Empty;
+        return (channel, active);
+    }
 
+    /// <summary>Which edition the key in the firmware is for; the key itself is never read.</summary>
+    private static string BoardLicence() => KeyFormat().Replace(
+        PcInfo.Query("SELECT OA3xOriginalProductKeyDescription FROM SoftwareLicensingService").Select(o => PcInfo.S(o, "OA3xOriginalProductKeyDescription")).FirstOrDefault() ?? string.Empty,
+        string.Empty).Trim();
+
+    /// <summary>The other drives BitLocker protects.</summary>
+    private static List<string> Locked()
+    {
         string system = SystemRoot[..2];
-        var locked = PcInfo.Query("SELECT DriveLetter, ProtectionStatus FROM Win32_EncryptableVolume", @"root\cimv2\Security\MicrosoftVolumeEncryption")
+        return PcInfo.Query("SELECT DriveLetter, ProtectionStatus FROM Win32_EncryptableVolume", @"root\cimv2\Security\MicrosoftVolumeEncryption")
             .Where(o => o["ProtectionStatus"] is uint and not 0).Select(o => PcInfo.S(o, "DriveLetter")).Where(l => l.Length > 0 && !l.Equals(system, StringComparison.OrdinalIgnoreCase)).Order().ToList();
-
-        return new FormatFacts(Uefi(), Tpm(), win.SecureBoot, Math.Round(ram, 1), cpu, win.Build, win.Edition, channel, active, KeyFormat().Replace(board, string.Empty).Trim(), Disks(), locked, StorageDriver());
     }
 
     // ---------- disks ----------
