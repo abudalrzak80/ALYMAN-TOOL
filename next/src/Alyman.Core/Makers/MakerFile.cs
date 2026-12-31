@@ -88,7 +88,7 @@ public static class MakerFile
             return (name & 0x80000000) != 0 && n + 2 + 2 * kind.Length <= b.Length && BitConverter.ToUInt16(b, (int)n) == kind.Length
                 && System.Text.Encoding.Unicode.GetString(b, (int)n + 2, 2 * kind.Length).Equals(kind, StringComparison.OrdinalIgnoreCase);
         }
-        foreach (var (name, names) in Table(0).Where(e => (e.To & 0x80000000) != 0 && Is(e.Name)))
+        foreach (var (_, names) in Table(0).Where(e => (e.To & 0x80000000) != 0 && Is(e.Name)))
             foreach (var (_, languages) in Table(names & 0x7FFFFFFF).Where(e => (e.To & 0x80000000) != 0))
                 foreach (var (_, leaf) in Table(languages & 0x7FFFFFFF).Where(e => (e.To & 0x80000000) == 0 && e.To + 16L <= b.Length))
                 {

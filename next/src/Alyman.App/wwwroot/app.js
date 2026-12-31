@@ -69,10 +69,6 @@
   if (wv) wv.addEventListener('message', (e) => receive(e.data));
 
   // ---------- words ----------
-  const FAMILY = {
-    Samsung: 'سامسونج', MediaTek: 'ميدياتك', Qualcomm: 'كوالكوم', Unisoc: 'يونيسوك (سبريدتروم)', Adb: 'ADB',
-    Huawei: 'هواوي', Apple: 'آبل', Mtp: 'MTP', LibUsb: 'LibUSB', UsbDk: 'UsbDk', Rockchip: 'Rockchip', None: '',
-  };
   const ADB_STATE = {
     Device: ['ok', 'جاهز'], Recovery: ['info', 'ريكفري'], Sideload: ['info', 'Sideload'],
     Unauthorized: ['warn', 'بانتظار السماح على الجوال'], Offline: ['bad', 'غير متصل'],
@@ -149,7 +145,7 @@
     $('theme').querySelector('use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
     try { localStorage.setItem('theme', t); } catch (_) { /* storage blocked: the choice just is not remembered */ }
   }
-  let saved = 'dark';
+  let saved;
   // dark with gold is the program's own look; the light one stays one click away
   try { saved = localStorage.getItem('theme') || 'dark'; } catch (_) { saved = 'dark'; }
   setTheme(saved === 'light' ? 'light' : 'dark');
@@ -408,7 +404,7 @@
             h('div', { class: 'dev' }, ltr(v.device || 'جهاز')),
             h('div', { class: 'tags' }, v.open ? chip('ok', 'موصول هلّق') : null, v.modes.map((m) => chip('plain', m)), v.done.map((d) => chip('info', d)))),
           h('button', { class: 'link', title: 'احذف من السجل', on: { click: async () => {
-            if (!confirm('تحذف هالسطر من السجل؟')) return;
+            if (!window.confirm('تحذف هالسطر من السجل؟')) return;
             try { await call('jobs.remove', { id: v.id }); loadJobs(); } catch (e) { toast(e.message); }
           } } }, '✕'),
           h('div', { class: 'fields' }, field('customer', 'الزبون', v.customer), field('work', 'شو انعمل (العطل والشغل)', v.work), field('price', 'السعر', v.price)));
@@ -1428,7 +1424,7 @@
         h('button', { class: 'link', title: 'كل معرّفات الجهاز، لتدوّر عليها', on: { click: () => copyText((n.hw.length ? n.hw : [n.id]).join('\n')) } }, 'انسخ المعرّف'),
         n.catalog ? h('button', { class: 'link', on: { click: () => call('shell.open', { kind: 'url', target: n.catalog }).catch((e) => toast(e.message)) } }, 'مكتبة مايكروسوفت') : null,
         h('button', { class: 'link', title: 'شيله من القائمة (انحلّ بطريقة تانية)', on: { click: () => call('needs.forget', { id: n.id }).then(loadNeeds).catch((e) => toast(e.message)) } }, 'انحلّت'))));
-    } catch (e) { $('needs-head').hidden = true; fill($('pc-needs')); }
+    } catch (_) { $('needs-head').hidden = true; fill($('pc-needs')); }
   }
 
   // ---------- the whole PC's drivers ----------

@@ -225,7 +225,6 @@ public sealed class Updater : IDisposable
         if (!m.SignedByAny(_keys)) return Outcome(UpdateOutcome.BadSignature);
         if (IsBlocked(m.Version)) return Outcome(UpdateOutcome.Blocked);
 
-        string dir = Path.GetDirectoryName(_exePath)!;
         string part = _exePath + ".download";
         try
         {

@@ -96,6 +96,7 @@ public static class DesktopShortcut
 
 #pragma warning disable SYSLIB1054 // one plain call; LibraryImport would need unsafe code for the whole project
         [DllImport("shell32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
 #pragma warning restore SYSLIB1054
     }

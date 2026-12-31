@@ -148,41 +148,51 @@ public static class DriverBind
 
 #pragma warning disable SYSLIB1054 // these structs hold fixed-size strings, which LibraryImport cannot marshal
         [DllImport("setupapi.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern IntPtr SetupDiCreateDeviceInfoList(IntPtr classGuid, IntPtr hwnd);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiOpenDeviceInfoW(IntPtr set, string instanceId, IntPtr hwnd, int flags, ref DevInfo d);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiGetDeviceInstallParamsW(IntPtr set, ref DevInfo d, ref InstallParams p);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiSetDeviceInstallParamsW(IntPtr set, ref DevInfo d, ref InstallParams p);
 
         [DllImport("setupapi.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiBuildDriverInfoList(IntPtr set, ref DevInfo d, int type);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiEnumDriverInfoW(IntPtr set, ref DevInfo d, int type, int index, ref DrvInfo info);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiSetSelectedDriverW(IntPtr set, ref DevInfo d, ref DrvInfo info);
 
         [DllImport("setupapi.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
 
         [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DiInstallDevice(IntPtr hwnd, IntPtr set, ref DevInfo d, ref DrvInfo info, int flags, [MarshalAs(UnmanagedType.Bool)] out bool reboot);
 
         [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwnd, string hardwareId, string fullInfPath, uint flags, [MarshalAs(UnmanagedType.Bool)] out bool reboot);
 #pragma warning restore SYSLIB1054

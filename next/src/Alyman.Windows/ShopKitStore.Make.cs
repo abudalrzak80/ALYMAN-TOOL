@@ -106,7 +106,7 @@ public static partial class ShopKitStore
         bool done = false;
         try
         {
-            var result = await Task.Run(() => FillAsync(stationRoot, target, kit, now, vault, parts, own, bytes, log, ct), ct).ConfigureAwait(false);
+            var result = await Task.Run(() => FillAsync(target, kit, now, vault, parts, own, bytes, log, ct), ct).ConfigureAwait(false);
             done = true;
             return result;
         }
@@ -148,7 +148,7 @@ public static partial class ShopKitStore
         return vault;
     }
 
-    private static async Task<JobResult> FillAsync(string stationRoot, KitTarget target, string kit, DateTime now, int vault, List<Part> parts, List<(WipedItem Item, Part Part)> own, long bytes, IJobLog log, CancellationToken ct)
+    private static async Task<JobResult> FillAsync(KitTarget target, string kit, DateTime now, int vault, List<Part> parts, List<(WipedItem Item, Part Part)> own, long bytes, IJobLog log, CancellationToken ct)
     {
         var w = new KitWriter(kit, ct);
         var pace = new KitCopy.Pace(log, "انتسخ", bytes);
