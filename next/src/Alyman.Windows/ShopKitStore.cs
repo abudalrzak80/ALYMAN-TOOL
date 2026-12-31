@@ -107,7 +107,7 @@ public static partial class ShopKitStore
     /// <summary>What the kit takes besides the technician's own folders: the station, the tool, and room for the export of every driver.</summary>
     public static long Need(string stationRoot)
     {
-        long sum = Station(stationRoot, CancellationToken.None).Sum(p => p.Look.Bytes);
+        long sum = Station(stationRoot, CancellationToken.None).Sum(p => p.Look.Bytes + p.Look.Files.Count * PerFile);
         if (Environment.ProcessPath is { } exe && File.Exists(exe)) sum += new FileInfo(exe).Length;
         return sum + DriversNeed(stationRoot);
     }

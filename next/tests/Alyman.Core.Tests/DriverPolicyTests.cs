@@ -536,8 +536,8 @@ public class DriverPolicyTests
     [InlineData("%SystemRoot%\\System32\\a.sys", @"C:\Windows\System32\a.sys")]
     [InlineData(@"\Device\Something", null)]
     [InlineData(@"\\server\share\a.sys", null)]
-    [InlineData("", null)]
-    public void The_file_of_a_driver_service_is_found(string image, string? file) => Assert.Equal(file, DriverPolicy.ServicePath(image, @"C:\Windows"));
+    [InlineData("", @"C:\Windows\System32\drivers\usbfilter.sys")]
+    public void The_file_of_a_driver_service_is_found(string image, string? file) => Assert.Equal(file, DriverPolicy.ServicePath(image, @"C:\Windows", "usbfilter"));
 
     [Fact]
     public void A_signature_of_Microsoft_itself_is_not_an_old_maker()

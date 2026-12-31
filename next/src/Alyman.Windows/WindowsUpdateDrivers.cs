@@ -14,11 +14,20 @@ public static class WindowsUpdateDrivers
 {
     private const string Searching = @"SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching";
 
+    /// <summary>What Windows Update had for this PC when it was last asked. One search takes a minute or two and answers for every device that was there.</summary>
+    private sealed record Answer(DateTime At, HashSet<string> Devices, List<string> Offers);
+
+    private static Answer? _answer;
+
     /// <summary>Installs the matching drivers. Returns how many installed, 0 for none found, -1 when Windows Update could not be asked.</summary>
-    public static Task<int> InstallForAsync(IReadOnlyList<string> ids, IJobLog log, CancellationToken ct)
+    /// <param name="instanceId">The device: it is not asked about twice in ten minutes.</param>
+    public static Task<int> InstallForAsync(string instanceId, IReadOnlyList<string> ids, IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(log);
+        if (Volatile.Read(ref _answer) is { } a && DateTime.UtcNow - a.At is var age && age >= TimeSpan.Zero && age < TimeSpan.FromMinutes(10)
+            && a.Devices.Contains(instanceId) && !a.Offers.Any(o => AutoHeal.WuMatches(o, ids)))
+            return Task.FromResult(0);
         return InBackground(() => Run(ids, log), log, ct);
     }
 
@@ -99,17 +108,21 @@ public static class WindowsUpdateDrivers
         dynamic session = Activator.CreateInstance(sessionType)!;
         dynamic want = Activator.CreateInstance(collType)!;
         log.Write(LogKind.Progress, "البحث بويندوز أبديت (ممكن ياخد دقيقة أو دقيقتين)…");
+        var there = DeviceProps.PresentIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
         dynamic found = session.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'");
         int count = (int)found.Updates.Count;
+        var offers = new List<string>();
         for (int i = 0; i < count; i++)
         {
             dynamic u = found.Updates[i];
             string hw = Convert.ToString(u.DriverHardwareID, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            offers.Add(hw);
             if (!AutoHeal.WuMatches(hw, ids)) continue;
             log.Write(LogKind.Ok, "  تعريف رسمي من مايكروسوفت: " + (string)u.Title);
             if (!(bool)u.EulaAccepted) u.AcceptEula();       // Windows does not download it before
             want.Add(u);
         }
+        if ((int)found.ResultCode == 2) Volatile.Write(ref _answer, new Answer(DateTime.UtcNow, there, offers));      // only an answer that is complete
         if ((int)want.Count == 0) return 0;
 
         log.Write(LogKind.Progress, "تنزيل التعريف الرسمي…");

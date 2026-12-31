@@ -47,6 +47,15 @@ public sealed class LibraryPaceTests
     }
 
     [Fact]
+    public async Task A_page_that_says_nothing_is_not_waited_for_as_long_as_a_refusal()
+    {
+        using var pace = Pace(1, 2, 2, 2, 2, 2);
+        int asked = 0;
+        await Assert.ThrowsAsync<HttpRequestException>(() => pace.AskAsync(() => { asked++; return Task.FromResult("<html/>"); }, CancellationToken.None));
+        Assert.Equal(3, asked);
+    }
+
+    [Fact]
     public async Task Searches_go_out_one_after_another()
     {
         using var pace = Pace(40);

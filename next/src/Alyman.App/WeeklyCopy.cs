@@ -95,7 +95,7 @@ internal sealed class WeeklyCopy(string station, Func<bool> held, Action<string,
     public object State()
     {
         var s = ShopBackupStore.State(station);
-        return new { s.Level, s.Title, s.Words, Running };
+        return new { s.Level, s.Title, s.Words, s.About, Running };
     }
 
     private void Say()

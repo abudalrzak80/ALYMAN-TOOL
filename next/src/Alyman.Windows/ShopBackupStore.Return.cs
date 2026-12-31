@@ -85,6 +85,7 @@ public static partial class ShopBackupStore
         int back = 0, already = 0, replaced = 0;
         List<BackupFile> joins = [], missing = [];
         log.Write(LogKind.Progress, "عم شوف شو ناقص هون…");
+        var compared = new KitCopy.Pace(log, "انقارن", list.Sum(f => f.Bytes));
         foreach (var f in list)
         {
             ct.ThrowIfCancellationRequested();
@@ -94,6 +95,7 @@ public static partial class ShopBackupStore
             if (way == ShopBackup.Way.Join) { joins.Add(f); continue; }                 // last: the vault's list only once its files are there
             if (way == ShopBackup.Way.IfMissing && File.Exists(to) || stay.Any(s => f.Path.StartsWith(s, StringComparison.OrdinalIgnoreCase)) || IsHere(to, f, ct)) already++;
             else missing.Add(f);
+            compared.Add(f.Bytes);
         }
         // room only for what is written: most of a shop that lost one folder is still there
         long bytes = missing.Sum(f => f.Bytes), need = bytes + joins.Sum(f => f.Bytes), free = room ?? new DriveInfo(Path.GetPathRoot(Path.GetFullPath(stationRoot))!).AvailableFreeSpace;

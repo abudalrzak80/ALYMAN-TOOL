@@ -231,7 +231,7 @@ public static class DriverPolicyStore
                 using var s = services!.OpenSubKey(name);
                 if (s?.GetValue("Type") is not (1 or 2)) continue;                               // kernel, file system
                 string path = s.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? string.Empty;
-                file = DriverPolicy.ServicePath(path, WinDir);
+                file = DriverPolicy.ServicePath(path, WinDir, name);
             }
             catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { continue; }
             if (file is null || file.StartsWith(repo, StringComparison.OrdinalIgnoreCase) || Image(file) is not { Signatures.Count: > 0 } image) continue;

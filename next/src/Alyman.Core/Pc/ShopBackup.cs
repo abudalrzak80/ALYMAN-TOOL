@@ -39,7 +39,11 @@ public sealed record BackupPlan(IReadOnlyList<StationFile> Write, IReadOnlyList<
 public enum BackupLevel { None, Off, Good, Warn, Bad }
 
 /// <summary>One sentence about the weekly copy, and whether it needs a hand.</summary>
-public sealed record BackupState(BackupLevel Level, string Title, string Words);
+public sealed record BackupState(BackupLevel Level, string Title, string Words)
+{
+    /// <summary>What it is about, without the days that pass: put off by the technician, it stays away until it is about something else.</summary>
+    public string About { get; init; } = Title;
+}
 
 /// <summary>
 /// «نسخة المحل الأسبوعية»: once a week the station (customers' log, vault, drivers, tools, reports) goes to another disk by
@@ -100,7 +104,7 @@ public static partial class ShopBackup
         if (c is null) return new BackupState(BackupLevel.None, "بيانات المحل ما إلها نسخة", "سجل الزبائن والخزنة موجودين على قرص واحد بس. وصّل هارد خارجي أو فلاشة واختارها مرة وحدة، والباقي بيصير لحاله كل أسبوع");
         string last = c.At is { } at ? "آخر نسخة " + Ago(now - at) : "لسّا ما انعملت ولا نسخة كاملة";
         if (!c.On) return new BackupState(BackupLevel.Off, "النسخة الأسبوعية مطفية", last + ". ما رح تنعمل نسخة لحالها لحتى تشغّلها");
-        if (c.Problem.Length > 0) return new BackupState(BackupLevel.Bad, "النسخة الأسبوعية بدها إيدك", c.Problem + ". " + last);
+        if (c.Problem.Length > 0) return new BackupState(BackupLevel.Bad, "النسخة الأسبوعية بدها إيدك", c.Problem + ". " + last) { About = c.Problem };
         if (IsLate(c, now)) return new BackupState(BackupLevel.Warn, "النسخة الأسبوعية تأخّرت", last + (there ? ". رح تنعمل لحالها أول ما يفضى الكمبيوتر" : ". وصّل القرص «" + c.Disk + "» وبتنعمل لحالها"));
         if (c.At is null) return new BackupState(BackupLevel.Warn, "النسخة الأولى لسّا ما خلصت", there ? "بتنعمل لحالها بعد شوي، أو اكبس «انسخ هلّق»" : "وصّل القرص «" + c.Disk + "» وبتنعمل لحالها");
         return new BackupState(BackupLevel.Good, "بيانات المحل محميّة", last + " · " + c.Files.ToString(CultureInfo.InvariantCulture) + " ملف (" + FormatPlan.Size(c.Bytes) + "). كل ملف انقرا من القرص وطلع سليم");

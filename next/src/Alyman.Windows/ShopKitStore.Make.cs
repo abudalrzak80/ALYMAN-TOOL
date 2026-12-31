@@ -13,7 +13,7 @@ public static partial class ShopKitStore
     private const string ExeName = "ALYMAN.exe";
 
     /// <summary>What a file takes on a drive beyond its bytes, on average, with the big clusters of exFAT.</summary>
-    private const long PerFile = 32 * 1024;
+    public const long PerFile = 32 * 1024;
 
     private static IReadOnlyList<KitFound> _kits = [];
 

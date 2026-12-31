@@ -10,7 +10,7 @@ namespace Alyman.Core.Drivers;
 /// refused is asked again later, all the others waiting with it.
 /// </summary>
 /// <param name="between">The time from one search to the next.</param>
-/// <param name="patience">How long to wait after each refusal; after the last one the search has failed.</param>
+/// <param name="patience">How long to wait after each refusal; after the last one the search has failed. A page that is no answer and no refusal gets only the first two.</param>
 public sealed class LibraryPace(TimeSpan between, IReadOnlyList<TimeSpan> patience) : IDisposable
 {
     private readonly SemaphoreSlim _turn = new(1);
@@ -57,7 +57,7 @@ public sealed class LibraryPace(TimeSpan between, IReadOnlyList<TimeSpan> patien
             string html = await search().ConfigureAwait(false);
             if (DriverCatalog.IsAnswer(html)) return html;
             bool busy = DriverCatalog.IsBusy(html);
-            if (i >= patience.Count)
+            if (i >= (busy ? patience.Count : Math.Min(2, patience.Count)))
                 throw new HttpRequestException(busy ? "المكتبة مشغولة هلّق" : "المكتبة ردّت بصفحة غريبة", null, busy ? HttpStatusCode.TooManyRequests : HttpStatusCode.BadGateway);
             Hold(patience[i]);
             if (busy) Refused?.Invoke();

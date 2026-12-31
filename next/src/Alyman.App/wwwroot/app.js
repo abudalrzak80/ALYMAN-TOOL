@@ -123,6 +123,7 @@
     if (tab) showTab(bar(page), tab);
     $('main').scrollTop = 0;
     if (!loaded[page]) { loaded[page] = true; if (OPEN[page]) OPEN[page](); }
+    else if (page === 'pc') loadProblems();        // devices come and go, and Windows answers this in a moment
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) show(b.dataset.page); });
 
@@ -271,7 +272,7 @@
       else if (look.ready < look.all && !(last && last.online)) [kind, sign, title, sub] = ['ok', 'check', 'الكمبيوتر والجوالات الموصولة معرّفة', 'ضل تجهيز أوضاع باقي الجوالات: كبسة وحدة بتجيبها كلها'];
       else [kind, sign, title, sub] = ['ok', 'check', 'كل شي معرّف', 'أي جوال أو قطعة بتوصلها بتتعرّف لحالها'];
       if (last) sub = [sub, ' · آخر مرة ' + when(last.at)];
-      if (last && last.restart && steps.list.length) sub = ['أعد تشغيل الكمبيوتر ليكمّل التعريف. ', sub];
+      if (last && last.restart) sub = ['أعد تشغيل الكمبيوتر ليكمّل التعريف. ', sub];
     }
     $('all-ic').className = 'hero-ic ' + kind;
     fill($('all-ic'), runs ? spin() : icon(sign));
@@ -305,6 +306,7 @@
       drawAll();
     }, ms);
   }
+  lookSoon(600);        // the first one waits for no device: a PC can have none on USB
   async function countToday() {
     const d = isoDay(new Date());
     try { today = (await call('jobs.list', { from: d, to: d })).count; drawFacts(); } catch (_) { /* its page says why */ }
@@ -549,7 +551,7 @@
         // the program fetches adb and fastboot from Google by itself; the button only does it now instead of in the background
         fill($('phone-devices'), h('div', { class: 'empty' }, h('b', null, 'أدوات ADB و Fastboot لسّا مش موجودة'),
           'البرنامج بينزّلها لحاله من موقع Google الرسمي أول ما يكون في إنترنت، وبيفحص بصمتها وتوقيعها. ما في شي تنصّبه إنت.',
-          h('div', { class: 'actions cln-actions' }, h('button', { class: 'primary', on: { click: () =>
+          h('div', { class: 'actions below' }, h('button', { class: 'primary', on: { click: () =>
             startJob('tools.install', '', 'تنزيل أدوات ADB و Fastboot من Google', loadPhones) } }, 'نزّلها الآن'))));
         return;
       }
@@ -845,7 +847,7 @@
   function drawDrives() {
     if (!kitDrives) return;
     const r = kitDrives, chosen = kitFiles ? kitChosen() : [];
-    const own = chosen.reduce((sum, f) => sum + f.bytes, 0), need = r.need + r.margin + own;
+    const own = chosen.reduce((sum, f) => sum + f.bytes + f.files * r.perFile, 0), need = r.need + r.margin + own;
     fill($('kit-list'), r.targets.length ? r.targets.map((t) => {
       const fits = t.freeBytes >= need;
       return h('div', { class: 'row' },
@@ -1006,20 +1008,22 @@
     try { const r = await call(cmd, args); drawBackup(r); tellBackup(r.state); return true; } catch (e) { toast(e.message); loadBackup(); return false; }
   }
   // ✕ puts a notice off for a week, but only what it said: when things get worse it comes back at once
+  // what: the things the notice is about. It stays away while it is about nothing else
   function putOff(key, what) {
-    try { localStorage.setItem(key, Date.now() + '|' + what); } catch (_) { /* only until the next start */ }
+    try { localStorage.setItem(key, Date.now() + '|' + JSON.stringify(what)); } catch (_) { /* only until the next start */ }
   }
   function isPutOff(key, what) {
     let was = '';
     try { was = localStorage.getItem(key) || ''; } catch (_) { /* it is said again, that is all */ }
     const cut = was.indexOf('|'), at = Number(was.slice(0, Math.max(cut, 0)));
-    return at > Date.now() - 7 * 864e5 && at <= Date.now() && was.slice(cut + 1) === what;
+    if (!(at > Date.now() - 7 * 864e5 && at <= Date.now())) return false;
+    try { const then = JSON.parse(was.slice(cut + 1)); return what.every((w) => then.includes(w)); } catch (_) { return false; }
   }
   // on the first page, until it is done or put off. Its words count the days, its title does not
-  let backupSays = '';
+  let backupSays = [];
   function tellBackup(s) {
     shop = s; drawFacts();
-    backupSays = s.level + ' ' + s.title;
+    backupSays = [s.level + ' ' + s.about];
     $('bk-notice-text').textContent = s.title + ': ' + s.words;
     $('bk-notice').hidden = s.running || s.level === 'Good' || s.level === 'Off' || isPutOff('backup-later', backupSays);
   }
@@ -1104,12 +1108,16 @@
     if (d.restartNeeded) jobLine({ kind: 'Note', text: 'أعد تشغيل الكمبيوتر لإكمال التثبيت' });
     fill($('job-links'), (d.links || []).map((l) => h('button', { class: 'link', on: { click: () =>
       call('shell.open', { kind: l.kind, target: l.target }).catch((e) => toast(e.message)) } }, l.label)));
+    if (steps.id === jobId && steps.list.length) look = null;       // what it knew before the job is over
     drawAll(); lookSoon(400);
     // also after a job that failed or was stopped half way: what it did change must be seen
     if (jobAfter) jobAfter();
   }
   $('job-stop').addEventListener('click', () => call('job.stop').catch(() => {}));
-  $('job-close').addEventListener('click', () => { $('job').hidden = true; });
+  $('job-close').addEventListener('click', () => {
+    $('job').hidden = true;
+    if (steps.id === jobId && steps.list.length) { steps = { id: 0, list: [] }; drawAll(); }
+  });
   $('job-fold').addEventListener('click', () => { fold(!$('job').classList.contains('folded')); $('job-log').scrollTop = $('job-log').scrollHeight; });
 
   // ---------- Defender review (read-only) ----------
@@ -1256,11 +1264,13 @@
   $('policy-run').addEventListener('click', loadPolicy);
   $('policy-prepare').addEventListener('click', () => startJob('policy.prepare', '', 'تجهيز البدائل الموقّعة', loadPolicy));
   // on the first page only when something has to be done now or soon; put off for a week by its ✕
+  let policySays = [];
   function tellPolicy(s) {
+    policySays = s.about || [];
     $('policy-notice-text').textContent = s.words;
-    $('policy-notice').hidden = !s.words || isPutOff('policy-later', s.words);
+    $('policy-notice').hidden = !s.words || isPutOff('policy-later', policySays);
   }
-  $('policy-notice-x').addEventListener('click', () => { $('policy-notice').hidden = true; putOff('policy-later', $('policy-notice-text').textContent); });
+  $('policy-notice-x').addEventListener('click', () => { $('policy-notice').hidden = true; putOff('policy-later', policySays); });
   $('policy-notice-go').addEventListener('click', () => { show('pc', 'ready'); loadPolicy(); });
   onEvent('policy', tellPolicy);
   setTimeout(() => call('policy.state').then(tellPolicy).catch(() => {}), 4500);
@@ -1834,7 +1844,7 @@
         case 'backup.status': return ok(Mock.backup());
         case 'backup.set': Mock.weekly.on = !!args.on; return ok(Mock.backup());
         case 'backup.choose': Mock.weekly = { disk: 'TOSHIBA \u200E(E:)\u200E', on: true, at: null, files: 0, bytes: 0, problem: '', there: true, folder: 'E:\\ALYMAN-Backup_SHOP', root: 'E:\\' }; return ok(Mock.backup());
-        case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, targets: [
+        case 'kit.targets': return ok({ need: 3650000000, margin: 536870912, perFile: 32768, targets: [
           { root: 'D:\\', label: 'DATA', kind: 'disk', freeBytes: 88000000000, format: 'NTFS', sameDisk: true },
           { root: 'E:\\', label: 'SEAGATE', kind: 'disk', freeBytes: 657200000000, format: 'NTFS', sameDisk: false },
           { root: 'F:\\', label: 'KINGSTON', kind: 'usb', freeBytes: 1900000000, format: 'FAT32', sameDisk: false }],

@@ -173,6 +173,10 @@ public sealed class CatalogTests
     }
 
     [Fact]
+    public void The_library_is_not_asked_what_it_cannot_answer() =>
+        Assert.Equal([@"USB\VID_12D1&PID_3609"], DriverCatalog.Queries([@"BTHENUM\{0000110b-0000-1000-8000-00805f9b34fb}_VID&0001", @"VMBUS\{c376c1c3-d276-48d2-90a9-c04748072c60}", @"USB\VID_12D1&PID_3609"]));
+
+    [Fact]
     public void Queries_strip_revision_and_add_short_forms()
     {
         Assert.Equal(["USB\\VID_0E8D&PID_2000&MI_02", "USB\\VID_0E8D&PID_2000", "PCI\\VEN_8086&DEV_A0E8&SUBSYS_00", "PCI\\VEN_8086&DEV_A0E8"],

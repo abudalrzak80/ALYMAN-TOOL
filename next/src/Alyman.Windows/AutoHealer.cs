@@ -348,7 +348,7 @@ public static class AutoHealer
             if (web && !fixedIt && now is not null && dev.Ids.Count > 0 && !offline)
             {
                 log.Write(LogKind.Progress, "الخطوة 5: ويندوز أبديت (ممكن ياخد دقيقة)…");
-                int got = await WindowsUpdateDrivers.InstallForAsync(dev.Ids, log, ct).ConfigureAwait(false);
+                int got = await WindowsUpdateDrivers.InstallForAsync(id, dev.Ids, log, ct).ConfigureAwait(false);
                 if (got > 0)
                 {
                     now = await RescanAsync(id, parent, ct).ConfigureAwait(false);

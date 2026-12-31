@@ -57,7 +57,8 @@ public static partial class DriverCatalog
     [GeneratedRegex(@"^(PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4})", RegexOptions.CultureInvariant)]
     private static partial Regex PciVenDev();
 
-    [GeneratedRegex(@"^USB\\(?:CLASS|COMPAT_|COMPOSITE)|^(?:USB|PCI|HID|ACPI)\\?$", RegexOptions.CultureInvariant)]
+    /// <summary>Kinds of device, not one. And an ID with a brace: the library answers it with a page that says nothing, whatever it has.</summary>
+    [GeneratedRegex(@"^USB\\(?:CLASS|COMPAT_|COMPOSITE)|^(?:USB|PCI|HID|ACPI)\\?$|[{}]", RegexOptions.CultureInvariant)]
     private static partial Regex NotSearchable();
 
     [GeneratedRegex(@"VID_([0-9A-F]{4})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

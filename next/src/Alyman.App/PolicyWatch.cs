@@ -121,8 +121,8 @@ internal sealed class PolicyWatch : IDisposable
     /// <summary>For the first page: only something that has to be done now, or soon.</summary>
     public object State()
     {
-        var words = Volatile.Read(ref _last) is { } r ? DriverPolicy.Notice(r.Look.Mode, r.Look.Began, r.Memory, r.Drivers, DateTime.UtcNow) : string.Empty;
-        return new { words };
+        if (Volatile.Read(ref _last) is not { } r) return new { words = string.Empty, about = Array.Empty<string>() };
+        return new { words = DriverPolicy.Notice(r.Look.Mode, r.Look.Began, r.Memory, r.Drivers, DateTime.UtcNow), about = DriverPolicy.NoticeAbout(r.Look.Mode, r.Drivers) };
     }
 
     public void Dispose()

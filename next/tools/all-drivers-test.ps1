@@ -9,28 +9,26 @@ $station = 'C:\al' + [Guid]::NewGuid().ToString('N').Substring(0, 6); $app = "$s
 Copy-Item $Exe $app
 [IO.File]::WriteAllText("$station\settings.json", '{ "autoHeal": false }', $utf8)
 
-# a part without a driver: Intel's SMBus controller, whose package is in Microsoft's library and needs no real chip to load
+# a part without a driver: Intel's SMBus controller, whose package is in Microsoft's library and needs no real chip to load.
+# Made with Windows' own software devices, told that it needs a driver; it goes with this script
 Add-Type @'
-using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading;
 public static class Part {
-  [StructLayout(LayoutKind.Sequential)] struct Data { public int Size; public Guid Class; public uint Inst; public IntPtr R; }
-  [DllImport("setupapi.dll", SetLastError = true)] static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid g, IntPtr h);
-  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiCreateDeviceInfoW(IntPtr s, string name, ref Guid g, string desc, IntPtr h, int flags, ref Data d);
-  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr s, ref Data d, int prop, byte[] b, int n);
-  [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiCallClassInstaller(int f, IntPtr s, ref Data d);
-  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiGetDeviceInstanceIdW(IntPtr s, ref Data d, StringBuilder b, int n, IntPtr r);
-  static void Must(bool ok, string what) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error(), what + ": " + Marshal.GetLastWin32Error()); }
-  public static string Make(string name, string ids) {
-    var g = new Guid("4d36e97d-e325-11ce-bfc1-08002be10318");
-    IntPtr s = SetupDiCreateDeviceInfoList(ref g, IntPtr.Zero);
-    var d = new Data(); d.Size = Marshal.SizeOf(typeof(Data));
-    Must(SetupDiCreateDeviceInfoW(s, "SYSTEM", ref g, name, IntPtr.Zero, 1, ref d), "make");
-    byte[] b = Encoding.Unicode.GetBytes(ids + "\0\0");
-    Must(SetupDiSetDeviceRegistryPropertyW(s, ref d, 1, b, b.Length), "its id");
-    Must(SetupDiCallClassInstaller(0x19, s, ref d), "register");
-    var i = new StringBuilder(256); Must(SetupDiGetDeviceInstanceIdW(s, ref d, i, 256, IntPtr.Zero), "its name");
-    return i.ToString();
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public int Size; public string Id; public IntPtr Ids; public IntPtr Compatible; public IntPtr Container; public int Flags; public string Name; public string Place; public IntPtr Security; }
+  [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)] delegate void Made(IntPtr h, int result, IntPtr context, string id);
+  [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, PreserveSig = true)] static extern int SwDeviceCreate(string enumerator, string parent, ref Info info, int n, IntPtr props, Made told, IntPtr context, out IntPtr h);
+  [DllImport("cfgmgr32.dll")] static extern void SwDeviceClose(IntPtr h);
+  static IntPtr handle; static Made keep; static string made; static int result; static readonly ManualResetEvent done = new ManualResetEvent(false);
+  public static string Make(string name, string id) {
+    var i = new Info(); i.Size = Marshal.SizeOf(typeof(Info)); i.Id = "part"; i.Ids = Marshal.StringToHGlobalUni(id + "\0\0"); i.Flags = 1 | 2 | 8; i.Name = name;
+    keep = (h, r, c, d) => { result = r; made = d; done.Set(); };
+    int e = SwDeviceCreate("ALYMANTEST", "HTREE\\ROOT\\0", ref i, 0, IntPtr.Zero, keep, IntPtr.Zero, out handle);
+    if (e != 0) throw new Win32Exception(e, "make: 0x" + e.ToString("X8"));
+    if (!done.WaitOne(60000)) throw new TimeoutException("Windows did not say that the part is there");
+    if (result != 0) throw new Win32Exception(result, "make: 0x" + result.ToString("X8"));
+    return made;
   }
+  public static void Close() { if (handle != IntPtr.Zero) { SwDeviceClose(handle); handle = IntPtr.Zero; } }
 }
 '@
 function Code([string]$id) { (Get-CimInstance Win32_PnPEntity | Where-Object DeviceID -eq $id).ConfigManagerErrorCode }
@@ -40,7 +38,7 @@ $part = $null
 try {
   $part = [Part]::Make('ALYMAN test part', 'PCI\VEN_8086&DEV_A2A3')
   "made $part, Windows says code $(Code $part)"
-  Check ((Code $part) -notin $null, 0) 'a part without a driver is there'
+  Check (WaitFor { (Code $part) -eq 28 } 60) "a part without a driver is there (code $(Code $part))"
   Open $app
   Check (WaitFor { "$(Ask "document.getElementById('all-title').textContent")" -match 'بد' } 30) 'the first page says that something needs a driver'
   Ask "document.getElementById('hero').innerText"
@@ -66,7 +64,7 @@ try {
   "its driver: $($d.DriverProviderName) $($d.DriverVersion) $($d.InfName), signed by $($d.Signer)"
   Check ($d.InfName -like 'oem*') 'with a driver that was not there before'
   $ready = "$(Ask "document.getElementById('stats').innerText")"; $ready
-  Check ($ready -match '(\d+) من (\d+)' -and [int]$Matches[1] -ge 50 -and [int]$Matches[2] -ge [int]$Matches[1]) 'the phone modes are ready'
+  Check ($ready -match '(\d+) من (\d+)' -and [int]$Matches[2] -ge 45 -and [int]$Matches[1] -ge [int]$Matches[2] - 2 -and [int]$Matches[1] -le [int]$Matches[2]) 'the phone modes are ready'
   $oem = @(Get-ChildItem "$env:windir\INF\oem*.inf" | Get-Content -Raw -ErrorAction SilentlyContinue)
   foreach ($id in 'VID_04E8&PID_685D', 'VID_0E8D&PID_0003', 'VID_05C6&PID_9008', 'VID_18D1&PID_4EE0', 'VID_1782&PID_4D00') { Check (@($oem | Where-Object { $_.ToUpperInvariant().Contains($id) }).Count -gt 0) "Windows has a driver for $id" }
   $open = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -eq 28 } | ForEach-Object { "$($_.Name) $($_.DeviceID)" })
@@ -87,13 +85,13 @@ try {
   Start-Sleep 1
   WaitJob 240 | Select-Object -Last 12
   'the second time took {0:N0} s' -f $clock.Elapsed.TotalSeconds
-  Check ($clock.Elapsed.TotalSeconds -lt 150) 'and is over soon'
+  Check ($clock.Elapsed.TotalSeconds -lt 60) 'and is over soon'
   Close $app; Open $app
   Check (WaitFor { "$(Ask "document.getElementById('all-sub').textContent")" -match 'آخر مرة' } 30) 'it is still known after a start'
 }
 finally {
   Get-Process ALYMAN, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  if ($part) { pnputil /remove-device "$part" | Out-Null }
+  [Part]::Close()
   Remove-Item $policy -Recurse -Force
   if (Test-Path "$station\logs\*.log") { 'log:'; Get-Content "$station\logs\*.log" -Encoding utf8 | Select-String 'خطأ|ERROR|WARN|تحذير' | Select-Object -First 40 }
 }

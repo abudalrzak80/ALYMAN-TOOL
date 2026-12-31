@@ -188,10 +188,12 @@ public static partial class DriverPolicy
     private static partial Regex QuotedText();
 
     /// <summary>The file of a driver service, from its ImagePath; null for one that is on no drive of this PC.</summary>
-    public static string? ServicePath(string imagePath, string windowsDir)
+    /// <param name="name">The service: where its entry names no file, Windows takes drivers\name.sys.</param>
+    public static string? ServicePath(string imagePath, string windowsDir, string name)
     {
         ArgumentNullException.ThrowIfNull(imagePath);
         string w = windowsDir.TrimEnd('\\'), p = imagePath.Trim().Trim('"').Replace('/', '\\');
+        if (p.Length == 0) return w + @"\System32\drivers\" + name + ".sys";
         foreach (var root in new[] { @"\SystemRoot\", @"%SystemRoot%\", @"%windir%\" })
             if (p.StartsWith(root, StringComparison.OrdinalIgnoreCase)) p = w + "\\" + p[root.Length..];
         if (p.StartsWith(@"\??\", StringComparison.Ordinal)) p = p[4..];
@@ -393,11 +395,20 @@ public static partial class DriverPolicy
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(drivers);
-        var open = drivers.Where(d => d.Risk && (d.Replacement.Length == 0 || d.Missing.Count > 0)).ToList();
+        var open = Open(drivers);
         if (mode is PolicyMode.NotHere or PolicyMode.NotYet || open.Count == 0) return string.Empty;
         if (mode == PolicyMode.Enforced) return "ويندوز وقّف " + Count(open.Count) + " من النوع القديم: " + Names(open.Select(d => d.Name));
         return open.Any(d => d.Phone) && now >= (began ?? memory.Since).AddDays(RemindFromDay)
             ? Count(open.Count) + " رح يوقّفهن ويندوز لما تتفعّل سياسة التعاريف: " + Names(open.Select(d => d.Name)) : string.Empty;
+    }
+
+    private static List<PolicyDriver> Open(IReadOnlyList<PolicyDriver> drivers) => drivers.Where(d => d.Risk && (d.Replacement.Length == 0 || d.Missing.Count > 0)).ToList();
+
+    /// <summary>What the line of <see cref="Notice"/> is about. Put off by the technician, it comes back for something new, not because one of them was solved.</summary>
+    public static IReadOnlyList<string> NoticeAbout(PolicyMode mode, IReadOnlyList<PolicyDriver> drivers)
+    {
+        ArgumentNullException.ThrowIfNull(drivers);
+        return Open(drivers).Select(d => (mode == PolicyMode.Enforced ? "stopped " : "coming ") + d.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
     }
 
     /// <summary>For Claude: which drivers the policy stops or will stop, in one line; empty when none.</summary>

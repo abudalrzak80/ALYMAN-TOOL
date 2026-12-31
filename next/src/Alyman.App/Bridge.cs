@@ -163,7 +163,7 @@ internal sealed class Bridge : IDisposable
                 "backup.status" => await Task.Run(BackupStatus, ct).ConfigureAwait(false),
                 "backup.choose" => await Task.Run(() => ChooseBackup(Str(args, "root")), ct).ConfigureAwait(false),
                 "backup.set" => await Task.Run(() => SwitchBackup(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var bk) && bk.ValueKind == JsonValueKind.True), ct).ConfigureAwait(false),
-                "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.KitTargets(), kits = ShopKitStore.Kits(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin }, ct).ConfigureAwait(false),
+                "kit.targets" => await Task.Run(() => new { targets = ShopKitStore.KitTargets(), kits = ShopKitStore.Kits(), need = ShopKitStore.Need(_stationRoot), margin = ShopKit.Margin, perFile = ShopKitStore.PerFile }, ct).ConfigureAwait(false),
                 "format.check" => await Task.Run(() => FormatStatusAsync(ct), ct).ConfigureAwait(false),
                 "format.contents" => await Task.Run(() =>
                 {
@@ -614,7 +614,7 @@ internal sealed class Bridge : IDisposable
         var f = FormatCheck.Read();
         var rows = FormatPlan.Evaluate(f);
         try { rows = [.. rows, FormatPlan.OldDrivers((await drivers.ConfigureAwait(false)).Drivers)]; }
-        catch (InvalidOperationException e) { AppLog.Warn("فحص الجاهزية: " + e.Message); }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { AppLog.Warn("فحص الجاهزية: " + e.Message); }        // the rest of the check still counts
         foreach (var url in new[] { FormatPlan.MediaUrl, FormatPlan.IntelUrl, FormatPlan.AmdUrl }) _openable["url|" + url] = 0;
         return new
         {
@@ -846,7 +846,7 @@ internal sealed class Bridge : IDisposable
         return new
         {
             todo = todo.Select(t => new { name = t.Name, phone = t.Phone }).ToList(), ready, all,
-            last = AppSettings.Read(_stationRoot).All is { } l ? new { l.At, l.Restart, l.Online, l.Left, words = OneButton.Say(l) } : null,
+            last = AppSettings.Read(_stationRoot).All is { } l ? new { l.At, restart = l.Restart && l.At > DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64), l.Online, l.Left, words = OneButton.Say(l) } : null,
         };
     }
 

@@ -111,6 +111,7 @@ public static partial class ModeDriverStore
         if (InStore(await Task.Run(StoreInfs, ct).ConfigureAwait(false), hardwareId))
         { log.Write(LogKind.Ok, "تعريفه موجود بويندوز. التوصيلة الجاية بيشتغل"); return JobResult.Done(true); }
         var (got, source) = await AddAsync(stationRoot, hardwareId, web: true, log, ct).ConfigureAwait(false);
+        if (got == WebOutcome.Fixed && !InStore(await Task.Run(StoreInfs, ct).ConfigureAwait(false), hardwareId)) got = WebOutcome.NotFound;
         if (got == WebOutcome.Fixed) { log.Write(LogKind.Ok, "✔ انضاف (" + source + "). وصّله مرة تانية بنفس الوضع: بيتعرّف من أول ثانية"); return JobResult.Done(true); }
         log.Write(LogKind.Info, got == WebOutcome.Offline ? "ما في إنترنت: وصّل الكمبيوتر بالإنترنت وعيد" : "ما في تعريف موقّع لهالوضع بالمصادر الرسمية"
             + (PhoneModes.Identify(hardwareId) is { BroughtBy: { Length: > 0 } tool } ? ": بيجي مع " + tool : string.Empty));
@@ -148,7 +149,8 @@ public static partial class ModeDriverStore
         var r = await RunAsync(stationRoot, packs, web: true, again: true, null, log, ct).ConfigureAwait(false);
         string driversDir = Path.Combine(stationRoot, "Drivers");
         Directory.CreateDirectory(driversDir);
-        return new JobResult(r.Missing.Count == 0, false, [new JobLink("folder", driversDir, "افتح مجلد Drivers")]);
+        // some modes have no driver anywhere (the lines say which): what could be done was done
+        return new JobResult(r.Missing.Count == 0 || r.Added > 0, false, [new JobLink("folder", driversDir, "افتح مجلد Drivers")]);
     }
 
     /// <summary>Every mode of every phone.</summary>
@@ -182,11 +184,15 @@ public static partial class ModeDriverStore
                 var (got, source) = await AddAsync(stationRoot, m.HardwareId, web: !offline && !lately, log, ct).ConfigureAwait(false);
                 if (got == WebOutcome.Fixed)
                 {
-                    added++;
-                    wrote |= asked.Remove(m.HardwareId);
-                    log.Write(LogKind.Ok, "  " + m.Label + ": انضاف (" + source + ")");
                     store = await Task.Run(StoreInfs, ct).ConfigureAwait(false);
-                    continue;
+                    if (InStore(store, m.HardwareId))
+                    {
+                        added++;
+                        wrote |= asked.Remove(m.HardwareId);
+                        log.Write(LogKind.Ok, "  " + m.Label + ": انضاف (" + source + ")");
+                        continue;
+                    }
+                    got = WebOutcome.NotFound;       // a maker's whole package went in, but none of its drivers names this mode
                 }
                 missing.Add(p.Name + " · " + m.Label);
                 if (lately) { log.Write(LogKind.Info, "  " + m.Label + ": ما حدا ناشر تعريف موقّع إله (انسأل من قريب)"); continue; }
