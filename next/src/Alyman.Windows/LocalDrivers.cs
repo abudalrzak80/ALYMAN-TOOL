@@ -50,7 +50,7 @@ public static class LocalDrivers
     {
         var list = await Task.Run(() => Find(stationRoot, keys, log, ct), ct).ConfigureAwait(false);
         if (list.Count > 0 || keys.Count == 0) return list;
-        var index = await PcInfIndex.GetAsync(stationRoot, keys, ct).ConfigureAwait(false);
+        var index = await PcInfIndex.GetAsync(stationRoot, keys, ct, walking: () => log.Write(LogKind.Progress, "عم دوّر على التعاريف يلي مع أدوات التفليش على هالكمبيوتر (ممكن ياخد نص دقيقة)…")).ConfigureAwait(false);
         foreach (var f in PcInfIndex.Find(index, keys).Where(File.Exists))      // a tool may have been removed since the index was made
             list.Add(new LocalInf(f, "على الكمبيوتر · " + f, null, OnPc: true));
         return list;

@@ -94,7 +94,8 @@ public static class PcInfIndex
     /// only when a broken device is not answered by the kept index and that is older than <see cref="Fresh"/>.
     /// </summary>
     /// <param name="rebuild">Walk the folders now whatever is kept (the shop kit takes every tool's drivers along).</param>
-    public static async Task<IReadOnlyList<Entry>> GetAsync(string stationRoot, IReadOnlyList<string> keys, CancellationToken ct, bool rebuild = false)
+    /// <param name="walking">Told when the folders are walked: that can take <see cref="Budget"/>, and somebody waits for it.</param>
+    public static async Task<IReadOnlyList<Entry>> GetAsync(string stationRoot, IReadOnlyList<string> keys, CancellationToken ct, bool rebuild = false, Action? walking = null)
     {
         ArgumentNullException.ThrowIfNull(keys);
         await Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -102,6 +103,7 @@ public static class PcInfIndex
         {
             _cache ??= await Task.Run(() => Load(stationRoot), ct).ConfigureAwait(false);
             if (!rebuild && _cache is { } c && (DateTime.UtcNow - c.At < Fresh || Find(c.List, keys).Any(File.Exists))) return c.List;
+            walking?.Invoke();
             var list = await BackgroundWork.RunAsync("فهرسة تعاريف الأدوات", () => Build(DefaultRoots(), [stationRoot], Budget, ct), ct).ConfigureAwait(false);
             var made = new Saved(DateTime.UtcNow, list);
             _cache = made;
