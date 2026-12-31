@@ -10,8 +10,9 @@ namespace Alyman.Windows;
 /// <param name="ClaudeLink">«الربط مع Claude»; off until it is switched on.</param>
 /// <param name="ClaudeSeen">When Claude's side last came through the link (UTC, to the day); null until it ever did.</param>
 /// <param name="Weekly">«نسخة المحل الأسبوعية»: the disk that was chosen for it and how the last copy went; null until one was chosen.</param>
+/// <param name="All">How the last «عرّف كل شي» went; null until it was ever pressed.</param>
 public sealed record AppSettings(bool? AutoHeal = null, DateTime? PreparedAt = null, bool? ClaudeLink = null, DateTime? ClaudeSeen = null, int? PreparedModes = null,
-    BackupChoice? Weekly = null)
+    BackupChoice? Weekly = null, AllResult? All = null)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 

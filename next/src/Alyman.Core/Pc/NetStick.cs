@@ -262,11 +262,13 @@ public static partial class NetStick
     /// <summary>The one line that says how this PC's network is and what to do next.</summary>
     /// <param name="ready">Cards without a driver that the stick has one for.</param>
     /// <param name="lost">Cards without a driver that the stick has none for.</param>
-    public static string Headline(int ready, int lost, int working, int off, bool online)
+    /// <param name="done">The rest of the PC has its drivers already.</param>
+    public static string Headline(int ready, int lost, int working, int off, bool online, bool done = false)
     {
-        if (ready > 0) return "لقيت " + Cards(ready) + " بلا تعريف، وتعريفه عالفلاشة. اكبس «ركّب التعاريف»";
-        if (online) return lost > 0 ? "الإنترنت شغّال. اكبس «كمّل باقي التعاريف» وبيجيب الناقص من مايكروسوفت" : "الإنترنت شغّال. فيك تكمّل باقي تعاريف الكمبيوتر";
-        if (working > 0) return "كرت الشبكة شغّال. اشبك عالواي فاي أو وصّل كبل النت";
+        if (ready > 0) return "لقيت " + Cards(ready) + " بلا تعريف، وتعريفه عالفلاشة. اكبس «عرّف كل شي»";
+        if (online && done && lost == 0) return "كل شي معرّف. هالكمبيوتر جاهز ✔";
+        if (online) return "الإنترنت شغّال. اكبس «عرّف كل شي» وبيجيب تعريف كل القطع من مايكروسوفت";
+        if (working > 0) return "كرت الشبكة شغّال. اكبس «عرّف كل شي» واشبك عالواي فاي أو وصّل كبل النت";
         if (lost > 0) return "لقيت " + Cards(lost) + " بس تعريفه مو عالفلاشة. سجّلته عليها: جدّدها من كمبيوتر المحل وبيجي تعريفه";
         if (off > 0) return "كرت الشبكة مطفي من مدير الأجهزة: كبسة يمين عليه ← Enable device";
         return "ما لقيت ولا كرت شبكة. إذا الواي فاي وصلة USB، وصّلها واكبس «افحص من جديد»";
@@ -281,9 +283,8 @@ public static partial class NetStick
             string.Empty,
             "لكمبيوتر تفرمت وما عليه إنترنت (ويندوز 10 أو 11، 64 بت):",
             "  1. وصّل الفلاشة وافتح " + ExeName + " من هالمجلد.",
-            "  2. اكبس «ركّب التعاريف».",
-            "  3. إذا الكرت واي فاي: اكبس «افتح شبكات الواي فاي» واشبك.",
-            "  4. لما يجي الإنترنت: اكبس «كمّل باقي التعاريف».",
+            "  2. اكبس «عرّف كل شي».",
+            "  3. إذا الكرت واي فاي بتنفتح الشبكات لحالها: اشبك، وباقي التعاريف بتكمّل لحالها.",
             string.Empty,
             "إذا البرنامج ما اشتغل على هالكمبيوتر:",
             "  مدير الأجهزة ← كبسة يمين على كرت الشبكة ← Update driver ← Browse my computer for drivers",

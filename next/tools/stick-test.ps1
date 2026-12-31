@@ -38,7 +38,7 @@ try {
   'window after {0:N1} s' -f $clock.Elapsed.TotalSeconds
   Check (WaitFor { ([Win]::Texts((Window)) -join ' ').Contains('اليمان للاتصالات') } 60) 'the first look ends'
   # the window asks for the internet again every 5 seconds: one question that got no answer is made good by the next
-  $rest = WaitFor { $t = [Win]::Texts((Window)); ($t -contains 'افحص من جديد') -and ($t -contains 'كمّل باقي التعاريف') } 45
+  $rest = WaitFor { $t = [Win]::Texts((Window)); ($t -contains 'افحص من جديد') -and ($t -contains 'عرّف كل شي') } 45
   [Win]::Texts((Window)) | ForEach-Object { "    $_" }
   Check $rest 'it is online here: the rest of the drivers is offered'
   Check (@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").Count -eq 0) 'no page and no WebView2'

@@ -80,26 +80,47 @@ public sealed class CleanerTests
     }
 
     [Fact]
-    public void Reads_disconnected_devices_on_any_language()
+    public void Only_phones_are_forgotten_never_the_PCs_own_devices()
     {
-        string[] lines =
-        [
-            "Microsoft PnP Utility", "",
-            "Kennung der Instanz:    USB\\VID_0E8D&PID_2000\\5&1A2B&0&3",
-            "Gerätebeschreibung:     MediaTek PreLoader USB VCOM (Android)",
-            "Klassenname:            Ports",
-            "Klassen-GUID:           {4d36e978-e325-11ce-bfc1-08002be10318}",
-            "Status:                 Getrennt", "",
-            "Kennung der Instanz:    ROOT\\SYSTEM\\0001",
-            "Klassen-GUID:           {4d36e97d-e325-11ce-bfc1-08002be10318}", "",
-        ];
-        var g = DriverCleaner.ParseDisconnected(lines);
-        Assert.Equal(2, g.Count);
-        Assert.Equal(new GhostDevice(@"USB\VID_0E8D&PID_2000\5&1A2B&0&3", Ports), g[0]);
-        Assert.True(DriverCleaner.IsGhostToClean(g[0]));
-        Assert.False(DriverCleaner.IsGhostToClean(g[1]));                                             // software-made
+        Assert.True(DriverCleaner.IsGhostToClean(new(@"USB\VID_0E8D&PID_2000\5&1A2B&0&3", Ports)));
+        Assert.False(DriverCleaner.IsGhostToClean(new(@"ROOT\SYSTEM\0001", "{4d36e97d-e325-11ce-bfc1-08002be10318}")));             // software-made
         Assert.False(DriverCleaner.IsGhostToClean(new(@"USB\VID_046D&PID_C52B\1", "{36fc9e60-c465-11cf-8056-444553540000}")));  // a mouse receiver
         Assert.True(DriverCleaner.IsGhostToClean(new(@"USB\VID_04E8&PID_6860\R58M", "{36fc9e60-c465-11cf-8056-444553540000}")));
+    }
+
+    [Fact]
+    public void An_INF_says_its_maker_and_class_in_plain_words()
+    {
+        const string inf = """
+            [Version]
+            Class = WPD
+            Provider = %ProviderName%
+            DriverVer = 05/06/2021,2.17.16.0
+            [Models]
+            Provider = USB\VID_04E8&PID_6860
+            [Strings]
+            ; ProviderName = "nobody"
+            Other = "a ; b"
+            ProviderName = "SAMSUNG Electronics Co., Ltd. " ; the maker
+            [Strings.0407]
+            ProviderName = "SAMSUNG Deutsch"
+            """;
+        var i = DriverCleaner.ParseInf(inf);
+        Assert.Equal(("SAMSUNG Electronics Co., Ltd.", "WPD", "2.17.16.0"), (i.Provider, i.ClassName, i.VersionText));
+        Assert.Equal([@"usb\vid_04e8&pid_6860"], i.HardwareIds);
+        Assert.Equal("Acme; \"Ltd\"", DriverCleaner.ParseInf("[version]\nprovider=%P%\n[strings]\nP=\"Acme; \"\"Ltd\"\"\"\n").Provider);
+        Assert.Equal("Acme", DriverCleaner.ParseInf("[Version]\r\nProvider=\"Acme\"\r\n").Provider);
+        Assert.Equal("%Lost%", DriverCleaner.ParseInf("[Version]\nProvider=%Lost%\n").Provider);              // named nowhere: as it stands
+    }
+
+    [Fact]
+    public void A_driver_with_thousands_of_IDs_is_read_at_once()
+    {
+        var sb = new System.Text.StringBuilder("[Version]\nClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}\n[Models]\n");
+        for (int n = 0; n < 30000; n++) sb.Append("%a% = i, PCI\\VEN_10DE&DEV_").Append((n % 0xffff).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)).Append("&SUBSYS_00001043\n");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(30000, DriverCleaner.ParseInf(sb.ToString()).HardwareIds.Count);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());        // comparing each with all took a minute
     }
 
     [Theory]
@@ -109,16 +130,4 @@ public sealed class CleanerTests
     [InlineData(@"%13%\z.sys", null)]                 // a DIRID not resolved: never guess
     [InlineData(@"%12%\%Name%.sys", null)]
     public void Resolves_only_known_dirids(string bin, string? want) => Assert.Equal(want, DriverCleaner.ResolveBinary(bin, @"C:\Windows\"));
-
-    [Theory]
-    [InlineData("qcser.inf", "qcser.inf_*")]
-    [InlineData("ssudmdm.inf", "ssudmdm.inf_*")]
-    [InlineData(@"C:\Drivers\cdc-acm.inf", "cdc-acm.inf_*")]
-    public void A_package_is_found_in_the_driver_store_under_its_whole_inf_name(string inf, string pattern)
-    {
-        Assert.Equal(pattern, DriverCleaner.RepositoryPattern(inf));
-        // the folder Windows really makes for it matches; the old "name_*" guess did not
-        string folder = inf[(inf.LastIndexOf('\\') + 1)..] + "_amd64_0123456789abcdef";
-        Assert.True(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, folder));
-    }
 }

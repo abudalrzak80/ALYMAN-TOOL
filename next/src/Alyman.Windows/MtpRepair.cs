@@ -23,35 +23,11 @@ public static class MtpRepair
     private const string ServicesRoot = @"SYSTEM\CurrentControlSet\Services\";
 
     /// <summary>All Plug and Play devices Windows knows right now (connected ones).</summary>
-    public static IReadOnlyList<PnpDevice> Devices()
-    {
-        var list = new List<PnpDevice>();
-        try
-        {
-            using var s = new ManagementObjectSearcher("SELECT Name, DeviceID, PNPClass, ConfigManagerErrorCode, HardwareID, CompatibleID FROM Win32_PnPEntity");
-            using var all = s.Get();
-            foreach (ManagementBaseObject o in all)
-            {
-                using (o)
-                {
-                    var ids = new List<string>();
-                    if (o["HardwareID"] is string[] hw) ids.AddRange(hw);
-                    if (o["CompatibleID"] is string[] cid) ids.AddRange(cid);
-                    list.Add(new PnpDevice(
-                        (o["DeviceID"] as string ?? string.Empty).Trim(),
-                        (o["Name"] as string ?? string.Empty).Trim(),
-                        (o["PNPClass"] as string ?? string.Empty).Trim(),
-                        o["ConfigManagerErrorCode"] is uint u ? (int)u : 0,
-                        ids.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
-                }
-            }
-        }
-        catch (Exception e) when (e is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
-        return list;
-    }
+    public static IReadOnlyList<PnpDevice> Devices() => DeviceProps.PresentIds().Select(Find).OfType<PnpDevice>().ToList();
 
-    private static PnpDevice? Find(string instanceId) =>
-        Devices().FirstOrDefault(d => d.InstanceId.Equals(instanceId, StringComparison.OrdinalIgnoreCase));
+    /// <summary>One connected device; null when it is not there.</summary>
+    private static PnpDevice? Find(string instanceId) => DeviceProps.Part(instanceId) is { } p
+        ? new PnpDevice(p.InstanceId, p.Name, p.Class, p.Code, p.Ids.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()) : null;
 
     private static bool ServiceExists(string name)
     {
@@ -212,8 +188,7 @@ public static class MtpRepair
         foreach (var f in filterIssues) log.Write(LogKind.Bad, f.Text);
 
         log.Write(LogKind.Info, "[4] حزم تعاريف غير ويندوز مسجّلة لفئة MTP");
-        var store = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        var foreign = Mtp.ForeignWpdPackages(PnpUtil.ParseEnumDrivers(store.Lines));
+        var foreign = Mtp.ForeignWpdPackages((await Task.Run(() => StoredDrivers.Read(ct), ct).ConfigureAwait(false)).Select(d => d.Package));
         if (foreign.Count == 0) log.Write(LogKind.Ok, "لا يوجد: ويندوز يستعمل تعريف MTP الأصلي");
         foreach (var p in foreign) log.Write(LogKind.Warn, p.Published + " ← " + p.Original + " | " + p.Provider + " | " + p.Version);
 

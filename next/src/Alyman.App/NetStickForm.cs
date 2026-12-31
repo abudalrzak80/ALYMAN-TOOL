@@ -6,8 +6,8 @@ namespace Alyman.App;
 
 /// <summary>
 /// The one window on a customer's PC, when the program is started from the network stick: no page (such a PC has no
-/// WebView2 and no internet to get it), nothing kept on the PC, no start at logon. It shows the network cards, gives those
-/// without a driver the stick's, and once the internet is there offers the rest of the PC's drivers.
+/// WebView2 and no internet to get it), nothing kept on the PC, no start at logon. Its one golden button gives the network
+/// cards the stick's drivers and, as soon as the internet is there, the rest of the PC its own, without another click.
 /// </summary>
 internal sealed class NetStickForm : Form
 {
@@ -25,13 +25,13 @@ internal sealed class NetStickForm : Form
     private readonly Label _net = Say(string.Empty, Muted, 9.5F);
     private readonly TableLayoutPanel _cards = new() { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, BackColor = Back, Margin = new Padding(0, 6, 0, 6) };
     private readonly RichTextBox _log = new() { ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Card, ForeColor = Ink, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9.5F), DetectUrls = false, TabStop = false, RightToLeft = RightToLeft.Yes };
-    private readonly Button _fix = Button("ركّب التعاريف", Gold, Back), _wifi = Button("افتح شبكات الواي فاي", Card, Ink), _rest = Button("كمّل باقي التعاريف", Card, Ink), _again = Button("افحص من جديد", Card, Ink);
+    private readonly Button _all = Button("عرّف كل شي", Gold, Back), _wifi = Button("افتح شبكات الواي فاي", Card, Ink), _again = Button("افحص من جديد", Card, Ink);
     private readonly System.Windows.Forms.Timer _watch = new() { Interval = 5000 };
 
     private IReadOnlyList<StickDriver>? _drivers;
     private StickView _view = new([], [], [], []);
     private readonly HashSet<string> _noted = new(StringComparer.OrdinalIgnoreCase);
-    private bool _busy, _online, _restart, _asking, _counted, _tipped;
+    private bool _busy, _online, _restart, _asking, _counted, _tipped, _goOn, _done;
 
     /// <param name="parts">This PC's parts, and whether it is online: given only by a test that shows the window for other PCs.</param>
     public NetStickForm(string stick, Func<IReadOnlyList<PcPart>>? parts = null, Func<CancellationToken, Task<bool>>? online = null)
@@ -61,7 +61,7 @@ internal sealed class NetStickForm : Form
         var title = Say("تعاريف الشبكة والواي فاي", Gold, 17F);
         title.Font = new Font("Segoe UI", 17F, FontStyle.Bold);
         var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, BackColor = Back, Margin = new Padding(0, 4, 0, 10) };
-        buttons.Controls.AddRange([_fix, _wifi, _rest, _again]);
+        buttons.Controls.AddRange([_all, _wifi, _again]);
         root.Controls.Add(title, 0, 0);
         root.Controls.Add(_headline, 0, 1);
         root.Controls.Add(_cards, 0, 2);
@@ -71,10 +71,9 @@ internal sealed class NetStickForm : Form
         Controls.Add(root);
         ResumeLayout(performLayout: true);
 
-        _fix.Click += async (_, _) => await FixAsync();
-        _rest.Click += async (_, _) => await RestAsync();
+        _all.Click += async (_, _) => await AllAsync();
         _again.Click += async (_, _) => await LookAsync();
-        _wifi.Click += (_, _) => { if (!NetStickDoctor.OpenWifi()) Line(LogKind.Note, "افتح الشبكات من أيقونة الشبكة جنب الساعة"); };
+        _wifi.Click += (_, _) => Wifi();
         _watch.Tick += async (_, _) => await WatchAsync();
         Shown += async (_, _) => { await LookAsync(); _watch.Start(); };
         FormClosing += (_, e) =>
@@ -129,7 +128,7 @@ internal sealed class NetStickForm : Form
     private void Busy(bool on, string? headline = null)
     {
         _busy = on;
-        foreach (var b in new[] { _fix, _wifi, _rest, _again }) b.Enabled = !on;
+        foreach (var b in new[] { _all, _wifi, _again }) b.Enabled = !on;
         UseWaitCursor = on;
         if (headline is not null) _headline.Text = headline;
     }
@@ -188,7 +187,8 @@ internal sealed class NetStickForm : Form
         foreach (var cd in _view.Cds) log.Write(LogKind.Note, "وصلة الواي فاي " + Ltr(NetStick.MakerOf(cd.Ids)) + " لسّا طالعة كقرص CD: افتح «هذا الكمبيوتر»، كبسة يمين على هالقرص ← Eject، بعدين «افحص من جديد»");
     });
 
-    private Task FixAsync() => RunAsync("عم ركّب التعاريف…", async log =>
+    /// <summary>The golden button: the network's drivers from the stick, then all the others from the internet, now or the moment it is there.</summary>
+    private Task AllAsync() => RunAsync("عم عرّف كل شي…", async log =>
     {
         foreach (var card in _view.Missing.Where(c => c.Drivers.Count > 0).ToList())
         {
@@ -197,15 +197,28 @@ internal sealed class NetStickForm : Form
             if (!ok) Note(card, log);
         }
         await ReadAsync(log);
+        // a card that just got its driver needs some seconds to find a cable's or a known network
+        for (int i = 0; i < 5 && !_online && _view.Working.Count > 0; i++) { await Task.Delay(TimeSpan.FromSeconds(2), _stop.Token); _online = await _ask(_stop.Token); }
+        _goOn = !_online;
+        if (_online)
+        {
+            var r = await Task.Run(() => NetStickDoctor.RestAsync(log, _stop.Token));
+            _restart |= r.RestartNeeded;
+            _done = r.Ok;
+            await ReadAsync(log);
+        }
+        else if (_view.Working.Any(p => NetStick.IsWireless(p) != false))
+        {
+            log.Write(LogKind.Note, "اشبك عالواي فاي: أول ما يجي الإنترنت بكمّل باقي التعاريف لحالي");
+            Wifi();
+        }
         if (_restart) log.Write(LogKind.Note, "أعد تشغيل الكمبيوتر ليكمّل التعريف");
     });
 
-    private Task RestAsync() => RunAsync("عم كمّل باقي التعاريف…", async log =>
+    private void Wifi()
     {
-        var r = await Task.Run(() => NetStickDoctor.RestAsync(log, _stop.Token));
-        _restart |= r.RestartNeeded;
-        await ReadAsync(log);
-    });
+        if (!NetStickDoctor.OpenWifi()) Line(LogKind.Note, "افتح الشبكات من أيقونة الشبكة جنب الساعة");
+    }
 
     private async Task WatchAsync()
     {
@@ -217,6 +230,7 @@ internal sealed class NetStickForm : Form
             if (_busy || now == _online || IsDisposed) return;
             _online = now;
             Draw();
+            if (now && _goOn) await AllAsync();
         }
         catch (OperationCanceledException) { }
         finally { _asking = false; }
@@ -225,17 +239,15 @@ internal sealed class NetStickForm : Form
     private void Draw()
     {
         int ready = _view.Missing.Count(c => c.Drivers.Count > 0), lost = _view.Missing.Count - ready;
-        _headline.Text = _restart ? "أعد تشغيل الكمبيوتر ليكمّل التعريف" : NetStick.Headline(ready, lost, _view.Working.Count, _view.Off.Count, _online);
+        _headline.Text = _restart ? "أعد تشغيل الكمبيوتر ليكمّل التعريف" : NetStick.Headline(ready, lost, _view.Working.Count, _view.Off.Count, _online, _done);
         _cards.SuspendLayout();
         while (_cards.Controls.Count > 0) _cards.Controls[0].Dispose();
         foreach (var c in _view.Missing) Row(Called(c.Part, c.Wireless), c.Drivers.Count > 0 ? "بلا تعريف · تعريفه عالفلاشة" : "بلا تعريف · مو عالفلاشة", c.Drivers.Count > 0 ? Warn : Bad);
         foreach (var p in _view.Working) Row(Called(p, NetStick.IsWireless(p)), "شغّال", Good);
         foreach (var p in _view.Off) Row(Called(p, NetStick.IsWireless(p)), "مطفي", Muted);
         _cards.ResumeLayout(performLayout: true);
-        _fix.Visible = ready > 0;
+        _all.Visible = ready > 0 || _online || _view.Working.Count > 0;
         _wifi.Visible = !_online && _view.Working.Any(p => NetStick.IsWireless(p) != false);
-        _rest.Visible = _online;
-        (_rest.BackColor, _rest.ForeColor) = ready == 0 ? (Gold, Back) : (Card, Ink);      // the next step is the golden one
         _again.Visible = true;
         _net.ForeColor = _online ? Good : Muted;
         _net.Text = (_online ? "● الإنترنت شغّال" : "○ ما في إنترنت") + "   ·   اليمان للاتصالات" + (_made is { } m ? "   ·   فلاشة " + Ltr(m.Made.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) : string.Empty);

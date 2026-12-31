@@ -134,6 +134,7 @@ internal sealed class Bridge : IDisposable
                     foreach (var l in links) _openable["url|" + l.Url] = 0;
                     return new { info = i, advice = i.Advice(), links };
                 }, ct).ConfigureAwait(false),
+                "all.look" => await Task.Run(AllLook, ct).ConfigureAwait(false),
                 "pcdrivers.list" => new
                 {
                     scanned = PcDriverUpdates.Scanned,
@@ -423,6 +424,10 @@ internal sealed class Bridge : IDisposable
                 : plan.Method == InstallMethod.Winget && OpenTools() is { } inUse
                 ? throw new BridgeException(inUse)
                 : (log, ct) => DriverInstaller.InstallAsync(plan, _stationRoot, log, ct),
+            // «عرّف كل شي»: some of what it installs are programs' own drivers, so never beside an open flashing tool
+            "all.drivers" => OpenTools() is { } inHand
+                ? throw new BridgeException(inHand)
+                : (log, ct) => AllDrivers.RunAsync(_stationRoot, OpenTools, log, ct),
             "drivers.backup" => (log, ct) => DriverBackupStore.BackupAsync(_stationRoot, log, ct),
             "drivers.restore" => DriverBackup.IsValidName(arg)
                 ? (log, ct) => DriverBackupStore.RestoreAsync(_stationRoot, arg, log, ct)
@@ -745,8 +750,14 @@ internal sealed class Bridge : IDisposable
         Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { target }, UseShellExecute = false })?.Dispose();
     }
 
-    private sealed class PushLog(int id, Action<string> push, JobPanel panel, IJobLog? also) : IJobLog
+    private sealed class PushLog(int id, Action<string> push, JobPanel panel, IJobLog? also) : IStepLog
     {
+        public void Steps(IReadOnlyList<JobStep> steps)
+        {
+            panel.Show(id, steps);
+            push(JsonSerializer.Serialize(new { ev = "jobsteps", data = new { id, steps } }, Json));
+        }
+
         public void Write(LogKind kind, string text)
         {
             also?.Write(kind, text);
@@ -766,13 +777,19 @@ internal sealed class Bridge : IDisposable
         private readonly List<(int N, LogKind Kind, string Text)> _lines = [];
         private int _id, _n;
         private string _title = string.Empty;
+        private IReadOnlyList<JobStep> _steps = [];
         private JobResult? _result;
         private bool _shown = true;
         private DateTime _ended;
 
         public void Start(int id, string title)
         {
-            lock (_gate) { _id = id; _title = title; _lines.Clear(); _n = 0; _result = null; _shown = false; }
+            lock (_gate) { _id = id; _title = title; _lines.Clear(); _steps = []; _n = 0; _result = null; _shown = false; }
+        }
+
+        public void Show(int id, IReadOnlyList<JobStep> steps)
+        {
+            lock (_gate) { if (id == _id) _steps = steps; }
         }
 
         public int Add(int id, LogKind kind, string text)
@@ -801,7 +818,7 @@ internal sealed class Bridge : IDisposable
                 if (!running) _shown = true;
                 return new
                 {
-                    id = _id, title = _title, running, ok = _result?.Ok, restartNeeded = _result?.RestartNeeded, links = _result?.Links,
+                    id = _id, title = _title, running, ok = _result?.Ok, restartNeeded = _result?.RestartNeeded, links = _result?.Links, steps = _steps,
                     lines = _lines.Select(l => new { n = l.N, kind = l.Kind, text = l.Text }).ToList(),
                 };
             }
@@ -820,6 +837,18 @@ internal sealed class Bridge : IDisposable
     private object Saved(ShopToolFile _) => ToolsJson();
 
     private static object Empty(object _) => new { };
+
+    /// <summary>For the first page: what is without a driver now, and how the last «عرّف كل شي» went.</summary>
+    private object AllLook()
+    {
+        using var activity = Doing.Begin("نظرة على التعاريف");
+        var (problems, lacking, ready, all) = AllDrivers.Look();
+        return new
+        {
+            problems = problems.Select(p => new { p.Name, p.Code, p.Meaning, phone = p.Phone?.Label }).ToList(), lacking, ready, all,
+            last = AppSettings.Read(_stationRoot).All is { } l ? new { l.At, l.Restart, l.Online, l.Left, words = OneButton.Say(l) } : null,
+        };
+    }
 
     private PolicyWatch ThePolicy() => Policy ?? throw new BridgeException("مو جاهز بعد");
 

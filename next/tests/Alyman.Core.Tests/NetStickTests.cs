@@ -165,11 +165,13 @@ public sealed class NetStickTests
     [Fact]
     public void The_window_says_what_to_do_next()
     {
-        Assert.Contains("ركّب التعاريف", NetStick.Headline(1, 0, 0, 0, false));
+        Assert.Contains("عرّف كل شي", NetStick.Headline(1, 0, 0, 0, false));
         Assert.Contains("كرتين شبكة", NetStick.Headline(2, 1, 1, 0, true));
         Assert.Contains("واي فاي", NetStick.Headline(0, 0, 1, 0, false));
         Assert.Contains("سجّلته عليها", NetStick.Headline(0, 1, 0, 0, false));
-        Assert.Contains("بيجيب الناقص", NetStick.Headline(0, 1, 1, 0, true));
+        Assert.Contains("بيجيب تعريف كل القطع", NetStick.Headline(0, 1, 1, 0, true));
+        Assert.Contains("بيجيب تعريف كل القطع", NetStick.Headline(0, 1, 1, 0, true, done: true));         // a card is still without one
+        Assert.Contains("جاهز ✔", NetStick.Headline(0, 0, 1, 0, true, done: true));
         Assert.Contains("مطفي", NetStick.Headline(0, 0, 0, 1, false));
         Assert.Contains("ما لقيت", NetStick.Headline(0, 0, 0, 0, false));
         Assert.Equal(["كرت شبكة واحد", "كرتين شبكة", "3 كروت شبكة", "11 كرت شبكة"], new[] { 1, 2, 3, 11 }.Select(NetStick.Cards));

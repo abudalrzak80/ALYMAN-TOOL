@@ -9,11 +9,11 @@ public static class DriverStore
 {
     private const string WpdClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{EEC5AD98-8080-425F-922A-DABF3DE3F69A}";
 
-    public static async Task<DriverStoreSnapshot> ReadAsync(CancellationToken ct = default)
+    public static Task<DriverStoreSnapshot> ReadAsync(CancellationToken ct = default) => Task.Run(() => Read(ct), ct);
+
+    private static DriverStoreSnapshot Read(CancellationToken ct)
     {
-        string pnputil = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
-        var r = await ProcessRunner.RunAsync(pnputil, ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        var packages = PnpUtil.ParseEnumDrivers(r.Lines);
+        var packages = StoredDrivers.Read(ct).Select(d => d.Package).ToList();
 
         var services = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in ServiceController.GetServices().Concat(ServiceController.GetDevices()))

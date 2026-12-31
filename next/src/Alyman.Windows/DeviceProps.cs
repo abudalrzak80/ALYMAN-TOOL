@@ -48,15 +48,27 @@ public static class DeviceProps
     /// milliseconds, against the hundred and more that WMI (Win32_PnPEntity) spends reading every property of every
     /// device each time it is asked: this is what the live list runs on.
     /// </summary>
-    public static IReadOnlyList<string> PresentIds()
+    public static IReadOnlyList<string> PresentIds() => Ids(Native.IdListPresent);
+
+    /// <summary>The devices Windows remembers that are not plugged in now, with their class (a phone that was here once).</summary>
+    public static IReadOnlyList<Alyman.Core.Drivers.GhostDevice> Remembered()
+    {
+        var here = PresentIds();
+        if (here.Count == 0) return [];                                  // not even the PC itself: the list could not be read
+        var present = here.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Ids(0).Where(id => !present.Contains(id))
+            .Select(id => new Alyman.Core.Drivers.GhostDevice(id, Native.CM_Locate_DevNodeW(out uint dev, id, Native.LocatePhantom) == 0 ? ClassGuid(dev) : string.Empty)).ToList();
+    }
+
+    private static string[] Ids(uint which)
     {
         if (!OperatingSystem.IsWindows()) return [];
         // the list can grow between the two calls (a phone plugged in right now): asked again with the new size
         for (int attempt = 0; attempt < 4; attempt++)
         {
-            if (Native.CM_Get_Device_ID_List_SizeW(out uint length, null, Native.IdListPresent) != 0 || length <= 1) return [];
+            if (Native.CM_Get_Device_ID_List_SizeW(out uint length, null, which) != 0 || length <= 1) return [];
             var buf = new char[length + 512];
-            int cr = Native.CM_Get_Device_ID_ListW(null, buf, (uint)buf.Length, Native.IdListPresent);
+            int cr = Native.CM_Get_Device_ID_ListW(null, buf, (uint)buf.Length, which);
             if (cr == 0) return new string(buf).Split('\0', StringSplitOptions.RemoveEmptyEntries);
             if (cr != Native.CrBufferSmall) return [];
         }
@@ -277,6 +289,9 @@ public static class DeviceProps
 
         /// <summary>CM_GETIDLIST_FILTER_PRESENT: only devices that are plugged in now.</summary>
         public const uint IdListPresent = 0x100;
+
+        /// <summary>CM_LOCATE_DEVNODE_PHANTOM: also a device that is not plugged in.</summary>
+        public const uint LocatePhantom = 1;
 
         /// <summary>DN_HAS_PROBLEM: the problem number is valid (Device Manager's yellow mark).</summary>
         public const uint DnHasProblem = 0x400;

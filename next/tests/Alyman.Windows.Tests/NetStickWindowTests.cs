@@ -96,9 +96,8 @@ public sealed class NetStickWindowTests
                 Assert.True(Shows(form, "MediaTek"));
                 Assert.True(Shows(form, "مو عالفلاشة"));
                 Assert.True(Shows(form, "ما في إنترنت"));
-                Assert.Null(Button(form, "كمّل باقي التعاريف"));
                 Assert.Equal(@"PCI\VEN_14C3&DEV_7999&SUBSYS_E0BC105B&REV_00", Assert.Single(NetStickStore.ReadNeeds(stick)).Ids[0]);
-                Button(form, "ركّب التعاريف")!.PerformClick();
+                Button(form, "عرّف كل شي")!.PerformClick();
                 await Until(() => form.Idle && Shows(form, "توقيع مايكروسوفت عليه مش سليم"), "the unsigned driver is refused");
                 Assert.True(NetStickStore.ReadNeeds(stick).Single(n => n.Ids[0].Contains("10EC", StringComparison.Ordinal)).Tried);
             });
@@ -120,9 +119,9 @@ public sealed class NetStickWindowTests
                 Assert.True(Shows(form, "كرت الشبكة شغّال"));
                 Assert.True(Shows(form, "ساعة الكمبيوتر غلط"));
                 Assert.NotNull(Button(form, "افتح شبكات الواي فاي"));
-                Assert.Null(Button(form, "ركّب التعاريف"));
+                Assert.NotNull(Button(form, "عرّف كل شي"));
                 online = true;                                               // somebody joined a network: noticed without a click
-                await Until(() => Button(form, "كمّل باقي التعاريف") is not null, "the rest is offered once online");
+                await Until(() => Shows(form, "بيجيب تعريف كل القطع"), "the rest is offered once online");
                 Assert.Null(Button(form, "افتح شبكات الواي فاي"));
                 Assert.True(Shows(form, "الإنترنت شغّال"));
             });

@@ -4,7 +4,15 @@ using System.Text.RegularExpressions;
 namespace Alyman.Core.Drivers;
 
 /// <summary>What a driver package's INF says about itself.</summary>
-public sealed record InfInfo(string ClassGuid, DateTime? Date, Version? Version, IReadOnlyList<string> HardwareIds, IReadOnlyList<string> ServiceBinaries);
+/// <param name="Version">Null when it is not a version Windows' own way; <see cref="VersionText"/> is as written.</param>
+public sealed record InfInfo(string ClassGuid, DateTime? Date, Version? Version, IReadOnlyList<string> HardwareIds, IReadOnlyList<string> ServiceBinaries)
+{
+    /// <summary>Its maker, in plain words (the INF's own text, not the %name% it is kept under).</summary>
+    public string Provider { get; init; } = string.Empty;
+    /// <summary>The class by its fixed name ("Ports", "WPD"): never translated, unlike what pnputil prints.</summary>
+    public string ClassName { get; init; } = string.Empty;
+    public string VersionText { get; init; } = string.Empty;
+}
 
 /// <summary>One third-party driver package, with what the cleaner needs to judge it.</summary>
 /// <param name="Live">A connected device uses it right now.</param>
@@ -31,16 +39,6 @@ public sealed record GhostDevice(string InstanceId, string ClassGuid);
 /// </summary>
 public static partial class DriverCleaner
 {
-    /// <summary>
-    /// The DriverStore\FileRepository folders of a package: Windows names them after the whole INF name
-    /// ("qcser.inf_amd64_1a2b…"), so "qcser_*" would never match and a healthy staged package would look broken.
-    /// </summary>
-    public static string RepositoryPattern(string originalInf)
-    {
-        ArgumentNullException.ThrowIfNull(originalInf);
-        return originalInf[(originalInf.LastIndexOfAny(['\\', '/']) + 1)..] + "_*";
-    }
-
     /// <summary>Device classes phone drivers live in, by class GUID (lower case).</summary>
     public static IReadOnlyDictionary<string, string> PhoneClasses { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -72,41 +70,73 @@ public static partial class DriverCleaner
     [GeneratedRegex(@"^\s*DriverVer\s*=\s*([0-9/]+)\s*(?:,\s*([0-9.]+))?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex DriverVerLine();
 
+    [GeneratedRegex(@"^\s*(Provider|Class)\s*=\s*(.+?)\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex HeadLine();
+
+    [GeneratedRegex(@"^\s*""?([^""=]+?)""?\s*=\s*(?:""((?:[^""]|"""")*)""|([^;]*))", RegexOptions.CultureInvariant)]
+    private static partial Regex StringLine();
+
     [GeneratedRegex(@"^\s*ServiceBinary\s*=\s*""?([^""]+?)""?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ServiceBinaryLine();
 
     [GeneratedRegex(@"VID_([0-9A-F]{4})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Vid();
 
-    /// <summary>Reads the parts of an INF the cleaner uses. Comments and the [Strings] section are ignored.</summary>
+    /// <summary>Reads the parts of an INF the driver pages use. IDs that stand in the [Strings] section are only words, and passed over.</summary>
     public static InfInfo ParseInf(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        string guid = string.Empty;
+        string guid = string.Empty, provider = string.Empty, className = string.Empty, versionText = string.Empty;
+        var words = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         DateTime? date = null;
         Version? version = null;
         var ids = new List<string>();
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);        // a graphics driver names thousands
         var bins = new List<string>();
-        bool inStrings = false;
+        bool inStrings = false, plainStrings = false, inVersion = false;
         foreach (var raw in text.Split('\n'))
         {
+            // the plain [Strings]: [Strings.040d] and the like are its translations. Read before the comment is cut off: a text may hold a ';'
+            if (plainStrings && raw.AsSpan().TrimStart() is { Length: > 0 } said && said[0] is not ('[' or ';') && StringLine().Match(raw) is { Success: true } w)
+            {
+                words.TryAdd(w.Groups[1].Value.Trim(), (w.Groups[2].Success ? w.Groups[2].Value.Replace("\"\"", "\"", StringComparison.Ordinal) : w.Groups[3].Value).Trim());
+                continue;
+            }
             int semi = raw.IndexOf(';', StringComparison.Ordinal);
             string line = (semi >= 0 ? raw[..semi] : raw).Trim();
             if (line.Length == 0) continue;
-            if (line.StartsWith('[')) { inStrings = line.StartsWith("[Strings", StringComparison.OrdinalIgnoreCase); continue; }
+            if (line.StartsWith('['))
+            {
+                inStrings = line.StartsWith("[Strings", StringComparison.OrdinalIgnoreCase);
+                plainStrings = line.StartsWith("[Strings]", StringComparison.OrdinalIgnoreCase);
+                inVersion = line.StartsWith("[Version]", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
             if (inStrings) continue;
+            if (inVersion && HeadLine().Match(line) is { Success: true } head)
+            {
+                string value = head.Groups[2].Value.Trim('"').Trim();
+                if (head.Groups[1].Value.Equals("Class", StringComparison.OrdinalIgnoreCase)) className = value;
+                else provider = value;
+                continue;
+            }
             if (guid.Length == 0 && ClassGuidLine().Match(line) is { Success: true } g) guid = g.Groups[1].Value.ToLowerInvariant();
             else if (date is null && DriverVerLine().Match(line) is { Success: true } d)
             {
                 if (DateTime.TryParseExact(d.Groups[1].Value, ["MM/dd/yyyy", "M/d/yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)) date = dt;
-                if (d.Groups[2].Success && System.Version.TryParse(d.Groups[2].Value, out var v)) version = v;
+                if (d.Groups[2].Success)
+                {
+                    versionText = d.Groups[2].Value;
+                    if (System.Version.TryParse(versionText, out var v)) version = v;
+                }
             }
             else if (ServiceBinaryLine().Match(line) is { Success: true } b) { if (!bins.Contains(b.Groups[1].Value.Trim(), StringComparer.OrdinalIgnoreCase)) bins.Add(b.Groups[1].Value.Trim()); }
             else if (line.Contains('=', StringComparison.Ordinal))
                 foreach (Match m in HardwareId().Matches(line[(line.IndexOf('=', StringComparison.Ordinal) + 1)..]))
-                    if (!ids.Contains(m.Value, StringComparer.OrdinalIgnoreCase)) ids.Add(m.Value.ToLowerInvariant());
+                    if (known.Add(m.Value)) ids.Add(m.Value.ToLowerInvariant());
         }
-        return new InfInfo(guid, date, version, ids, bins);
+        string Plain(string s) => s.Length > 2 && s[0] == '%' && s[^1] == '%' && words.TryGetValue(s[1..^1], out var plain) ? plain : s;
+        return new InfInfo(guid, date, version, ids, bins) { Provider = Plain(provider), ClassName = Plain(className), VersionText = versionText };
     }
 
     public static bool IsPhoneClass(string classGuid) => PhoneClasses.ContainsKey(classGuid);
@@ -132,38 +162,6 @@ public static partial class DriverCleaner
             }
         }
         return drops;
-    }
-
-    /// <summary>
-    /// Devices in <c>pnputil /enum-devices /disconnected</c>. The labels are translated, so each block is read by
-    /// value: the first value is the instance ID and the class GUID is the one value shaped like a GUID.
-    /// </summary>
-    public static IReadOnlyList<GhostDevice> ParseDisconnected(IEnumerable<string> lines)
-    {
-        ArgumentNullException.ThrowIfNull(lines);
-        var list = new List<GhostDevice>();
-        string? id = null, guid = null;
-        void Flush()
-        {
-            if (id is not null) list.Add(new GhostDevice(id, guid ?? string.Empty));
-            id = null; guid = null;
-        }
-        foreach (var raw in lines)
-        {
-            string line = raw.Trim();
-            if (line.Length == 0) { Flush(); continue; }
-            int colon = line.IndexOf(':', StringComparison.Ordinal);
-            if (colon < 1) continue;
-            string value = line[(colon + 1)..].Trim();
-            if (value.Length == 0) continue;
-            if (id is null)
-            {
-                if (value.Contains('\\', StringComparison.Ordinal)) id = value;
-            }
-            else if (guid is null && value.Length == 38 && value[0] == '{' && Guid.TryParse(value, out _)) guid = value.ToLowerInvariant();
-        }
-        Flush();
-        return list;
     }
 
     /// <summary>A remembered, unplugged device worth forgetting: a phone maker's, or in a phone class other than plain USB.</summary>

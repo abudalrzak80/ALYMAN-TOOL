@@ -123,6 +123,22 @@ public static class NetStickDoctor
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>The same, and when that page does not answer (some networks block it) Microsoft's drivers library is asked.</summary>
+    internal static async Task<bool> ReachableAsync(CancellationToken ct)
+    {
+        if (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()) return false;
+        if (await OnlineAsync(ct).ConfigureAwait(false)) return true;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(12));
+            using var req = new HttpRequestMessage(HttpMethod.Head, DriverCatalog.SearchUrl("USB"));
+            using var r = await CatalogFetcher.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { return false; }
+    }
+
     /// <summary>Whether this PC reaches the internet: asks the page Windows itself asks.</summary>
     public static async Task<bool> OnlineAsync(CancellationToken ct)
     {
@@ -137,7 +153,7 @@ public static class NetStickDoctor
     }
 
     /// <summary>
-    /// The rest of the PC's drivers once it is online: the same scan as in the shop, and the recommended ones installed.
+    /// The rest of the PC's drivers once it is online: the same as «عرّف كل شي» gives the PC in the shop.
     /// What it needs meanwhile is in a temporary folder that is gone afterwards; only the drivers that were replaced stay,
     /// in a folder the log names.
     /// </summary>
@@ -149,10 +165,15 @@ public static class NetStickDoctor
         try
         {
             Directory.CreateDirectory(station);
-            var scan = await PcDriverUpdates.ScanAsync(log, ct).ConfigureAwait(false);
-            var chosen = PcDriverUpdates.Last.Where(u => u.Advice == UpdateAdvice.Recommended).ToList();
-            if (!scan.Ok || chosen.Count == 0) return scan;
-            try { return await PcDriverUpdates.InstallAsync(station, chosen, log, ct).ConfigureAwait(false) with { Links = [] }; }
+            try
+            {
+                var pc = await AllDrivers.PcAsync(station, null, net: true, repair: false, () => { }, _ => { }, log, ct).ConfigureAwait(false);
+                var left = await Task.Run(() => OneButton.Lacking(PcCatalog.ReadParts()).Where(p => p.Code != 0).ToList(), ct).ConfigureAwait(false);
+                if (left.Count == 0) log.Write(LogKind.Ok, pc.Given == 0 ? "كل قطع الكمبيوتر معرّفة" : "✔ أخدت تعريفها " + N(pc.Given) + "، وما ضل شي بلا تعريف");
+                else log.Write(LogKind.Warn, (pc.Given > 0 ? "أخدت تعريفها " + N(pc.Given) + " · " : string.Empty) + "ضل بلا تعريف: "
+                    + string.Join("، ", left.Select(p => (p.Name.Length > 0 ? p.Name : "جهاز بلا اسم") + " (" + PcParts.OwnIds(p).FirstOrDefault() + ")").Take(6)));
+                return new JobResult(left.Count == 0, pc.Result.RestartNeeded, []);
+            }
             finally { KeepOld(Path.Combine(station, "Backups", "Drivers"), Path.GetPathRoot(windows)!, log); }      // also when it was stopped half way
         }
         finally { CatalogFetcher.TryDelete(station); }

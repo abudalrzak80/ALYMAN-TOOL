@@ -123,7 +123,14 @@ public static class AutoHealer
     /// Started by itself on connect (nobody clicked): a phone that already has a driver is left alone, and no phone is
     /// removed or restarted, so a flashing tool that is working on it now is never cut off (see AutoHeal.AutoMayTouch).
     /// </param>
-    public static async Task<JobResult> HealAsync(string stationRoot, string? instanceId, IJobLog log, CancellationToken ct, bool gentle = false)
+    public static Task<JobResult> HealAsync(string stationRoot, string? instanceId, IJobLog log, CancellationToken ct, bool gentle = false) =>
+        RunAsync(stationRoot, instanceId is null ? null : [instanceId], gentle, web: true, log, ct);
+
+    /// <summary>Heals just these devices. Without <paramref name="web"/> only what is on this PC is tried (the internet was asked already, or is not there).</summary>
+    public static Task<JobResult> HealTheseAsync(string stationRoot, IReadOnlyList<string> instanceIds, bool web, IJobLog log, CancellationToken ct) =>
+        RunAsync(stationRoot, instanceIds, gentle: false, web, log, ct);
+
+    private static async Task<JobResult> RunAsync(string stationRoot, IReadOnlyList<string>? only, bool gentle, bool web, IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(log);
         log.Write(LogKind.Head, "الإصلاح التلقائي: كل خطوة بتتأكد من مدير الأجهزة");
@@ -136,8 +143,8 @@ public static class AutoHealer
         }
         string needFile = NeedFile(stationRoot);
         var needs = ReadNeeds(needFile);
-        List<string> targets;
-        if (instanceId is not null) targets = [instanceId];
+        IReadOnlyList<string> targets;
+        if (only is not null) targets = only;
         else
         {
             var problems = await Task.Run(PcInfo.Problems, ct).ConfigureAwait(false);
@@ -251,7 +258,7 @@ public static class AutoHealer
                 {
                     // a fresh PC has no ADB driver at all: fetch Google's (WHQL, from Microsoft) once, then it serves every brand
                     log.Write(LogKind.Progress, "الخطوة 2: تعريف ADB الرسمي (Google، موقّع من مايكروسوفت)…");
-                    var (got, _) = await ModeDriverStore.AddAsync(stationRoot, ModeDriverStore.GoogleAdb, web: true, log, ct).ConfigureAwait(false);
+                    var (got, _) = await ModeDriverStore.AddAsync(stationRoot, ModeDriverStore.GoogleAdb, web, log, ct).ConfigureAwait(false);
                     if (got == WebOutcome.Fixed) bindInf = await Task.Run(() => DriverBind.InfFor(kind), ct).ConfigureAwait(false);
                     if (bindInf is null) log.Write(LogKind.Info, "  ما قدرت جيب تعريف ADB" + (got == WebOutcome.Offline ? ": ما في إنترنت" : string.Empty));
                 }
@@ -295,7 +302,7 @@ public static class AutoHealer
             }
 
             // 3b) Unisoc / Rockchip: signed by Microsoft but in no Microsoft library, so this comes before asking there
-            if (!fixedIt && now is not null && SignedPackages.For(dev.Ids) is { } package)
+            if (web && !fixedIt && now is not null && SignedPackages.For(dev.Ids) is { } package)
             {
                 log.Write(LogKind.Progress, "الخطوة 3ب: تعريف " + package.Name + " الرسمي…");
                 if (await SignedPackageStore.StageAsync(stationRoot, package, dev.Ids, log, ct).ConfigureAwait(false) == WebOutcome.Fixed)
@@ -307,25 +314,25 @@ public static class AutoHealer
 
             // 4) the Microsoft Update Catalog: answers in seconds and has far more signed drivers than Windows Update offers this PC
             bool offline = false;
-            if (!fixedIt && now is not null && dev.Ids.Count > 0)
+            if (web && !fixedIt && now is not null && dev.Ids.Count > 0)
             {
                 log.Write(LogKind.Progress, "الخطوة 4: مكتبة تعاريف مايكروسوفت على الإنترنت…");
                 // a part of the PC: the exact driver Windows itself would choose for it, however deep it is in the library
                 var part = mode is null ? await Task.Run(() => DeviceProps.Part(id), ct).ConfigureAwait(false) : null;
-                WebOutcome web;
+                WebOutcome found;
                 if (part is not null && PcParts.Need(part) == PartNeed.Missing)
                 {
-                    (web, bool again) = await PcCatalog.FixAsync(stationRoot, part, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                    (found, bool again) = await PcCatalog.FixAsync(stationRoot, part, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
                     restart |= again;
                 }
-                else web = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
-                if (web == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
-                else if (web == WebOutcome.Gone) now = null;
-                offline = web == WebOutcome.Offline;
+                else found = await CatalogFetcher.FixAsync(dev.Ids, driversDir, async () => (await RescanAsync(id, parent, ct).ConfigureAwait(false))?.Code, log, ct).ConfigureAwait(false);
+                if (found == WebOutcome.Fixed) { log.Write(LogKind.Ok, "  الخطوة 4 حلّتها: تعريف رسمي موقّع من مايكروسوفت"); fixedIt = true; }
+                else if (found == WebOutcome.Gone) now = null;
+                offline = found == WebOutcome.Offline;
             }
 
             // 4b) Huawei / Honor: the maker's own site (WHQL drivers taken out of its PC suite)
-            if (!fixedIt && now is not null && !offline && VendorSuites.For(dev.Ids) is { } suite)
+            if (web && !fixedIt && now is not null && !offline && VendorSuites.For(dev.Ids) is { } suite)
             {
                 log.Write(LogKind.Progress, "الخطوة 4ب: موقع " + suite.Name + " الرسمي…");
                 var fromMaker = await VendorSuiteStore.StageAsync(stationRoot, suite, log, ct).ConfigureAwait(false);
@@ -338,7 +345,7 @@ public static class AutoHealer
             }
 
             // 5) Windows Update: slower, the last resort; pointless without internet
-            if (!fixedIt && now is not null && dev.Ids.Count > 0 && !offline)
+            if (web && !fixedIt && now is not null && dev.Ids.Count > 0 && !offline)
             {
                 log.Write(LogKind.Progress, "الخطوة 5: ويندوز أبديت (ممكن ياخد دقيقة)…");
                 int got = await WindowsUpdateDrivers.InstallForAsync(dev.Ids, log, ct).ConfigureAwait(false);
@@ -352,7 +359,7 @@ public static class AutoHealer
             else if (offline && !fixedIt && now is not null) log.Write(LogKind.Warn, "  ما في إنترنت: ويندوز أبديت ومكتبة مايكروسوفت ما بيشتغلوا");
 
             // 6) a part of a Dell, HP, Lenovo or ASUS that Microsoft has nothing for: its maker's own site
-            if (!fixedIt && now is not null && !offline && mode is null && await Task.Run(MakerSite.Model, ct).ConfigureAwait(false) is { Maker: not PcMaker.None } model
+            if (web && !fixedIt && now is not null && !offline && mode is null && await Task.Run(MakerSite.Model, ct).ConfigureAwait(false) is { Maker: not PcMaker.None } model
                 && await Task.Run(() => DeviceProps.Part(id), ct).ConfigureAwait(false) is { } own && PcParts.Need(own) == PartNeed.Missing)
             {
                 log.Write(LogKind.Progress, "الخطوة 6: موقع " + model.MakerName + " الرسمي (" + model.Name + ")…");
@@ -381,7 +388,7 @@ public static class AutoHealer
             string catalog = AutoHeal.CatalogUrl(first);
             Keep(AutoHeal.Remember(needs, new NeededDriver(id, name, mode?.Label ?? string.Empty, dev.Ids, AutoHeal.State(now.Code), DateTime.Now, catalog)));
             if (links.Count < 4) links.Add(new JobLink("url", catalog, "دوّر على تعريف " + Short(name) + " بمكتبة مايكروسوفت"));
-            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + ": لا بالخزنة ولا بمكتبة مايكروسوفت ولا بويندوز أبديت");
+            log.Write(LogKind.Bad, "ما لقيت تعريف لـ " + name + (web && !offline ? ": لا بالخزنة ولا بمكتبة مايكروسوفت ولا بويندوز أبديت" : " بالموجود على هالكمبيوتر"));
             if (mode is { BroughtBy.Length: > 0 })
                 log.Write(LogKind.Note, "  ما حدا ناشر تعريف موقّع لهالوضع: بيجي مع " + mode.BroughtBy + ". ثبّتها على هالكمبيوتر، ووصّل الجهاز مرة تانية: أداتنا بتلاقي تعريفها لحالها وبتحفظه بالخزنة");
             else log.Write(LogKind.Note, mode is { Family: not DriverFamily.None }

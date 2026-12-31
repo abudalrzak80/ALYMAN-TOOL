@@ -18,53 +18,28 @@ public static class DriverCleanStore
     private static string WinDir => Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The published INFs connected devices use right now.</summary>
-    private static HashSet<string> LiveInfs()
+    /// <summary>True when the package has the file in its own folder of the driver store.</summary>
+    private static bool Holds(string folder, string leaf)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            using var s = new ManagementObjectSearcher("SELECT InfName FROM Win32_PnPSignedDriver");
-            using var all = s.Get();
-            foreach (ManagementBaseObject o in all)
-                using (o)
-                    if (o["InfName"] is string inf && inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase)) set.Add(inf);
-        }
-        catch (Exception e) when (e is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
-        return set;
-    }
-
-    /// <summary>True when a copy of the file sits in one of the package's folders in the driver store.</summary>
-    private static bool InRepository(string original, string leaf)
-    {
-        string repo = Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository");
-        try
-        {
-            foreach (var dir in Directory.EnumerateDirectories(repo, DriverCleaner.RepositoryPattern(original)))
-                if (Directory.EnumerateFiles(dir, leaf, SearchOption.AllDirectories).Any()) return true;
-        }
+        try { return Directory.EnumerateFiles(folder, leaf, SearchOption.AllDirectories).Any(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }   // cannot look: do not accuse
-        return false;
     }
 
     /// <summary>Read-only scan. Nothing is changed.</summary>
-    public static async Task<IReadOnlyList<CleanItem>> ScanAsync(CancellationToken ct)
-    {
-        var enumDrivers = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        if (!enumDrivers.Ok) throw new InvalidOperationException("تعذّرت قراءة مخزن التعاريف (pnputil)");
-        var live = await Task.Run(LiveInfs, ct).ConfigureAwait(false);
+    public static async Task<IReadOnlyList<CleanItem>> ScanAsync(CancellationToken ct) => await Task.Run(() => Scan(ct), ct).ConfigureAwait(false);
 
+    private static List<CleanItem> Scan(CancellationToken ct)
+    {
+        // the published INFs connected devices use right now
+        var live = PcCatalog.ReadParts().Select(p => p.Inf).Where(i => i.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var packages = new List<CleanPackage>();
         var broken = new List<CleanItem>();
-        foreach (var p in PnpUtil.ParseEnumDrivers(enumDrivers.Lines))
+        foreach (var d in StoredDrivers.Read(ct))
         {
             ct.ThrowIfCancellationRequested();
-            string text;
-            try { text = await File.ReadAllTextAsync(Path.Combine(WinDir, "INF", p.Published), ct).ConfigureAwait(false); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            var inf = DriverCleaner.ParseInf(text);
-            if (!DriverCleaner.IsPhoneClass(inf.ClassGuid)) continue;
-            var pkg = new CleanPackage(p.Published, p.Original, p.Provider, inf.ClassGuid, inf.Date, inf.Version ?? PnpVersion(p.Version), inf.HardwareIds, live.Contains(p.Published));
+            var (p, inf) = (d.Package, d.Inf);
+            if (d.Folder is null || !DriverCleaner.IsPhoneClass(inf.ClassGuid)) continue;
+            var pkg = new CleanPackage(p.Published, p.Original, p.Provider, inf.ClassGuid, inf.Date, inf.Version, inf.HardwareIds, live.Contains(p.Published));
             packages.Add(pkg);
 
             var missing = new List<string>();
@@ -72,7 +47,7 @@ public static class DriverCleanStore
             {
                 if (DriverCleaner.ResolveBinary(bin, WinDir) is not { } dest) continue;
                 string leaf = Path.GetFileName(dest.Replace('\\', Path.DirectorySeparatorChar));
-                if (!File.Exists(dest) && !InRepository(p.Original, leaf) && !missing.Contains(leaf, StringComparer.OrdinalIgnoreCase)) missing.Add(leaf);
+                if (!File.Exists(dest) && !Holds(d.Folder, leaf) && !missing.Contains(leaf, StringComparer.OrdinalIgnoreCase)) missing.Add(leaf);
             }
             if (missing.Count > 0)
                 broken.Add(new CleanItem("b" + N(broken.Count + 1), CleanKind.Broken, "حزمة معطوبة: " + pkg.Label,
@@ -87,18 +62,12 @@ public static class DriverCleanStore
                 (d.Package.Date is { } dt ? dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ". " : string.Empty)
                 + "الأحدث بيغطّي كل أجهزتها: " + d.KeptInstead.Label, d.Package.Published));
 
-        var ghosts = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/enum-devices", "/disconnected"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        if (ghosts.Ok)
-        {
-            n = 0;
-            foreach (var g in DriverCleaner.ParseDisconnected(ghosts.Lines).Where(DriverCleaner.IsGhostToClean))
-                items.Add(new CleanItem("g" + N(++n), CleanKind.Ghost, "جهاز شبح: " + (DriverCleaner.PhoneClasses.TryGetValue(g.ClassGuid, out var cls) ? cls : "USB"),
-                    g.InstanceId, g.InstanceId));
-        }
+        n = 0;
+        foreach (var g in DeviceProps.Remembered().Where(DriverCleaner.IsGhostToClean))
+            items.Add(new CleanItem("g" + N(++n), CleanKind.Ghost, "جهاز شبح: " + (DriverCleaner.PhoneClasses.TryGetValue(g.ClassGuid, out var cls) ? cls : "USB"),
+                g.InstanceId, g.InstanceId));
         return items;
     }
-
-    private static Version? PnpVersion(string s) => Version.TryParse(s, out var v) ? v : null;
 
     internal static bool RestorePoint(string description = "ALYMAN - قبل تنظيف التعاريف")
     {
@@ -136,7 +105,7 @@ public static class DriverCleanStore
             ct.ThrowIfCancellationRequested();
             if (it.Kind == CleanKind.Ghost)
             {
-                if (MtpRepair.Devices().Any(d => d.InstanceId.Equals(it.Target, StringComparison.OrdinalIgnoreCase)))
+                if (DeviceProps.Look(it.Target) is not null)
                 { log.Write(LogKind.Warn, "تخطّيته لأنه صار موصول الآن: " + it.Target); continue; }
                 var r = await ProcessRunner.RunAsync(Sys("pnputil.exe"), ["/remove-device", it.Target], TimeSpan.FromMinutes(1), ProcessRunner.Oem, ct).ConfigureAwait(false);
                 if (r.ExitCode == 0) { ok++; log.Write(LogKind.Ok, "انشال الجهاز الشبح: " + it.Target); }

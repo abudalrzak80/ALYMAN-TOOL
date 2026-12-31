@@ -2,9 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Alyman.Core;
+using Alyman.Core.Makers;
 using Alyman.Core.Pc;
 
 namespace Alyman.Windows;
+
+/// <summary>What was found for some parts of the PC.</summary>
+/// <param name="Parts">The parts it was asked about.</param>
+/// <param name="Reached">False when neither the library nor Windows Update could be reached.</param>
+public sealed record PcLook(IReadOnlyList<string> Parts, IReadOnlyList<PcDriverUpdate> Found, bool Reached);
 
 /// <summary>
 /// The whole PC's drivers, on any PC: asks Windows Update what it has for this PC and looks every part up in Microsoft's
@@ -61,6 +67,32 @@ public static partial class PcDriverUpdates
         return list;
     }
 
+    // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
+    private static Task<List<PcDriverUpdate>?> FromUpdateAsync(IReadOnlyList<PcPart> parts, IJobLog log, CancellationToken ct) =>
+        WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch<List<PcDriverUpdate>?>(() => Search(parts, log), null, log), log, ct);
+
+    /// <summary>
+    /// What there is for just these parts. The library is asked first and answers in seconds; Windows Update, which takes
+    /// minutes, and the PC maker's site only for what it does not have. The list of the full scan is left as it is.
+    /// </summary>
+    public static async Task<PcLook> LookAsync(IReadOnlyList<PcPart> parts, IJobLog log, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(log);
+        var ids = parts.Select(p => p.InstanceId).ToList();
+        if (parts.Count == 0) return new PcLook(ids, [], true);
+        log.Write(LogKind.Progress, "سؤال مكتبة تعاريف مايكروسوفت عن " + N(parts.Count) + " قطعة…");
+        var library = await PcCatalog.ScanAsync(parts, log, ct).ConfigureAwait(false);
+        var found = library?.Found ?? [];
+        var open = MakerPackages.Open(parts, found, general: true);
+        if (open.Count == 0) return new PcLook(ids, found, true);
+        log.Write(LogKind.Progress, "سؤال ويندوز أبديت عن " + N(open.Count) + " ما إلها شي بالمكتبة (ممكن ياخد دقيقة أو دقيقتين)…");
+        var update = await FromUpdateAsync(open, log, ct).ConfigureAwait(false);
+        if (library is null && update is null) return new PcLook(ids, [], false);
+        found = PcDrivers.Merge(update ?? [], found);
+        return new PcLook(ids, PcDrivers.Sorted([.. found, .. await MakerStore.ScanAsync(parts, found, library is { Unanswered: 0 } && update is not null, log, ct).ConfigureAwait(false)]), true);
+    }
+
     public static async Task<JobResult> ScanAsync(IJobLog log, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(log);
@@ -71,8 +103,7 @@ public static partial class PcDriverUpdates
         var parts = await Task.Run(PcCatalog.ReadParts, ct).ConfigureAwait(false);
         log.Write(LogKind.Info, N(parts.Count) + " جهاز بالكمبيوتر");
         log.Write(LogKind.Progress, "سؤال مكتبة تعاريف مايكروسوفت عن كل قطعة، وويندوز أبديت سوا (ممكن ياخد دقيقة أو دقيقتين)…");
-        // the agent cannot be interrupted once it searches; a stop leaves it to finish quietly in the background
-        var updates = WindowsUpdateDrivers.InBackground(() => WindowsUpdateDrivers.WithDriverSearch<List<PcDriverUpdate>?>(() => Search(parts, log), null, log), log, ct);
+        var updates = FromUpdateAsync(parts, log, ct);
         var library = PcCatalog.ScanAsync(parts, log, ct);
         await Task.WhenAll(updates, library).ConfigureAwait(false);
         var fromUpdate = await updates.ConfigureAwait(false);

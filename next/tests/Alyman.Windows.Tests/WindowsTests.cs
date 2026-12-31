@@ -113,6 +113,35 @@ public class ReadersTests
     }
 
     [Fact]
+    public async Task The_driver_store_is_read_as_pnputil_prints_it()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem);
+        Assert.True(r.Ok, "pnputil " + r.ExitCode);
+        var said = Alyman.Core.Drivers.PnpUtil.ParseEnumDrivers(r.Lines).Select(p => (p.Published.ToLowerInvariant(), p.Original.ToLowerInvariant(), p.Provider, p.Version)).Order().ToList();
+        var clock = Stopwatch.StartNew();
+        var own = StoredDrivers.Read();
+        long first = clock.ElapsedMilliseconds;
+        Assert.Equal(said, own.Select(d => (d.Package.Published, d.Package.Original.ToLowerInvariant(), d.Package.Provider, d.Package.Version)).Order().ToList());
+        Assert.All(own, d => Assert.True(Directory.Exists(d.Folder)));
+        clock.Restart();
+        Assert.Equal(own.Count, StoredDrivers.Read().Count);
+        Assert.True(clock.ElapsedMilliseconds < 1000, first + " ms, then " + clock.ElapsedMilliseconds + " ms");      // nothing changed: nothing is read again
+    }
+
+    [Fact]
+    public async Task The_cleaner_looks_without_any_other_program_and_knows_the_unplugged_devices()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _ = await DriverCleanStore.ScanAsync(CancellationToken.None);
+        var here = DeviceProps.PresentIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var gone = DeviceProps.Remembered();
+        Assert.DoesNotContain(gone, g => here.Contains(g.InstanceId));
+        var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/enum-devices", "/disconnected"], TimeSpan.FromMinutes(2), ProcessRunner.Oem);
+        if (r.Ok) foreach (var g in gone) Assert.Contains(r.Lines, l => l.Contains(g.InstanceId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Winget_lookup_does_not_throw()
     {
         if (!OperatingSystem.IsWindows()) return;

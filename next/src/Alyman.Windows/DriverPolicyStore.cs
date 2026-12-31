@@ -156,28 +156,8 @@ public static class DriverPolicyStore
 
     // ---------- the drivers ----------
 
-    /// <summary>
-    /// The folder in the driver store Windows keeps for oemNN.inf; null when it has none. Asked from Windows itself: its
-    /// registry shows only the drivers it needs to start, the others are in a part it opens for itself alone.
-    /// </summary>
-    internal static string? PackageFolder(string published)
+    private static CodeSignature? Catalog(string published, IReadOnlyList<string> cats, string? folder)
     {
-        var path = new char[1024];
-        return Native.SetupGetInfDriverStoreLocationW(Path.Combine(WinDir, "INF", published), IntPtr.Zero, null, path, path.Length, out _)
-            && Path.GetDirectoryName(new string(path, 0, Math.Max(0, Array.IndexOf(path, '\0')))) is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
-    }
-
-    private static class Native
-    {
-        [DllImport("setupapi.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool SetupGetInfDriverStoreLocationW(string file, IntPtr platform, string? locale, [Out] char[] buffer, int size, out int required);
-    }
-
-    private static CodeSignature? Catalog(string published, string infText, string? folder)
-    {
-        var cats = DriverCatalog.InfCatalogs(infText);
         var files = cats.Where(_ => folder is not null).Select(c => Path.Combine(folder!, c))
             .Append(Path.Combine(WinDir, "INF", Path.ChangeExtension(published, ".cat")));      // the store's own copy beside the INF
         foreach (var file in files.Where(File.Exists))
@@ -205,22 +185,17 @@ public static class DriverPolicyStore
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
     }
 
-    private static List<PolicyDriver> Packages(IReadOnlyList<string> pnputil, DriverAllowList list, CancellationToken ct)
+    private static List<PolicyDriver> Packages(DriverAllowList list, CancellationToken ct)
     {
         var rows = new List<PolicyDriver>();
-        foreach (var p in PnpUtil.ParseEnumDrivers(pnputil))
+        foreach (var (p, inf, folder, catalogs, _) in StoredDrivers.Read(ct))
         {
             ct.ThrowIfCancellationRequested();
-            string text;
-            try { text = File.ReadAllText(Path.Combine(WinDir, "INF", p.Published)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            var inf = DriverCleaner.ParseInf(text);
             bool phone = DriverCleaner.IsPhoneClass(inf.ClassGuid);
             var files = inf.ServiceBinaries.Select(DriverPolicy.Leaf).Where(f => f.EndsWith(".sys", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var own = files.Where(f => !DriverPolicy.IsWindowsFile(f)).ToList();
             if (own.Count == 0 && !phone) continue;                                              // a printer, a screen: nothing in the kernel
-            string? folder = PackageFolder(p.Published);
-            var catalog = Catalog(p.Published, text, folder);
+            var catalog = Catalog(p.Published, catalogs, folder);
             var fates = new List<DriverFate>();
             var hashes = new List<string>();
             if (own.Count > 0 && DriverPolicy.IsMicrosofts(catalog?.Signer)) fates.Add(DriverFate.Microsoft);      // no need to open its files
@@ -275,11 +250,9 @@ public static class DriverPolicyStore
     {
         ArgumentNullException.ThrowIfNull(look);
         ArgumentNullException.ThrowIfNull(memory);
-        var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), ["/enum-drivers"], TimeSpan.FromMinutes(2), ProcessRunner.Oem, ct).ConfigureAwait(false);
-        if (!r.Ok) throw new InvalidOperationException("تعذّرت قراءة مخزن التعاريف (pnputil)");
         return await Task.Run(() =>
         {
-            var all = Packages(r.Lines, look.List, ct);
+            var all = Packages(look.List, ct);
             all.AddRange(Loose(look.List, all.SelectMany(d => d.Hashes).ToHashSet(StringComparer.OrdinalIgnoreCase), ct));
             var judged = DriverPolicy.WithPassing(all.Select(d => DriverPolicy.WithRecord(d, memory.Seen, look.ListAt)).ToList(), memory.Seen, look.List, DateTime.UtcNow);
             return DriverPolicy.WithReplacements(judged)
