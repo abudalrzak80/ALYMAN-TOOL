@@ -12,7 +12,7 @@ Copy-Item $Exe $app
 # a part without a driver: Intel's SMBus controller, whose package is in Microsoft's library and needs no real chip to load.
 # Made with Windows' own software devices, told that it needs a driver; it goes with this script
 Add-Type @'
-using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading;
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class Part {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public int Size; public string Id; public IntPtr Ids; public IntPtr Compatible; public IntPtr Container; public int Flags; public string Name; public string Place; public IntPtr Security; }
   [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)] delegate void Made(IntPtr h, int result, IntPtr context, string id);
@@ -23,22 +23,46 @@ public static class Part {
     var i = new Info(); i.Size = Marshal.SizeOf(typeof(Info)); i.Id = "part"; i.Ids = Marshal.StringToHGlobalUni(id + "\0\0"); i.Flags = 1 | 2 | 8; i.Name = name;
     keep = (h, r, c, d) => { result = r; made = d; done.Set(); };
     int e = SwDeviceCreate("ALYMANTEST", "HTREE\\ROOT\\0", ref i, 0, IntPtr.Zero, keep, IntPtr.Zero, out handle);
-    if (e != 0) throw new Win32Exception(e, "make: 0x" + e.ToString("X8"));
-    if (!done.WaitOne(60000)) throw new TimeoutException("Windows did not say that the part is there");
-    if (result != 0) throw new Win32Exception(result, "make: 0x" + result.ToString("X8"));
-    return made;
+    if (e != 0) { Said = "not made: 0x" + e.ToString("X8"); return null; }
+    if (!done.WaitOne(60000)) { Said = "Windows did not say that the part is there"; return null; }
+    Said = "Windows answered 0x" + result.ToString("X8") + " for " + made;            // no driver for it can be an error here: its code is what counts
+    return string.IsNullOrEmpty(made) ? "SWD\\ALYMANTEST\\part" : made;
   }
+  // the other way: a part in the registry, marked as one whose driver could not be installed
+  [StructLayout(LayoutKind.Sequential)] struct Data { public int Size; public Guid Class; public uint Inst; public IntPtr R; }
+  [DllImport("setupapi.dll", SetLastError = true)] static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid g, IntPtr h);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiCreateDeviceInfoW(IntPtr s, string name, ref Guid g, string desc, IntPtr h, int flags, ref Data d);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr s, ref Data d, int prop, byte[] b, int n);
+  [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiCallClassInstaller(int f, IntPtr s, ref Data d);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiGetDeviceInstanceIdW(IntPtr s, ref Data d, StringBuilder b, int n, IntPtr r);
+  static void Must(bool ok, string what) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error(), what + ": " + Marshal.GetLastWin32Error()); }
+  public static string MakeRoot(string name, string id) {
+    var g = Guid.Empty; IntPtr s = SetupDiCreateDeviceInfoList(ref g, IntPtr.Zero);
+    var d = new Data(); d.Size = Marshal.SizeOf(typeof(Data));
+    Must(SetupDiCreateDeviceInfoW(s, "ALYMANTEST", ref g, name, IntPtr.Zero, 1, ref d), "make");
+    byte[] b = Encoding.Unicode.GetBytes(id + "\0\0");
+    Must(SetupDiSetDeviceRegistryPropertyW(s, ref d, 1, b, b.Length), "its id");
+    Must(SetupDiSetDeviceRegistryPropertyW(s, ref d, 10, BitConverter.GetBytes(0x40), 4), "its flag");       // CONFIGFLAG_FAILEDINSTALL
+    Must(SetupDiCallClassInstaller(0x19, s, ref d), "register");
+    var i = new StringBuilder(256); Must(SetupDiGetDeviceInstanceIdW(s, ref d, i, 256, IntPtr.Zero), "its name");
+    return i.ToString();
+  }
+  public static string Said = "";
   public static void Close() { if (handle != IntPtr.Zero) { SwDeviceClose(handle); handle = IntPtr.Zero; } }
 }
 '@
 function Code([string]$id) { (Get-CimInstance Win32_PnPEntity | Where-Object DeviceID -eq $id).ConfigManagerErrorCode }
 function Steps { "$(Ask "[...document.querySelectorAll('#all-steps li')].map((l) => l.className + ': ' + l.innerText.replace(/\n/g, ' | ')).join('\n')")" }
 
-$part = $null
+$part = $root = $null
 try {
-  $part = [Part]::Make('ALYMAN test part', 'PCI\VEN_8086&DEV_A2A3')
+  $part = [Part]::Make('ALYMAN test part', 'PCI\VEN_8086&DEV_A2A3'); [Part]::Said
+  if (-not $part -or -not (WaitFor { (Code $part) -eq 28 } 20)) {
+    "the first way gave $part, code $(Code $part)"; [Part]::Close()
+    $part = $root = [Part]::MakeRoot('ALYMAN test part', 'PCI\VEN_8086&DEV_A2A3')
+  }
   "made $part, Windows says code $(Code $part)"
-  Check (WaitFor { (Code $part) -eq 28 } 60) "a part without a driver is there (code $(Code $part))"
+  Check (WaitFor { (Code $part) -eq 28 } 20) "a part without a driver is there (code $(Code $part))"
   Open $app
   Check (WaitFor { "$(Ask "document.getElementById('all-title').textContent")" -match 'بد' } 30) 'the first page says that something needs a driver'
   Ask "document.getElementById('hero').innerText"
@@ -91,7 +115,7 @@ try {
 }
 finally {
   Get-Process ALYMAN, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  [Part]::Close()
+  [Part]::Close(); if ($root) { $null = pnputil /remove-device $root }
   Remove-Item $policy -Recurse -Force
   if (Test-Path "$station\logs\*.log") { 'log:'; Get-Content "$station\logs\*.log" -Encoding utf8 | Select-String 'خطأ|ERROR|WARN|تحذير' | Select-Object -First 40 }
 }

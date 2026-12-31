@@ -542,6 +542,12 @@
 
   // ---------- phone card ----------
   let selected = '';
+  // the card that is shown is of the phone that was chosen last, however long another one takes to answer
+  function choose(serial, words) {
+    selected = serial;
+    for (const r of $('phone-devices').querySelectorAll('.row')) r.classList.toggle('sel', r.dataset.serial === serial);
+    fill($('phone-card'), h('div', { class: 'card' }, spin(), words));
+  }
   async function loadPhones() {
     const btn = $('phone-refresh'); btn.disabled = true;
     wait($('phone-devices'), 'جاري البحث عن الأجهزة…');
@@ -558,7 +564,7 @@
       const rows = [];
       for (const d of r.adb) {
         const [k, t] = ADB_STATE[d.state] || ADB_STATE.Unknown;
-        rows.push(h('div', { class: 'row' + (selected === d.serial ? ' sel' : '') },
+        rows.push(h('div', { class: 'row' + (selected === d.serial ? ' sel' : ''), 'data-serial': d.serial },
           h('span', { class: 'dot ' + (k === 'plain' ? 'info' : k) }),
           h('div', { class: 'body' },
             h('div', { class: 'title' }, ltr(d.model || d.product || d.serial)),
@@ -567,7 +573,7 @@
           d.usable ? h('button', { class: 'link', on: { click: () => readCard(d.serial) } }, 'اقرأ البطاقة') : null));
       }
       for (const s of r.fastboot) {
-        rows.push(h('div', { class: 'row' + (selected === s ? ' sel' : '') },
+        rows.push(h('div', { class: 'row' + (selected === s ? ' sel' : ''), 'data-serial': s },
           h('span', { class: 'dot info' }),
           h('div', { class: 'body' }, h('div', { class: 'title' }, 'جوال بوضع ', ltr('Fastboot')),
             h('div', { class: 'sub' }, 'الرقم التسلسلي ', h('span', { class: 'mono' }, s))),
@@ -587,10 +593,10 @@
     return h('div', { class: 'kv' }, h('span', null, label), h('b', null, isLtr && v !== '—' ? ltr(v) : v));
   }
   async function readCard(serial) {
-    selected = serial;
-    fill($('phone-card'), h('div', { class: 'card' }, spin(), ' جاري قراءة البطاقة… قد يطلب الجوال السماح'));
+    choose(serial, ' جاري قراءة البطاقة… قد يطلب الجوال السماح');
     try {
       const c = await call('phone.read', { serial });
+      if (selected !== serial) return;
       const [lk, lt] = LOCK[c.lock] || LOCK.Unknown;
       fill($('phone-card'), h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', null, ltr(c.marketName || c.name || serial)), chip(lk, 'البوتلودر ' + lt)),
@@ -608,7 +614,7 @@
         h('div', { class: 'kv wide' }, h('span', null, 'Fingerprint'), h('b', { class: 'mono small' }, c.fingerprint || '—')),
         phoneTools(serial, false)));
     } catch (e) {
-      fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
+      if (selected === serial) fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
     }
   }
   const REBOOT = {
@@ -660,10 +666,10 @@
   }
 
   async function readFastboot(serial) {
-    selected = serial;
-    fill($('phone-card'), h('div', { class: 'card' }, spin(), ' جاري القراءة…'));
+    choose(serial, ' جاري القراءة…');
     try {
       const c = await call('fastboot.read', { serial });
+      if (selected !== serial) return;
       if (!c) throw new Error('أداة fastboot غير موجودة');
       const [lk, lt] = LOCK[c.lock] || LOCK.Unknown;
       fill($('phone-card'), h('div', { class: 'card' },
@@ -672,7 +678,7 @@
           kv('Anti-Rollback', c.antiRollback, true), kv('Secure', c.secure, true), kv('الرقم التسلسلي', c.serial, true)),
         phoneTools(serial, true)));
     } catch (e) {
-      fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
+      if (selected === serial) fill($('phone-card'), h('div', { class: 'card' }, h('b', null, 'تعذّرت القراءة: '), e.message));
     }
   }
 
@@ -822,7 +828,9 @@
     fill($('kit-list'), h('div', { class: 'empty' }, spin(), ' جاري قراءة الأقراص…'));
     fill($('fmt-files'), h('div', { class: 'empty' }, spin(), ' عم احسب ملفاتك… ممكن ياخد دقيقة'));
     try {
-      const wiped = call('format.contents'), r = await call('kit.targets');
+      const wiped = call('format.contents');
+      wiped.catch(() => {});       // told below, unless the drives could not be read either
+      const r = await call('kit.targets');
       kitDrives = r;
       drawKits();
       drawDrives();

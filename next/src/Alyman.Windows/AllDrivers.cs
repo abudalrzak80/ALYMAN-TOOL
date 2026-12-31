@@ -78,7 +78,6 @@ public static class AllDrivers
             steps.Begin(OneButton.Pc, lacking.Count == 0 ? string.Empty : "عم دوّر على تعريف " + N(lacking.Count) + "…");
             held.Release();
             var pc = await PcAsync(stationRoot, looking, net, repair: true, MayGoOn, s => steps.Begin(OneButton.Pc, s), log, ct).ConfigureAwait(false);
-            looking = null;
             Add(pc.Result);
             broken.UnionWith(pc.Broken);
             steps.End(OneButton.Pc, pc.Failed == 0 ? StepState.Done : StepState.Warn, pc.Given + pc.Failed == 0 ? "كل القطع معرّفة" : "أخدت تعريفها " + N(pc.Given) + (pc.Failed > 0 ? " · ما لقيت لـ " + N(pc.Failed) : string.Empty));
@@ -144,11 +143,11 @@ public static class AllDrivers
         {
             var lacking = (await Task.Run(() => OneButton.Lacking(PcCatalog.ReadParts()), ct).ConfigureAwait(false)).Where(p => !looked.Contains(p.InstanceId)).ToList();
             foreach (var p in lacking) (p.Code != 0 ? broken : plain).Add(p.InstanceId);
-            if (lacking.Count == 0 && first is null) break;
+            if (lacking.Count == 0) break;
             // a driver that is there but does not run: often only its entry is damaged, and nothing has to be downloaded
             if (repair) await Heal(lacking.Where(p => p.Code is not (0 or 28)).Select(p => p.InstanceId).ToList(), web: false).ConfigureAwait(false);
             if (!net) break;
-            tell("عم دوّر على تعريف " + N(Math.Max(1, lacking.Count)) + "…");
+            tell("عم دوّر على تعريف " + N(lacking.Count) + "…");
             var look = first is not null ? await first.ConfigureAwait(false) : await PcDriverUpdates.LookAsync(lacking, log, ct).ConfigureAwait(false);
             first = null;
             if (!look.Reached) { log.Write(LogKind.Warn, "ما قدرت أوصل لمكتبة مايكروسوفت ولا لويندوز أبديت: تأكد من الإنترنت"); break; }
