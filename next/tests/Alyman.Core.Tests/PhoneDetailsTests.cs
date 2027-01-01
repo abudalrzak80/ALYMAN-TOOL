@@ -20,8 +20,26 @@ public sealed class SamsungFirmwareTests
     [InlineData("")]
     [InlineData("14")]
     [InlineData("S928BXXU3AXM1")]     // month M does not exist
+    [InlineData("S948BXXU9BAA3")]     // a year no one knows yet, and no model to check the rest by
     [InlineData("S928B-XXU3AXH1")]    // not a build ID
     public void Anything_else_is_not_read_as_a_build(string? build) => Assert.Null(SamsungFirmware.Parse(build));
+
+    /// <summary>The bit decides what may be flashed: it must not go missing because the year has a new letter (after Z, 2026) or an old one.</summary>
+    [Theory]
+    [InlineData("S948BXXS9BAA3", "SM-S948B", 9, 0, "")]
+    [InlineData("S948BXXSAB0A3", "SM-S948B", 10, 0, "")]
+    [InlineData("G930FXXU1DQEF", "SM-G930F", 1, 2017, "أيار 2017")]
+    public void The_bit_is_read_whatever_letter_the_year_has(string build, string model, int binary, int year, string builtOn)
+    {
+        var f = SamsungFirmware.Parse(build, model)!;
+        Assert.Equal(("XX", binary, year, builtOn), (f.Region, f.Binary, f.Year, f.BuiltOn));
+        var rows = PhoneDetails.Build(null, new Dictionary<string, string> { ["MN"] = model, ["VER"] = build });
+        Assert.Contains(rows, r => r.Group == "security" && r.Value == binary.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(year != 0, rows.Any(r => r.Label == "تاريخ بناء النظام"));
+    }
+
+    [Fact]
+    public void A_build_from_before_the_bit_existed_has_none_read_into_it() => Assert.Null(SamsungFirmware.Parse("I9505XXUGNH8", "GT-I9505"));
 
     [Fact]
     public void The_month_is_written_in_arabic() =>

@@ -262,7 +262,7 @@ internal sealed class Engine : IDisposable
             }).ToList();
         JobBookStore.Change(_station, f => JobBook.Observe(f, DateTime.Now, seen));
 
-        Announce(phones, notPhones, idents, open);
+        Announce(list, phones, notPhones, idents, open);
         Send("ident", idents.Select(kv => new { instanceId = kv.Key, kv.Value.Model, kv.Value.Extra, kv.Value.Source, kv.Value.Note }).ToList());
         Send("link", new
         {
@@ -308,6 +308,9 @@ internal sealed class Engine : IDisposable
     private static string ModelOf(IEnumerable<UsbDevice> rows, Dictionary<string, PhoneIdentity> idents) =>
         rows.Select(r => idents.GetValueOrDefault(r.InstanceId)?.Model).FirstOrDefault(m => !string.IsNullOrEmpty(m)) ?? string.Empty;
 
+    private static List<PhonePart> PartsOf(IEnumerable<UsbDevice> rows, IReadOnlyList<string> working) => rows.Select(r => new PhonePart(r.InstanceId, r.Name, r.ErrorCode,
+        r.ErrorCode != 0 && DeviceProblem.Triage(r.InstanceId, r.Name, [], working) is not null)).ToList();
+
     /// <summary>
     /// One card per plugged phone (all its USB parts together): a light, one sentence and one button, from the fixed
     /// rules of <see cref="NextSteps"/>.
@@ -323,8 +326,7 @@ internal sealed class Engine : IDisposable
             var rows = g.ToList();
             var mode = rows[0].Phone!;
             string model = ModelOf(rows, idents) is { Length: > 0 } known ? known : rows.Select(r => r.Model).FirstOrDefault(m => m.Length > 0) ?? string.Empty;
-            var parts = rows.Select(r => new PhonePart(r.InstanceId, r.Name, r.ErrorCode,
-                r.ErrorCode != 0 && DeviceProblem.Triage(r.InstanceId, r.Name, [], working) is not null)).ToList();
+            var parts = PartsOf(rows, working);
             var link = links.FirstOrDefault(l => rows.Any(r => r.InstanceId.Equals(l.InstanceId, StringComparison.OrdinalIgnoreCase))).Verdict;
             var guard = swapped.FirstOrDefault(x => x.State == "replaced" && rows.Any(r => r.InstanceId.Equals(x.InstanceId, StringComparison.OrdinalIgnoreCase)));
             bool adb = rows.Any(r => r.DriverOk && r.Name.Contains("ADB", StringComparison.OrdinalIgnoreCase));
@@ -344,7 +346,7 @@ internal sealed class Engine : IDisposable
     /// In the background, a phone that arrives (or switches mode) is told beside the clock: who it is and whether its
     /// driver works. A Windows notification only: it never takes the focus from the tool in front.
     /// </summary>
-    private void Announce(List<UsbDevice> phones, HashSet<string> notPhones, Dictionary<string, PhoneIdentity> idents, bool open)
+    private void Announce(IReadOnlyList<UsbDevice> all, List<UsbDevice> phones, HashSet<string> notPhones, Dictionary<string, PhoneIdentity> idents, bool open)
     {
         var now = phones
             .Where(p => p.Phone is { Brand: not "UsbDk" } && !notPhones.Contains(Whole(p)))     // UsbDk: Chimera holding a phone, not a new one
@@ -356,11 +358,18 @@ internal sealed class Engine : IDisposable
         var fresh = now.Where(kv => !before.Contains(kv.Key)).Select(kv => kv.Value).ToList();
         if (fresh.Count == 0) return;
         var wholesBefore = before.Select(k => k[..k.LastIndexOf('|')]).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        bool allOk = fresh.All(rows => rows.All(r => r.DriverOk));
+        var working = all.Where(d => d.DriverOk).Select(d => d.InstanceId).ToList();
+        PhonePart? Fault(List<UsbDevice> rows) => NextSteps.Fault(PartsOf(rows, working));
+        bool allOk = fresh.All(rows => Fault(rows) is null);
         var lines = fresh.Take(3).Select(rows =>
         {
             string model = ModelOf(rows, idents);
-            return (model.Length > 0 ? model + " · " : string.Empty) + rows[0].Phone!.Label + (rows.All(r => r.DriverOk) ? "  ✔ التعريف شغّال" : "  ✖ ناقصه تعريف");
+            return (model.Length > 0 ? model + " · " : string.Empty) + rows[0].Phone!.Label + Fault(rows) switch
+            {
+                null => "  ✔ التعريف شغّال",
+                { Code: 1 or 28 } => "  ✖ ناقصه تعريف",
+                { } bad => "  ✖ فيه مشكلة (رمز " + bad.Code.ToString(CultureInfo.InvariantCulture) + ")",
+            };
         });
         string title = fresh.Count > 1 ? "انوصل " + fresh.Count.ToString(CultureInfo.InvariantCulture) + " أجهزة"
             : wholesBefore.Contains(Whole(fresh[0][0])) ? "الجوال بدّل وضعه" : "انوصل جوال";

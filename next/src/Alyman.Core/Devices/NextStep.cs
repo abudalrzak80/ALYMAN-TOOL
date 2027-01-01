@@ -1,3 +1,5 @@
+using Alyman.Core.Pc;
+
 namespace Alyman.Core.Devices;
 
 /// <summary>Green: ready. Yellow: works, but something is worth fixing first. Red: it will not work until fixed.</summary>
@@ -56,26 +58,43 @@ public static class NextSteps
     /// <summary>Codes that mean the driver is missing or does not load (Device Manager's yellow mark).</summary>
     private static bool DriverTrouble(int code) => code is 1 or 10 or 18 or 28 or 31 or 32 or 37 or 39 or 48 or 52;
 
+    /// <summary>
+    /// The part of the phone whose mark counts most, null when all of them work: first the hardware itself failing (no driver
+    /// can fix that), then a driver that is missing or does not load, then any other mark. Code 45 is a part that is not plugged in.
+    /// </summary>
+    public static PhonePart? Fault(IEnumerable<PhonePart> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        return parts.Where(p => !p.Minor && p.Code is not (0 or 45)).OrderBy(p => p.Code == 43 ? 0 : DriverTrouble(p.Code) ? 1 : 2).FirstOrDefault();
+    }
+
+    private static NextStep Mend(PhonePart p)
+    {
+        string code = " (رمز " + p.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+        return p.Code switch
+        {
+            43 => new(StepLevel.Problem, "hardware", "ويندوز بيقول الجهاز ما بيستجيب (رمز 43): بدّل الكابل أو المنفذ، وإذا ضل، أعد تشغيل الجوال", "", p.InstanceId, ""),
+            1 or 28 => new(StepLevel.Problem, "driver", "ناقصه تعريف", "heal", p.InstanceId, "ركّب التعريف"),
+            // refused by Windows: a newer signed driver first; the PC page says which and why, and the last resort
+            48 => new(StepLevel.Problem, "blocked", "ويندوز منع تعريفه (رمز 48، غالباً «سلامة الذاكرة»). التفاصيل: الكمبيوتر ← الأعطال", "heal", p.InstanceId, "دوّر على بديل موقّع"),
+            52 => new(StepLevel.Problem, "blocked", "توقيع تعريفه مش موثوق (رمز 52). التفاصيل: الكمبيوتر ← الأعطال", "heal", p.InstanceId, "دوّر على بديل موقّع"),
+            _ when DriverTrouble(p.Code) => new(StepLevel.Problem, "driver", "تعريفه موجود بس ما عم يشتغل" + code, "heal", p.InstanceId, "ركّب التعريف"),
+            19 => new(StepLevel.Problem, "mark", "إعدادات تعريفه خربانة بويندوز" + code, "heal", p.InstanceId, "صلّحه"),
+            _ => AutoHeal.ActionFor(p.Code) switch
+            {
+                HealAction.Enable => new(StepLevel.Problem, "mark", "مطفي من مدير الأجهزة" + code, "heal", p.InstanceId, "شغّله"),
+                HealAction.Reboot => new(StepLevel.Problem, "mark", "ويندوز بدّه إعادة تشغيل الكمبيوتر ليشتغل الجوال" + code, "", p.InstanceId, ""),
+                HealAction.Replug or HealAction.Bios => new(StepLevel.Problem, "mark", "ويندوز ما قدر يشغّله" + code + ": افصل الكابل ورجّع وصله، أو بدّل المنفذ", "", p.InstanceId, ""),
+                _ => new(StepLevel.Problem, "mark", "عليه علامة عطل بويندوز" + code, "heal", p.InstanceId, "صلّحه"),
+            },
+        };
+    }
+
     public static NextStep Decide(PhoneSituation s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        var real = s.Parts.Where(p => !p.Minor).ToList();
-
-        // 1) Windows reports the hardware itself failing: no driver can fix that
-        if (real.FirstOrDefault(p => p.Code == 43) is { } broken)
-            return new(StepLevel.Problem, "hardware", "ويندوز بيقول الجهاز ما بيستجيب (رمز 43): بدّل الكابل أو المنفذ، وإذا ضل، أعد تشغيل الجوال", "", broken.InstanceId, "");
-
-        // 2) a driver is missing or does not load: the repair gives it one
-        if (real.FirstOrDefault(p => DriverTrouble(p.Code)) is { } missing)
-            return missing.Code switch
-            {
-                1 or 28 => new(StepLevel.Problem, "driver", "ناقصه تعريف", "heal", missing.InstanceId, "ركّب التعريف"),
-                // refused by Windows: a newer signed driver first; the PC page says which and why, and the last resort
-                48 => new(StepLevel.Problem, "blocked", "ويندوز منع تعريفه (رمز 48، غالباً «سلامة الذاكرة»). التفاصيل: الكمبيوتر ← الأعطال", "heal", missing.InstanceId, "دوّر على بديل موقّع"),
-                52 => new(StepLevel.Problem, "blocked", "توقيع تعريفه مش موثوق (رمز 52). التفاصيل: الكمبيوتر ← الأعطال", "heal", missing.InstanceId, "دوّر على بديل موقّع"),
-                _ => new(StepLevel.Problem, "driver", "تعريفه موجود بس ما عم يشتغل (رمز " + missing.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
-                    "heal", missing.InstanceId, "ركّب التعريف"),
-            };
+        // 1) and 2) a mark in Device Manager
+        if (Fault(s.Parts) is { } fault) return Mend(fault);
 
         // 3) Windows swapped the driver the guard kept for it
         if (s.GuardKey.Length > 0)

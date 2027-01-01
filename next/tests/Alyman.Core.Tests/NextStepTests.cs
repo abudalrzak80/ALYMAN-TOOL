@@ -27,6 +27,28 @@ public class NextStepTests
         Assert.Equal(StepLevel.Ready, s.Level);
     }
 
+    [Theory]
+    [InlineData(19, "heal", "صلّحه")]
+    [InlineData(22, "heal", "شغّله")]
+    [InlineData(24, "heal", "صلّحه")]
+    [InlineData(14, "", "")]
+    [InlineData(47, "", "")]
+    public void A_part_with_any_other_mark_is_never_called_working(int code, string action, string label)
+    {
+        var bad = new PhonePart(@"USB\VID_04E8&PID_6860&MI_02\6&2", "ADB", code);
+        var s = NextSteps.Decide(S(SamsungMtp, Ok(), bad) with { LinkLevel = "warn" });
+        Assert.Equal((StepLevel.Problem, "mark", action, label, bad.InstanceId), (s.Level, s.Rule, s.Action, s.Label, s.Arg));
+        Assert.Contains("رمز " + code.ToString(System.Globalization.CultureInfo.InvariantCulture), s.Sentence, StringComparison.Ordinal);
+        Assert.Equal("driver", NextSteps.Decide(S(SamsungMtp, bad, new PhonePart(@"USB\VID_04E8&PID_6860&MI_00\6&1", "MTP", 28))).Rule);     // a missing driver comes first
+    }
+
+    [Fact]
+    public void A_part_that_is_not_plugged_in_or_only_minor_is_no_fault()
+    {
+        Assert.Null(NextSteps.Fault([Ok(), new PhonePart("x", "y", 45), new PhonePart("x", "RmNet", 48, Minor: true)]));
+        Assert.Equal("samsung-usb", NextSteps.Decide(S(SamsungMtp, Ok(), new PhonePart("x", "y", 45))).Rule);
+    }
+
     [Fact]
     public void Hardware_failure_says_cable_and_offers_no_driver()
     {

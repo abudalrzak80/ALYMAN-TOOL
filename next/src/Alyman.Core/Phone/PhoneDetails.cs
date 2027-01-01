@@ -8,10 +8,11 @@ namespace Alyman.Core.Phone;
 /// update type (U, S…), binary / bootloader revision (the "bit": no firmware with a lower one can be flashed),
 /// Android upgrade letter (A = the version it shipped with, B = one upgrade…), year, month and build.
 /// </summary>
+/// <param name="Year">0 when the letter for it is not known: R is 2018 and Z is 2026, and Samsung has not said what follows.</param>
 public sealed record SamsungFirmware(string Build, string Region, char UpdateType, int Binary, char Upgrade, int Year, int Month, char Number)
 {
-    /// <summary>"آب 2024" style month and year of the build.</summary>
-    public string BuiltOn => Months[Month - 1] + " " + Year.ToString(CultureInfo.InvariantCulture);
+    /// <summary>"آب 2024" style month and year of the build; empty when the year is not known.</summary>
+    public string BuiltOn => Year == 0 ? string.Empty : Months[Month - 1] + " " + Year.ToString(CultureInfo.InvariantCulture);
 
     private static readonly string[] Months = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"];
 
@@ -28,14 +29,16 @@ public sealed record SamsungFirmware(string Build, string Region, char UpdateTyp
         string tail = b[^6..];
         char type = tail[0], bin = tail[1], upgrade = tail[2], year = tail[3], month = tail[4], number = tail[5];
         if (!char.IsAsciiLetterUpper(type) || !char.IsAsciiLetterOrDigit(bin) || !char.IsAsciiLetterUpper(upgrade)) return null;
-        if (year is < 'R' or > 'Z' || month is < 'A' or > 'L' || !char.IsAsciiLetterOrDigit(number)) return null;
+        if (month is < 'A' or > 'L') return null;
         int binary = char.IsAsciiDigit(bin) ? bin - '0' : bin - 'A' + 10;   // 9, then A = 10, B = 11…
         string region = string.Empty;
         string m = (model ?? string.Empty).Trim().ToUpperInvariant();
         if (m.StartsWith("SM-", StringComparison.Ordinal)) m = m[3..];
         if (m.Length > 0 && b.StartsWith(m, StringComparison.Ordinal) && b.Length - 6 - m.Length is >= 2 and <= 4)
             region = b[m.Length..^6];
-        return new SamsungFirmware(b, region, type, binary, upgrade, 2001 + (year - 'A'), month - 'A' + 1, number);
+        // another year than 2018 to 2026 counts only when the phone's own model stands before it: then every letter is in its place
+        if (year is < 'R' or > 'Z' && region.Length == 0) return null;
+        return new SamsungFirmware(b, region, type, binary, upgrade, year is >= 'J' and <= 'Z' ? 2001 + (year - 'A') : 0, month - 'A' + 1, number);
     }
 }
 

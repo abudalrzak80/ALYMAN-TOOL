@@ -22,10 +22,13 @@ public sealed record HardwareInfo(
 
 public static partial class HardwareAdvice
 {
-    [GeneratedRegex(@"RX 4\d\d|RX 5\d\d|Polaris|Vega|R9 3\d\d", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"RX [45]\d\d(?!\d)|Polaris|Vega", RegexOptions.CultureInvariant)]
     private static partial Regex AmdOld();
-    [GeneratedRegex(@"RX [679]\d\d\d", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"RX [5-9]\d\d\d", RegexOptions.CultureInvariant)]
     private static partial Regex AmdNew();
+    /// <summary>Older than Polaris: AMD makes no new drivers for them.</summary>
+    [GeneratedRegex(@"\bR[579] M?[23]\d\d(?!\d)|\bR9 (?:Fury|Nano)|\bHD [5-8]\d\d\d", RegexOptions.CultureInvariant)]
+    private static partial Regex AmdEnded();
     [GeneratedRegex(@"GeForce|NVIDIA|RTX|GTX", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Nvidia();
 
@@ -46,6 +49,7 @@ public static partial class HardwareAdvice
         {
             if (AmdOld().IsMatch(g.Name)) a.Add($"كرت الشاشة {g.Name}: من فئة Polaris/Vega، استعمل فرع Adrenalin الخاص بها فقط");
             else if (AmdNew().IsMatch(g.Name)) a.Add($"كرت الشاشة {g.Name}: فرع Adrenalin الحالي من amd.com");
+            else if (AmdEnded().IsMatch(g.Name)) a.Add($"كرت الشاشة {g.Name}: قديم، و AMD وقّفت تحديثاته. آخر تعريف إله بصفحة الكرت نفسه على amd.com");
             else if (Nvidia().IsMatch(g.Name)) a.Add($"كرت الشاشة {g.Name}: تعريف nvidia.com");
         }
         if (p.Bios.Length > 0) a.Add($"البيوس {p.Bios}: لا تحدّثه بدون سبب واضح");

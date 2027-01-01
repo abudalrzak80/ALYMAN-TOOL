@@ -101,6 +101,16 @@ public class PcTests
         Assert.Contains(a, l => l.Contains("F12", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("AMD Radeon RX 5700 XT", "الحالي")]          // no Polaris, though its number begins like one
+    [InlineData("AMD Radeon RX 9070 XT", "الحالي")]
+    [InlineData("Radeon RX 550X Series", "Polaris")]
+    [InlineData("Radeon RX Vega 56", "Polaris")]
+    [InlineData("AMD Radeon (TM) R9 390 Series", "وقّفت")]
+    [InlineData("AMD Radeon HD 7700 Series", "وقّفت")]
+    public void A_radeon_is_sent_to_its_own_line_of_drivers(string card, string word) =>
+        Assert.Contains(word, Assert.Single(Pc("ASUS", "B450", "Intel", card).Advice(), l => l.Contains(card, StringComparison.Ordinal)), StringComparison.Ordinal);
+
     [Fact]
     public void Advice_for_an_intel_pc_with_nvidia_and_unknown_board_vendor()
     {
