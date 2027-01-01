@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Alyman.Windows;
@@ -29,8 +30,18 @@ public static class ProcessRunner
     {
         // .NET knows only UTF/ASCII/Latin-1 until the code-page provider is registered
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        try { return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException) { return Encoding.UTF8; }
+        // the one of Windows itself: a user's own region (an Arabic one on a Turkish Windows) says nothing about it
+        try { return Encoding.GetEncoding(OperatingSystem.IsWindows() ? checked((int)NativeMethods.GetOEMCP()) : System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or OverflowException) { return Encoding.UTF8; }
+    }
+
+    private static class NativeMethods
+    {
+#pragma warning disable SYSLIB1054 // a plain call; LibraryImport would need unsafe code for the whole project
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        public static extern uint GetOEMCP();
+#pragma warning restore SYSLIB1054
     }
 
     public static Task<ProcessResult> RunAsync(string file, IEnumerable<string> args, TimeSpan timeout, CancellationToken ct = default)

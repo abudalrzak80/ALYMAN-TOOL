@@ -150,6 +150,42 @@ public sealed class UsbLinkTests
         Assert.False(UsbLinkAdvice.IsPeripheralClass("{36fc9e60-c465-11cf-8056-444553540000}"));             // a phone's own USB node
     }
 
+    [Theory]
+    // the first answer says "high" for a phone that runs at USB 3: only the second one tells
+    [InlineData(2, 4u, 0x3u, null, UsbSpeed.Super, true, true)]
+    [InlineData(2, 4u, 0xFu, null, UsbSpeed.SuperPlus, true, true)]
+    [InlineData(3, 4u, 0x3u, null, UsbSpeed.Super, true, true)]
+    // a USB 2 cable: the phone sits on the USB 2 half of the socket
+    [InlineData(2, 3u, 0x2u, true, UsbSpeed.High, true, true)]
+    [InlineData(2, 3u, 0x2u, false, UsbSpeed.High, false, true)]
+    [InlineData(2, 3u, 0x2u, null, UsbSpeed.High, false, true)]
+    // a USB 2 phone
+    [InlineData(2, 3u, 0x0u, null, UsbSpeed.High, false, false)]
+    [InlineData(1, 3u, 0x0u, null, UsbSpeed.Full, false, false)]
+    [InlineData(0, 3u, 0x0u, null, UsbSpeed.Low, false, false)]
+    public void A_hubs_answers_give_the_speed_and_who_can_do_usb3(int speed, uint protocols, uint flags, bool? otherHalf, UsbSpeed expected, bool port3, bool device3) =>
+        Assert.Equal(new UsbLinkFacts(expected, false, port3, device3), UsbLinkFacts.From((byte)speed, (protocols, flags), otherHalf, false));
+
+    [Fact]
+    public void A_hub_that_answers_only_half_leaves_the_rest_unknown()
+    {
+        Assert.Equal(new UsbLinkFacts(UsbSpeed.High, true, null, null), UsbLinkFacts.From(2, null, null, true));       // Windows 7
+        Assert.Equal(new UsbLinkFacts(UsbSpeed.Unknown, null, null, null), UsbLinkFacts.From(null, null, null, null));
+        Assert.Equal(new UsbLinkFacts(UsbSpeed.Unknown, null, null, null), UsbLinkFacts.From(9, null, null, null));
+        Assert.Equal(new UsbLinkFacts(UsbSpeed.Super, false, true, true), UsbLinkFacts.From(null, (4, 1), null, false));
+    }
+
+    [Fact]
+    public void A_phone_at_usb3_speed_is_not_told_to_change_its_cable()
+    {
+        var v = UsbLinkAdvice.Judge(UsbLinkFacts.From(2, (4, 0x3), null, false), expectsHighSpeed: true, drops: 0);
+        Assert.Equal(("ok", "USB 3", ""), (v.Level, v.Chip, v.Advice));
+        // the same phone and socket with a USB 2 cable: now the hint is right
+        v = UsbLinkAdvice.Judge(UsbLinkFacts.From(2, (3, 0x2), true, false), expectsHighSpeed: true, drops: 0);
+        Assert.Equal(("info", "USB 2.0"), (v.Level, v.Chip));
+        Assert.Contains("الكابل", v.Advice, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_usb2_cable_between_usb3_phone_and_port_is_pointed_out()
     {

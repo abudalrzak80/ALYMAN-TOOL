@@ -85,6 +85,9 @@ public class ProcessRunnerTests
     {
         if (!OperatingSystem.IsWindows()) return;
         Assert.NotNull(ProcessRunner.Oem);
+        // it is the one of Windows, whatever region the user has
+        using var nls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Nls\CodePage");
+        Assert.Equal(Assert.IsType<string>(nls!.GetValue("OEMCP")), ProcessRunner.Oem.CodePage.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
 

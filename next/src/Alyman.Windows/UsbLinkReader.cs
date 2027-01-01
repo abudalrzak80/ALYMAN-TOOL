@@ -7,7 +7,7 @@ namespace Alyman.Windows;
 
 /// <summary>
 /// Reads a phone's USB link from its hub, the way Microsoft's USBView does: the speed it runs at
-/// (IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX) and whether the port and the phone can do USB 3 (…_EX_V2).
+/// (IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX, and …_EX_V2 for USB 3) and whether the socket and the phone can do USB 3.
 /// Read-only. Anything that cannot be read is left unknown; it never throws.
 /// </summary>
 public static class UsbLinkReader
@@ -16,6 +16,7 @@ public static class UsbLinkReader
     private static Guid _hubInterface = new("f18a0e88-c30c-11d0-8815-00a0c906bed8");
     private const uint IoctlConnectionInfoEx = 0x220448;     // CTL_CODE(FILE_DEVICE_USB, 274, METHOD_BUFFERED, FILE_ANY_ACCESS)
     private const uint IoctlConnectionInfoExV2 = 0x22045C;   // … 279 …
+    private const uint IoctlPortConnector = 0x220458;        // … 278 …
 
     /// <summary>A link does not change while the phone stays plugged in: read once per connection.</summary>
     private static readonly ConcurrentDictionary<string, UsbLinkFacts> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -85,31 +86,50 @@ public static class UsbLinkReader
         if (DeviceProps.Address(node) is not { } port || port == 0) return new UsbLinkFacts(UsbSpeed.Unknown, throughHub, null, null);
         string? path = HubPath(hubId);
         if (path is null) return new UsbLinkFacts(UsbSpeed.Unknown, throughHub, null, null);
-        using var hub = Native.CreateFileW(path, Native.GenericWrite, Native.FileShareWrite, IntPtr.Zero, Native.OpenExisting, 0, IntPtr.Zero);
+        using var hub = Open(path);
         if (hub.IsInvalid) return new UsbLinkFacts(UsbSpeed.Unknown, throughHub, null, null);
 
         // USB_NODE_CONNECTION_INFORMATION_EX is packed: ConnectionIndex (4), device descriptor (18),
         // CurrentConfigurationValue (1), Speed (1) at offset 23, … ; room is left for the pipe list
         var ex = new byte[512];
         BitConverter.TryWriteBytes(ex.AsSpan(0, 4), port);
-        var speed = UsbSpeed.Unknown;
-        if (Native.DeviceIoControl(hub, IoctlConnectionInfoEx, ex, ex.Length, ex, ex.Length, out _, IntPtr.Zero))
-            speed = ex[23] switch { 0 => UsbSpeed.Low, 1 => UsbSpeed.Full, 2 => UsbSpeed.High, 3 => UsbSpeed.Super, _ => UsbSpeed.Unknown };
+        byte? speed = Native.DeviceIoControl(hub, IoctlConnectionInfoEx, ex, ex.Length, ex, ex.Length, out _, IntPtr.Zero) ? ex[23] : null;
+        var more = More(hub, port);
+        // a USB 3 phone on a port that is USB 2: whether the socket could do more is known by its other half
+        bool? other = more is { } m && (m.Protocols & 4) == 0 && (m.Flags & 2) != 0 ? OtherHalfUsb3(hub, port) : null;
+        return UsbLinkFacts.From(speed, more, other, throughHub);
+    }
 
-        // USB_NODE_CONNECTION_INFORMATION_EX_V2 (Windows 8 and later): ConnectionIndex, Length, SupportedUsbProtocols, Flags
-        bool? portUsb3 = null, deviceUsb3 = null;
+    private static SafeFileHandle Open(string hub) => Native.CreateFileW(hub, Native.GenericWrite, Native.FileShareWrite, IntPtr.Zero, Native.OpenExisting, 0, IntPtr.Zero);
+
+    /// <summary>USB_NODE_CONNECTION_INFORMATION_EX_V2 (Windows 8 and later): ConnectionIndex, Length, SupportedUsbProtocols, Flags.</summary>
+    private static (uint Protocols, uint Flags)? More(SafeFileHandle hub, uint port)
+    {
         var v2 = new byte[16];
         BitConverter.TryWriteBytes(v2.AsSpan(0, 4), port);
         BitConverter.TryWriteBytes(v2.AsSpan(4, 4), 16u);
-        BitConverter.TryWriteBytes(v2.AsSpan(8, 4), 0x7u);    // the caller understands USB 1.1, 2.0 and 3.0
-        if (Native.DeviceIoControl(hub, IoctlConnectionInfoExV2, v2, v2.Length, v2, v2.Length, out _, IntPtr.Zero))
-        {
-            uint protocols = BitConverter.ToUInt32(v2, 8), flags = BitConverter.ToUInt32(v2, 12);
-            portUsb3 = (protocols & 0x4) != 0;
-            deviceUsb3 = (flags & 0x2) != 0;                      // DeviceIsSuperSpeedCapableOrHigher
-            if (speed == UsbSpeed.Super && (flags & 0x4) != 0) speed = UsbSpeed.SuperPlus;   // …OperatingAtSuperSpeedPlusOrHigher
-        }
-        return new UsbLinkFacts(speed, throughHub, portUsb3, deviceUsb3);
+        BitConverter.TryWriteBytes(v2.AsSpan(8, 4), 7u);      // the caller understands USB 1.1, 2.0 and 3.0
+        return Native.DeviceIoControl(hub, IoctlConnectionInfoExV2, v2, v2.Length, v2, v2.Length, out _, IntPtr.Zero)
+            ? (BitConverter.ToUInt32(v2, 8), BitConverter.ToUInt32(v2, 12)) : null;
+    }
+
+    /// <summary>
+    /// Whether the other port of the same socket is USB 3. USB_PORT_CONNECTOR_PROPERTIES is packed: ConnectionIndex,
+    /// ActualLength, UsbPortProperties (4 each), CompanionIndex (2), CompanionPortNumber (2), then the name of the hub that
+    /// port is on, empty when it is this one.
+    /// </summary>
+    private static bool? OtherHalfUsb3(SafeFileHandle hub, uint port)
+    {
+        var b = new byte[1024];
+        BitConverter.TryWriteBytes(b.AsSpan(0, 4), port);
+        if (!Native.DeviceIoControl(hub, IoctlPortConnector, b, b.Length, b, b.Length, out int got, IntPtr.Zero) || got < 16) return null;
+        uint companion = BitConverter.ToUInt16(b, 14);
+        if (companion == 0) return false;                     // the socket has this port only
+        string name = System.Text.Encoding.Unicode.GetString(b, 16, (Math.Min(got, b.Length) - 16) & ~1).Split('\0')[0];
+        if (name.Length == 0) return Has3(More(hub, companion));
+        using var other = Open(name.StartsWith(@"\\", StringComparison.Ordinal) ? name : @"\\.\" + (name.StartsWith(@"\??\", StringComparison.Ordinal) ? name[4..] : name));
+        return other.IsInvalid ? null : Has3(More(other, companion));
+        static bool? Has3((uint Protocols, uint Flags)? m) => m is { } x ? (x.Protocols & 4) != 0 : null;
     }
 
     private static string? HubPath(string hubId)

@@ -64,11 +64,14 @@ public sealed class ProgramStoreTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return;
         Directory.CreateDirectory(Path.Combine(_root, "Tools"));
-        var old = ProgramMemory.Empty.Learn("another Windows", [new("UltraViewer version 6.6", "6.6", "DucFabulous"), new("Chimera Tool", "40", "Chimera", "https://chimera.example.com/"), new("Microsoft Edge", "1", "Microsoft")]);
+        // one that this Windows does not have: another test may have put some of them on it
+        var (id, had) = new (string, InstalledApp)[] { ("ultraviewer", new("UltraViewer version 6.6", "6.6", "DucFabulous")), ("hisuite", new("HiSuite", "14", "Huawei")), ("itunes", new("iTunes", "12", "Apple Inc.")) }
+            .First(x => ProgramStore.State(ShopPrograms.All.First(p => p.Id == x.Item1)) == ProgramState.Missing);
+        var old = ProgramMemory.Empty.Learn("another Windows", [had, new("Chimera Tool", "40", "Chimera", "https://chimera.example.com/"), new("Microsoft Edge", "1", "Microsoft")]);
         File.WriteAllText(Path.Combine(_root, "Tools", ProgramMemory.FileName), ProgramMemory.Serialize(old));
         ShopToolStore.Change(_root, f => ShopTools.Add(f, "Pandora", @"C:\Not There\Pandora.exe", null));
         var look = ProgramStore.Look(_root);
-        Assert.Contains(look.Rows, r => r is { Program.Id: "ultraviewer", Had: true, Chosen: true });
+        Assert.Contains(look.Rows, r => r.Program.Id == id && r is { Had: true, Chosen: true });
         Assert.Equal(1, look.Lost);
         Assert.Equal("Chimera Tool", Assert.Single(look.Others).Name);
         Assert.Equal("Pandora", Assert.Single(look.Gone).Name);

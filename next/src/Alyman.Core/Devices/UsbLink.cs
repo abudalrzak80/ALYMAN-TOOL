@@ -7,7 +7,26 @@ public enum UsbSpeed { Unknown, Low, Full, High, Super, SuperPlus }
 /// <param name="ThroughHub">True when the parent is a hub, not the PC's root hub (it may be a hub inside the PC: the front panel often is).</param>
 /// <param name="PortUsb3">The port itself can do USB 3.</param>
 /// <param name="DeviceUsb3">The device can do USB 3.</param>
-public sealed record UsbLinkFacts(UsbSpeed Speed, bool? ThroughHub, bool? PortUsb3, bool? DeviceUsb3);
+public sealed record UsbLinkFacts(UsbSpeed Speed, bool? ThroughHub, bool? PortUsb3, bool? DeviceUsb3)
+{
+    /// <summary>
+    /// Puts a hub's answers together. Its first answer knows no speed above USB 2: whether a device runs at USB 3 stands
+    /// only in the flags of the second one.
+    /// </summary>
+    /// <param name="speed">USB_DEVICE_SPEED of the first answer; null when there was none.</param>
+    /// <param name="more">SupportedUsbProtocols and Flags of the second answer; null when there was none.</param>
+    /// <param name="otherHalfUsb3">A blue socket is two ports to Windows, one for USB 2 and one for USB 3: whether the other one is that.</param>
+    public static UsbLinkFacts From(byte? speed, (uint Protocols, uint Flags)? more, bool? otherHalfUsb3, bool? throughHub)
+    {
+        var s = speed switch { 0 => UsbSpeed.Low, 1 => UsbSpeed.Full, 2 => UsbSpeed.High, 3 => UsbSpeed.Super, _ => UsbSpeed.Unknown };
+        if (more is not var (protocols, flags)) return new(s, throughHub, null, null);
+        // 1 runs at SuperSpeed or higher, 2 can do it, 4 runs at SuperSpeedPlus or higher
+        if ((flags & 4) != 0) s = UsbSpeed.SuperPlus;
+        else if ((flags & 1) != 0) s = UsbSpeed.Super;
+        bool fast = s is UsbSpeed.Super or UsbSpeed.SuperPlus;
+        return new(s, throughHub, fast || (protocols & 4) != 0 || otherHalfUsb3 == true, fast || (flags & 2) != 0);
+    }
+}
 
 /// <summary>The verdict shown on a phone's row. Level is ok, info, warn or bad; Advice is empty when there is nothing to do.</summary>
 public sealed record LinkVerdict(string Level, string Chip, string Advice);

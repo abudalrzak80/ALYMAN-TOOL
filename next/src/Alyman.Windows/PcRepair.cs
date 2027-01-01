@@ -162,14 +162,17 @@ public static class PcRepair
         log.Write(LogKind.Info, "[2/3] SFC: فحص ملفات النظام");
         log.Write(LogKind.Progress, "جاري الفحص… قد يأخذ 15 دقيقة");
         var s = await ProcessRunner.RunAsync(Sys("sfc.exe"), ["/scannow"], TimeSpan.FromMinutes(45), Encoding.Unicode, ct).ConfigureAwait(false);
-        switch (s.TimedOut ? SfcOutcome.Unknown : RepairResult.Sfc(s.Lines))
+        if (s.TimedOut) { ok = false; log.Write(LogKind.Warn, "SFC ما خلص خلال 45 دقيقة وانوقف. أعد تشغيل الكمبيوتر وجرّب مرة تانية"); }
+        else if (!s.Started) { ok = false; log.Write(LogKind.Warn, "SFC ما اشتغل: " + s.StartError); }
+        else switch (RepairResult.Sfc(s.Lines))
         {
             case SfcOutcome.Clean: log.Write(LogKind.Ok, "ملفات النظام سليمة"); break;
             case SfcOutcome.Repaired: log.Write(LogKind.Ok, "انصلحت ملفات تالفة"); restart = true; break;
             case SfcOutcome.Unfixable: ok = false; log.Write(LogKind.Warn, "بقيت ملفات لم تنصلح. راجع الملف C:\\Windows\\Logs\\CBS\\CBS.log"); break;
             default:
+                // a language whose sentences are not known here: Windows' own last words are shown
                 foreach (var l in s.Lines.TakeLast(2)) log.Write(LogKind.Info, l);
-                log.Write(LogKind.Note, "انتهى SFC. اقرأ السطر الأخير أعلاه");
+                log.Write(LogKind.Note, s.Lines.Count > 0 ? "انتهى SFC. اقرأ السطر الأخير أعلاه" : "انتهى SFC برمز " + N(s.ExitCode) + " وما كتب نتيجة");
                 break;
         }
 
