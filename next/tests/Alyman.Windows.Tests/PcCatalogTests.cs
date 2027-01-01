@@ -99,7 +99,15 @@ public sealed class PcCatalogTests
         if (!Asked) return;
         var log = new Log();
         var part = Missing("USB LAN", @"USB\VID_0BDA&PID_8153&REV_3100", @"USB\VID_0BDA&PID_8153");
-        var update = Assert.Single((await PcCatalog.ScanAsync([part], log, CancellationToken.None))!.Value.Found);
+        var scan = (await PcCatalog.ScanAsync([part], log, CancellationToken.None))!.Value;
+        if (scan.Unanswered > 0)
+        {
+            // refused for longer than anybody waits, as in the test above: then the scan has to have said so
+            Assert.Contains(log.Lines, l => l.Contains("طلبت نستنّى", StringComparison.Ordinal));
+            Console.WriteLine("::warning::the library kept refusing this machine: its package was not tried");
+            return;
+        }
+        var update = Assert.Single(scan.Found);
         string root = Directory.CreateTempSubdirectory("alyman-pc-").FullName;
         try
         {
