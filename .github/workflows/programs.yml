@@ -30,10 +30,10 @@ jobs:
         working-directory: next
         shell: pwsh
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}\dotnet      # not the one under Program Files: installing .NET 10 closes whatever runs on that
         with:
@@ -46,7 +46,7 @@ jobs:
           ALYMAN_REAL_PROGRAMS: ${{ matrix.part.ids }}
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          dotnet test tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --logger "console;verbosity=detailed"
+          dotnet test --project tests/Alyman.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~ProgramStoreTests" --output Detailed
       - name: Windows says that .NET Framework 3.5 is on
         if: matrix.part.ids == 'net35'
         run: |

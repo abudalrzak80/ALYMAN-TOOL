@@ -96,9 +96,10 @@
 Version 11 (`next/`, .NET 10 SDK):
 
 ```
-dotnet build next/Alyman.sln -c Release          # warnings are errors
-dotnet test  next/Alyman.sln -c Release          # Core tests anywhere; Windows tests on Windows
-dotnet publish next/src/Alyman.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
+cd next
+dotnet build Alyman.sln -c Release                # warnings are errors
+dotnet test --solution Alyman.sln -c Release      # Core tests anywhere; Windows tests on Windows
+dotnet publish src/Alyman.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
 ```
 
 A tag `v*` builds the exe on Windows CI and attaches it to a GitHub Release.

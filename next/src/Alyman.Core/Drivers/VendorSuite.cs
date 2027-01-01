@@ -77,15 +77,15 @@ public static partial class VendorSuites
 /// </summary>
 public static class SevenZip
 {
-    public const string Version = "26.06";
-    public static Uri Reader { get; } = new("https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe");
-    public const string ReaderSha256 = "E80DB2DAD715A6C5ADABE292D31ED54E11F4E9B99CA349827B50573B175891BC";
-    public const long ReaderSize = 600064;
-    public static Uri Setup { get; } = new("https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe");
-    public const string SetupSha256 = "9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC";
-    public const long SetupSize = 1659704;
+    public const string Version = "26.07";
+    public static Uri Reader { get; } = new("https://github.com/ip7z/7zip/releases/download/26.07/7zr.exe");
+    public const string ReaderSha256 = "62EAEFC9B69B9E9946438F552BA465521988C10611ED5E703E6BBB15747F2BEB";
+    public const long ReaderSize = 601600;
+    public static Uri Setup { get; } = new("https://github.com/ip7z/7zip/releases/download/26.07/7z2607-x64.exe");
+    public const string SetupSha256 = "8E060D5A418D7F546BFE731676C8ECCF7955F529F17B15A33BF4059200C37E49";
+    public const long SetupSize = 1662272;
 
     /// <summary>The two files taken out of <see cref="Setup"/>: a copy that no longer matches is never run.</summary>
-    public const string ExeSha256 = "DC0493429FE28136FCB177A0E77C9875CBB3B0BFF5F2F8EEBA4DF302E98CEF76";
-    public const string DllSha256 = "500DB9EB17F3C21B729BA41DD02ECFE1823DA05028C7E4BA129084CC74CC364E";
+    public const string ExeSha256 = "BB01856D2733130C4AB11C24B102963F18C55D8DA331CBA117E2B46255F6D99F";
+    public const string DllSha256 = "AA5C209FE2EB088DC13532FA81B0C8E5D3837343A67688C9E5FF00B640E130D2";
 }

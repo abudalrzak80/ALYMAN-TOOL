@@ -23,13 +23,13 @@ jobs:
       run:
         working-directory: next
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - name: Download, check and give them to Windows
         env:
           ALYMAN_REAL_DRIVERS: '1'
-        run: dotnet test tests/Alyman.Windows.Tests -c Release --filter "FullyQualifiedName~SignedPackageStoreTests|FullyQualifiedName~PcCatalogTests|FullyQualifiedName~NetStickStoreTests|FullyQualifiedName~MakerStoreTests" --logger "console;verbosity=detailed"
+        run: dotnet test --project tests/Alyman.Windows.Tests -c Release --filter "FullyQualifiedName~SignedPackageStoreTests|FullyQualifiedName~PcCatalogTests|FullyQualifiedName~NetStickStoreTests|FullyQualifiedName~MakerStoreTests" --output Detailed

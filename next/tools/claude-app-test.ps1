@@ -31,6 +31,7 @@ Start-Process (Join-Path $station 'ALYMAN.exe') '--tray'
 $file = Join-Path $station 'Claude\ALYMAN.mcpb'
 
 $tests = Join-Path $PSScriptRoot '../tests/Alyman.Windows.Tests'
+Set-Location (Join-Path $PSScriptRoot '..')       # global.json there says which SDK, and how the tests are run
 dotnet build $tests -c Release -v q --nologo; if ($LASTEXITCODE) { throw 'build' }
 $env:ALYMAN_REAL_CLAUDE = $file
 # Windows 11 and later leave the app's log where it writes it; before that it stays inside the package's own folder
@@ -40,7 +41,7 @@ $bad = @()
 foreach ($how in 'closed app', 'running app') {
   "--- $how"
   $before = Taken
-  dotnet test $tests -c Release --no-build --nologo --filter 'FullyQualifiedName~The_real_app_gets_the_file'; if ($LASTEXITCODE) { $bad += "$how`: the test failed" }
+  dotnet test --project $tests -c Release --no-build --filter 'FullyQualifiedName~The_real_app_gets_the_file'; if ($LASTEXITCODE) { $bad += "$how`: the test failed" }
   $ok = WaitFor { (Taken) -gt $before } 20
   "the app took the file: $ok"; if (-not $ok) { $bad += "$how`: the app did not take the file" }
   Shot ($how -replace ' ', '-')
