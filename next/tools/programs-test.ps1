@@ -54,6 +54,20 @@ try {
   $text = "$(Ask "document.getElementById('prog-list').innerText")"
   Check ($text.Contains('بدها إيدك') -and $text.Contains('Chimera Tool') -and $text.Contains('chimera.example.com')) 'a box tool is named, with the site it wrote itself, and not fetched'
 
+  '== a tool is added whose icon was installed for all users'
+  $null = New-Item -ItemType Directory "$station\DFT"; Copy-Item "$env:SystemRoot\System32\charmap.exe" "$station\DFT\DFTPRO.exe"
+  $icon = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'DFTPRO.lnk'
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($icon); $link.TargetPath = "$station\DFT\DFTPRO.exe"; $link.Save()
+  Press "document.querySelector('[data-page=home]')"; Press "document.getElementById('tool-add')"
+  $it = "[...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('DFTPRO'))"
+  Check (WaitFor { Ask "!!$it" } 20) "its icon is offered, among: $((Ask "document.getElementById('tool-edit').innerText") -replace '\s+', ' ')"
+  Press $it; Press "document.querySelector('.tool-form .primary')"
+  Check (WaitFor { Ask "document.getElementById('tool-list').innerText.includes('DFTPRO')" } 10) 'one press puts it on the list'
+  Check ((Get-Content "$station\Tools\shop-tools.json" -Raw -Encoding utf8 | ConvertFrom-Json).Tools.Path -contains "$station\DFT\DFTPRO.exe") 'with the program behind the icon'
+  Press "document.getElementById('tool-add')"
+  Check (WaitFor { Ask "!document.getElementById('tool-edit').hidden && !$it" } 10) 'and it is not offered again'
+  Tab
+
   '== a flashing tool is open'
   # opened by the technician, not through ALYMAN; it only has to be on the list
   [IO.File]::WriteAllText("$station\Tools\shop-tools.json", '{ "Version": 1, "Tools": [ { "Id": "t1", "Name": "Flash Tool", "Path": "C:\\Windows\\System32\\charmap.exe", "Families": [ "All" ] } ] }', $utf8)

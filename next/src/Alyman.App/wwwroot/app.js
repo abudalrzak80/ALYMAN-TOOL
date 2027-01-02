@@ -454,27 +454,47 @@
   function editTool(x) {
     const boxes = tools.families.map((f) => h('label', null, h('input', { type: 'checkbox', value: f.key, checked: x.families && x.families.includes(f.key) ? '' : null }), f.word));
     const name = h('input', { type: 'text', value: x.name || '', maxlength: 60, 'aria-label': 'اسم الأداة' });
-    const close = () => { $('tool-edit').hidden = true; fill($('tool-edit')); };
     const save = async () => {
       const families = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
       try {
         renderTools(x.id ? await call('tools.families', { id: x.id, families }) : await call('tools.save', { path: x.path, name: name.value, families }));
-        close();
+        closeTool();
       } catch (e) { toast(e.message); }
     };
     fill($('tool-edit'), h('div', { class: 'tool-form' },
       x.id ? h('b', null, ltr(x.name)) : name,
       h('div', { class: 'path' }, x.path),
       h('div', null, 'لأي جوالات؟'), h('div', { class: 'fams' }, boxes),
-      h('div', { class: 'actions' }, h('button', { class: 'primary', on: { click: save } }, 'احفظ'), h('button', { class: 'link', on: { click: close } }, 'إلغاء'))));
+      h('div', { class: 'actions' }, h('button', { class: 'primary', on: { click: save } }, 'احفظ'), h('button', { class: 'link', on: { click: closeTool } }, 'إلغاء'))));
     $('tool-edit').hidden = false;
   }
-  $('tool-add').addEventListener('click', async () => {
+  const closeTool = () => { $('tool-edit').hidden = true; fill($('tool-edit')); };
+  async function pickTool() {
     try {
       const p = await call('tools.pick');
       if (p.path) editTool({ path: p.path, name: p.name, families: [] });
     } catch (e) { toast(e.message); }
-  });
+  }
+  // a new tool: every program on the desktop, also the icons installed for all users, which Windows' file picker leaves out
+  async function addTool() {
+    let found;
+    try { found = (await call('tools.found')).programs; }
+    catch (e) { toast(e.message); return; }
+    const rows = found.map((p) => h('button', { title: p.path, on: { click: () => editTool({ path: p.path, name: p.name, families: [] }) } }, h('i', null, ltr(p.name.slice(0, 2))), h('span', null, ltr(p.name))));
+    const none = h('div', { class: 'muted', hidden: true }, 'ما في برنامج بهالاسم على سطح المكتب');
+    const find = found.length > 12 ? h('input', { type: 'text', placeholder: 'اكتب اسم الأداة…', 'aria-label': 'ابحث عن أداة', on: { input: () => {
+      const q = find.value.trim().toLowerCase();
+      rows.forEach((r, i) => { r.hidden = !found[i].name.toLowerCase().includes(q); });
+      none.hidden = rows.some((r) => !r.hidden);
+    } } }) : null;
+    fill($('tool-edit'), h('div', { class: 'tool-form' },
+      h('b', null, found.length ? 'اختار الأداة من سطح المكتب' : 'ما في برامج جديدة على سطح المكتب'), find,
+      h('div', { class: 'desk' }, rows), none,
+      h('div', { class: 'actions' }, h('button', { class: 'link', on: { click: pickTool } }, 'مش هون؟ اختار ملفها'), h('button', { class: 'link', on: { click: closeTool } }, 'إلغاء'))));
+    $('tool-edit').hidden = false;
+    if (find) find.focus();
+  }
+  $('tool-add').addEventListener('click', addTool);
   onEvent('quiet', renderTools);
   setTimeout(() => call('tools.list').then(renderTools).catch(() => {}), 0);
 
@@ -1833,6 +1853,8 @@
         case 'jobs.report': return ok({ file: 'zabaen-20261213-20261219.html', count: 3 });
         case 'jobs.export': return ok({ file: 'zabaen-20261213-20261219.csv', count: 3 });
         case 'tools.launch': Mock.tools.quiet = true; Mock.tools.running = ['Chimera Tool']; return ok(Mock.tools);
+        case 'tools.found': return ok({ programs: ['agha-cash', 'DFTPRO', 'Pandora Tool Ultra', 'Phoenix_Service_Tool_v10.9.3', 'PMT_0.7.9_x64-setup', 'SamFw Tool', 'Samsung Tool PRO', 'Tr Tools PRO V2', 'WhatsApp_Tool_Fix_Band',
+          'AnyDesk', 'Google Chrome', 'TFT MTK Module', 'UMT', 'VLC media player'].map((name) => ({ name, path: 'C:\\Program Files (x86)\\' + name + '\\' + name + '.exe' })) });
         case 'tools.pick': return ok({ path: 'C:\\Tools\\Pandora\\Pandora.exe', name: 'Pandora' });
         case 'repair.list': return ok([
           { key: 'mtpfix', title: 'إصلاح MTP الجذري', description: 'لما الجوال ما بيبين بنقل الملفات أو بترجع العلامة الصفراء: يفحص السبب الحقيقي ويصلحه، مع نسخة احتياطية من الريجستري', needsRestart: false, warning: 'سيعدّل فلاتر الريجستري ويزيل حزمة MTP تبع سامسونج إذا كانت هي السبب، مع نسخة احتياطية من الاثنين' },

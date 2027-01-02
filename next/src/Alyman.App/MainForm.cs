@@ -338,17 +338,21 @@ internal sealed class MainForm : Form
 
     private static readonly int ShowMessage = NativeMethods.RegisterWindowMessage("ALYMAN-TOOL-show-the-open-copy");
 
-    /// <summary>Windows' own file picker, for «أضف أداة»: only the path is taken, nothing is copied or run.</summary>
+    /// <summary>
+    /// Windows' own file picker, for a tool that is not on the desktop: only the path is taken, nothing is copied or run. Its
+    /// "Desktop" is the user's own folder only, so the one for all users is given a place of its own beside it.
+    /// </summary>
     private string? PickExe()
     {
         using var d = new OpenFileDialog
         {
             Title = "اختار ملف الأداة (exe)",
-            Filter = "برامج (*.exe)|*.exe",
+            Filter = "برامج واختصارات|*.exe;*.lnk",
             CheckFileExists = true,
             Multiselect = false,
             RestoreDirectory = true,
         };
+        if (Directory.Exists(DesktopPrograms.Shared)) d.CustomPlaces.Add(DesktopPrograms.Shared);
         return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
     }
 

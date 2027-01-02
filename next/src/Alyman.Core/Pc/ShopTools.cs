@@ -7,6 +7,9 @@ namespace Alyman.Core.Pc;
 /// <param name="Families">The phone families it serves (keys of <see cref="ShopTools.Families"/>); "All" serves every phone.</param>
 public sealed record ShopTool(string Id, string Name, string Path, IReadOnlyList<string> Families);
 
+/// <summary>A program whose icon stands on the desktop: the name under the icon, and the exe behind it.</summary>
+public sealed record DesktopProgram(string Name, string Path);
+
 /// <summary>Tools\shop-tools.json at the station.</summary>
 public sealed record ShopToolFile(int Version, IReadOnlyList<ShopTool> Tools)
 {
@@ -36,6 +39,28 @@ public static partial class ShopTools
 
     /// <summary>A full local path to an .exe (C:\…\Tool.exe); nothing relative, no network path, no other file type.</summary>
     public static bool IsExePath(string? path) => path is { Length: <= 260 } p && ExePath().IsMatch(p) && !p.Contains(@"\..\", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A program that can be on the list: not one of Windows' own. Those run all the time (a "tool" cmd.exe would always count
+    /// as open), and the icon stubs Windows Installer keeps in its folder are no programs at all.
+    /// </summary>
+    public static bool MayAdd(string? path, string windowsFolder)
+    {
+        ArgumentNullException.ThrowIfNull(windowsFolder);
+        string windows = windowsFolder.TrimEnd('\\');
+        return IsExePath(path) && (windows.Length == 0 || !path!.StartsWith(windows + "\\", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>What «أضف أداة» offers of the desktop: every program once, by name, without what is on the list already and this program itself.</summary>
+    public static IReadOnlyList<DesktopProgram> Offer(IEnumerable<DesktopProgram> desktop, ShopToolFile file, string? self, string windowsFolder)
+    {
+        ArgumentNullException.ThrowIfNull(desktop);
+        ArgumentNullException.ThrowIfNull(file);
+        var had = file.Tools.Select(t => t.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (self is not null) had.Add(self);
+        return desktop.Where(d => MayAdd(d.Path, windowsFolder) && !had.Contains(d.Path))
+            .DistinctBy(d => d.Path, StringComparer.OrdinalIgnoreCase).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
 
     public static IReadOnlyList<string> CleanFamilies(IEnumerable<string>? families)
     {

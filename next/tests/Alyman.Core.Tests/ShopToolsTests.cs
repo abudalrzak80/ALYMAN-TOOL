@@ -54,4 +54,19 @@ public class ShopToolsTests
         Assert.Equal("ok", Assert.Single(f.Tools).Name);
         Assert.Empty(ShopTools.Parse("not json").Tools);
     }
+
+    [Fact]
+    public void The_desktop_is_offered_without_what_is_listed_this_program_and_windows_own()
+    {
+        var listed = ShopTools.Add(ShopToolFile.Empty, "Chimera", @"C:\Chimera\ChimeraTool.exe", []);
+        DesktopProgram[] desktop =
+        [
+            new("SamFw Tool", @"C:\SamFwTool\SamFwTool.exe"), new("DFTPRO", @"C:\Program Files (x86)\DFT PRO\DFTPRO.exe"), new("Chimera", @"c:\chimera\chimeratool.exe"),
+            new("ALYMAN", @"C:\ALYMAN\ALYMAN.exe"), new("shell", @"C:\Windows\System32\cmd.exe"), new("installer's icon", @"C:\WINDOWS\Installer\{1}\icon.exe"),
+            new("DFTPRO (2)", @"C:\PROGRAM FILES (X86)\DFT PRO\DFTPRO.EXE"), new("IMEI", @"D:\files\imei.txt"), new("Win tool", @"C:\WindowsTools\tool.exe"),
+        ];
+        Assert.Equal(["DFTPRO", "SamFw Tool", "Win tool"], ShopTools.Offer(desktop, listed, @"C:\Alyman\ALYMAN.exe", @"C:\Windows").Select(p => p.Name));
+        Assert.False(ShopTools.MayAdd(@"C:\Windows\explorer.exe", @"C:\Windows\"));
+        Assert.False(ShopTools.MayAdd(null, @"C:\Windows"));
+    }
 }

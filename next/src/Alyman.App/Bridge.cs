@@ -200,8 +200,8 @@ internal sealed class Bridge : IDisposable
                 "jobs.remove" => Empty(JobBookStore.ChangeByHand(_stationRoot, f => Alyman.Core.Reports.JobBook.Remove(f, Str(args, "id")))),
                 "jobs.report" => await Task.Run(() => JobsReport(args), ct).ConfigureAwait(false),
                 "jobs.export" => await Task.Run(() => ExportJobs(args), ct).ConfigureAwait(false),
-                "tools.pick" => _pickExe?.Invoke() is { } picked && ShopTools.IsExePath(picked)
-                    ? new { path = picked, name = ShopToolStore.NameOf(picked) } : (object)new { path = string.Empty, name = string.Empty },
+                "tools.found" => await Task.Run(FoundTools, ct).ConfigureAwait(false),
+                "tools.pick" => _pickExe?.Invoke() is { } picked ? Picked(picked) : new { path = string.Empty, name = string.Empty },
                 "tools.save" => ShopTools.IsExePath(Str(args, "path")) && File.Exists(Str(args, "path"))
                     ? Saved(ShopToolStore.Change(_stationRoot, f => ShopTools.Add(f, Str(args, "name"), Str(args, "path"), Strs(args, "families"))))
                     : throw new BridgeException("اختار ملف exe موجود"),
@@ -833,6 +833,23 @@ internal sealed class Bridge : IDisposable
         quiet = ToolLauncher.IsQuiet,
         running = ToolLauncher.Names,
     };
+
+    private static readonly string WindowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+    /// <summary>The programs of the desktop that are not on the list yet (see <see cref="DesktopPrograms"/>).</summary>
+    private object FoundTools() => new
+    {
+        programs = ShopTools.Offer(DesktopPrograms.Read(), ShopToolStore.Read(_stationRoot), Environment.ProcessPath, WindowsFolder).Select(p => new { p.Name, p.Path }).ToList(),
+    };
+
+    /// <summary>What was chosen in Windows' file picker: a program, or a shortcut to one. The picker follows most shortcuts itself.</summary>
+    private static object Picked(string file)
+    {
+        string? exe = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? DesktopPrograms.Target(file) : file;
+        return ShopTools.MayAdd(exe, WindowsFolder) && File.Exists(exe)
+            ? new { path = exe!, name = ShopToolStore.NameOf(exe!) }
+            : throw new BridgeException("هاد مش برنامج أداة. اختار ملف exe تبع الأداة أو اختصارها");
+    }
 
     private object Saved(ShopToolFile _) => ToolsJson();
 
