@@ -69,6 +69,14 @@ try {
 "@, $utf8)
   & "$env:WIX\bin\candle.exe" -nologo -o "$env:RUNNER_TEMP\box.wixobj" "$env:RUNNER_TEMP\box.wxs"; & "$env:WIX\bin\light.exe" -nologo -sval -o $msi "$env:RUNNER_TEMP\box.wixobj"
   Run msiexec.exe "/i `"$msi`" /qn"
+  Add-Type 'using System; using System.Runtime.InteropServices; public static class Msi {
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetShortcutTargetW(string s, [Out] char[] p, [Out] char[] f, [Out] char[] c);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern int MsiGetComponentPathW(char[] p, char[] c, [Out] char[] path, ref int n);
+    public static string Ask(string s) { char[] p = new char[39], f = new char[39], c = new char[39], o = new char[1024]; int n = 1024; uint r = MsiGetShortcutTargetW(s, p, f, c); int k = MsiGetComponentPathW(p, c, o, ref n); return r + " " + new string(p) + " " + new string(f) + " " + new string(c) + " " + k + " " + n + " " + new string(o, 0, Math.Min(n, 200)); }
+    public static string Else() { string r = null; var t = new System.Threading.Thread(() => r = Ask(Lnk)); t.SetApartmentState(System.Threading.ApartmentState.MTA); t.Start(); t.Join(); return r; } public static string Lnk; }'
+  foreach ($d in 'CommonDesktopDirectory', 'Desktop') { Get-ChildItem ([Environment]::GetFolderPath($d)) -Filter *.lnk | ForEach-Object {
+    "  $($_.FullName): $((New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath)"; if ($_.Name -like 'Box*') { [Msi]::Lnk = $_.FullName; "  STA: $([Msi]::Ask($_.FullName) -replace "`0", '')"; "  MTA: $([Msi]::Else() -replace "`0", '')" } } }
+  "  set up: $(Test-Path "${env:ProgramFiles(x86)}\Box Tool\BoxTool.exe")"
   Press "document.querySelector('[data-page=home]')"; Press "document.getElementById('tool-add')"
   $it = "[...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('DFTPRO'))"
   Check (WaitFor { Ask "!!$it" } 20) "its icon is offered, among: $((Ask "document.getElementById('tool-edit').innerText") -replace '\s+', ' ')"
