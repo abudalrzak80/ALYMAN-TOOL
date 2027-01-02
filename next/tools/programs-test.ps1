@@ -58,9 +58,23 @@ try {
   $null = New-Item -ItemType Directory "$station\DFT"; Copy-Item "$env:SystemRoot\System32\charmap.exe" "$station\DFT\DFTPRO.exe"
   $icon = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'DFTPRO.lnk'
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut($icon); $link.TargetPath = "$station\DFT\DFTPRO.exe"; $link.Save()
+  # and one set up by Windows Installer: its icon names a product, not a file
+  $msi = Join-Path $env:RUNNER_TEMP 'box.msi'
+  [IO.File]::WriteAllText("$env:RUNNER_TEMP\box.wxs", @"
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"><Product Id="*" Name="Box Tool" Language="1033" Version="1.0.0" Manufacturer="Test" UpgradeCode="6B0C1F0E-7C0B-4F0A-9E53-0E5D4C1A7A11">
+  <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" /><Media Id="1" Cabinet="a.cab" EmbedCab="yes" /><Icon Id="box.exe" SourceFile="$station\DFT\DFTPRO.exe" />
+  <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="DesktopFolder" /><Directory Id="ProgramFilesFolder"><Directory Id="Box" Name="Box Tool">
+    <Component Id="C" Guid="0B4B8F37-6E3C-4C0E-8C29-5B0A3B7C2D42"><File Id="F" Name="BoxTool.exe" Source="$station\DFT\DFTPRO.exe" KeyPath="yes"><Shortcut Id="S" Directory="DesktopFolder" Name="Box Tool" Icon="box.exe" Advertise="yes" /></File></Component>
+  </Directory></Directory></Directory><Feature Id="Main" Level="1"><ComponentRef Id="C" /></Feature></Product></Wix>
+"@, $utf8)
+  & "$env:WIX\bin\candle.exe" -nologo -o "$env:RUNNER_TEMP\box.wixobj" "$env:RUNNER_TEMP\box.wxs"; & "$env:WIX\bin\light.exe" -nologo -sval -o $msi "$env:RUNNER_TEMP\box.wixobj"
+  Run msiexec.exe "/i `"$msi`" /qn"
   Press "document.querySelector('[data-page=home]')"; Press "document.getElementById('tool-add')"
   $it = "[...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('DFTPRO'))"
   Check (WaitFor { Ask "!!$it" } 20) "its icon is offered, among: $((Ask "document.getElementById('tool-edit').innerText") -replace '\s+', ' ')"
+  $box = Ask "([...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('Box Tool')) || {}).title || ''"
+  Check ($box -eq "${env:ProgramFiles(x86)}\Box Tool\BoxTool.exe") "the program behind an icon of Windows Installer is known: $box"
+  Run msiexec.exe "/x `"$msi`" /qn"
   Press $it; Press "document.querySelector('.tool-form .primary')"
   Check (WaitFor { Ask "document.getElementById('tool-list').innerText.includes('DFTPRO')" } 10) 'one press puts it on the list'
   Check ((Get-Content "$station\Tools\shop-tools.json" -Raw -Encoding utf8 | ConvertFrom-Json).Tools.Path -contains "$station\DFT\DFTPRO.exe") 'with the program behind the icon'

@@ -1,13 +1,26 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+
 namespace Alyman.Windows.Tests;
 
 public sealed class DesktopProgramsTests
 {
+    /// <summary>As an installer makes one. (Windows' scripting, which is shorter, refuses a path with Arabic in it.)</summary>
     private static void Link(string lnk, string target)
     {
-        dynamic ws = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        dynamic sc = ws.CreateShortcut(lnk);
-        sc.TargetPath = target;
-        sc.Save();
+        object link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"))!)!;
+        ((IShellLinkW)link).SetPath(target);
+        ((IPersistFile)link).Save(lnk, true);
+        Marshal.FinalReleaseComObject(link);
+    }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        void GetPath(); void GetIDList(); void SetIDList(); void GetDescription(); void SetDescription(); void GetWorkingDirectory(); void SetWorkingDirectory();
+        void GetArguments(); void SetArguments(); void GetHotkey(); void SetHotkey(); void GetShowCmd(); void SetShowCmd(); void GetIconLocation(); void SetIconLocation();
+        void SetRelativePath(); void Resolve();      // only their places count: the one used is the eighteenth
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
     }
 
     /// <summary>An icon for all users is in a folder of its own; the technician sees one desktop.</summary>
