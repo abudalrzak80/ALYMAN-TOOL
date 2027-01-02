@@ -66,17 +66,17 @@ public sealed class DesktopProgramsTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    /// <summary>Whatever stands in this PC's Start menu is read to the end, and what Windows Installer put there leads to a program, not to its icon stub.</summary>
+    /// <summary>Whatever stands in this PC's Start menu is read to the end, and none of it leads to an icon stub of Windows Installer.</summary>
     [Fact]
     public void Every_shortcut_of_this_pc_is_read()
     {
         if (!OperatingSystem.IsWindows()) return;
         string stubs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Installer");
         var all = Directory.GetFiles(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "*.lnk", SearchOption.AllDirectories).Concat(Directory.GetFiles(DesktopPrograms.Shared, "*.lnk"))
-            .Select(f => (Name: Path.GetFileName(f), Target: DesktopPrograms.Target(f), Kept: DesktopPrograms.Installed(f))).ToList();
-        foreach (var (name, target, kept) in all) Console.WriteLine($"{name} -> {target}{(kept is null ? "" : "  (Windows Installer)")}");
+            .Select(f => (Name: Path.GetFileName(f), Target: DesktopPrograms.Target(f))).ToList();
+        foreach (var (name, target) in all) Console.WriteLine($"{name} -> {target}");
         Assert.NotEmpty(all);
         Assert.Contains(all, x => x.Target is not null && File.Exists(x.Target));
-        Assert.All(all.Where(x => x.Kept is not null), x => Assert.False(x.Target!.StartsWith(stubs, StringComparison.OrdinalIgnoreCase), x.Target));
+        Assert.DoesNotContain(all, x => x.Target?.StartsWith(stubs, StringComparison.OrdinalIgnoreCase) == true);
     }
 }

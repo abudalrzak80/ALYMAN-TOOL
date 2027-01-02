@@ -58,30 +58,26 @@ try {
   $null = New-Item -ItemType Directory "$station\DFT"; Copy-Item "$env:SystemRoot\System32\charmap.exe" "$station\DFT\DFTPRO.exe"
   $icon = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'DFTPRO.lnk'
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut($icon); $link.TargetPath = "$station\DFT\DFTPRO.exe"; $link.Save()
-  # and one set up by Windows Installer: its icon names a product, not a file
+  # and two set up by Windows Installer: their icons name a product, not a file, and for a feature of one part not even that part
   $msi = Join-Path $env:RUNNER_TEMP 'box.msi'
   [IO.File]::WriteAllText("$env:RUNNER_TEMP\box.wxs", @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"><Product Id="*" Name="Box Tool" Language="1033" Version="1.0.0" Manufacturer="Test" UpgradeCode="6B0C1F0E-7C0B-4F0A-9E53-0E5D4C1A7A11">
   <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" /><Media Id="1" Cabinet="a.cab" EmbedCab="yes" /><Icon Id="box.exe" SourceFile="$station\DFT\DFTPRO.exe" />
   <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="DesktopFolder" /><Directory Id="ProgramFilesFolder"><Directory Id="Box" Name="Box Tool">
     <Component Id="C" Guid="0B4B8F37-6E3C-4C0E-8C29-5B0A3B7C2D42"><File Id="F" Name="BoxTool.exe" Source="$station\DFT\DFTPRO.exe" KeyPath="yes"><Shortcut Id="S" Directory="DesktopFolder" Name="Box Tool" Icon="box.exe" Advertise="yes" /></File></Component>
-  </Directory></Directory></Directory><Feature Id="Main" Level="1"><ComponentRef Id="C" /></Feature></Product></Wix>
+    <Component Id="C2" Guid="3D0A6E15-52B1-4C77-9B52-7E0C4F1D9A63"><File Id="F2" Name="Second.exe" Source="$station\DFT\DFTPRO.exe" KeyPath="yes"><Shortcut Id="S2" Directory="DesktopFolder" Name="Second Tool" Icon="box.exe" Advertise="yes" /></File></Component>
+    <Component Id="C3" Guid="9C2F7B84-1E6D-4B0B-A6D1-2F5B8E3C7D10"><File Id="F3" Name="help.wxs" Source="$env:RUNNER_TEMP\box.wxs" KeyPath="yes" /></Component>
+  </Directory></Directory></Directory><Feature Id="Main" Level="1"><ComponentRef Id="C" /></Feature><Feature Id="More" Level="1"><ComponentRef Id="C2" /><ComponentRef Id="C3" /></Feature></Product></Wix>
 "@, $utf8)
   & "$env:WIX\bin\candle.exe" -nologo -o "$env:RUNNER_TEMP\box.wixobj" "$env:RUNNER_TEMP\box.wxs"; & "$env:WIX\bin\light.exe" -nologo -sval -o $msi "$env:RUNNER_TEMP\box.wixobj"
   Run msiexec.exe "/i `"$msi`" /qn"
-  Add-Type 'using System; using System.Runtime.InteropServices; public static class Msi {
-    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetShortcutTargetW(string s, [Out] char[] p, [Out] char[] f, [Out] char[] c);
-    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern int MsiGetComponentPathW(char[] p, char[] c, [Out] char[] path, ref int n);
-    public static string Ask(string s) { char[] p = new char[39], f = new char[39], c = new char[39], o = new char[1024]; int n = 1024; uint r = MsiGetShortcutTargetW(s, p, f, c); int k = MsiGetComponentPathW(p, c, o, ref n); return r + " " + new string(p) + " " + new string(f) + " " + new string(c) + " " + k + " " + n + " " + new string(o, 0, Math.Min(n, 200)); }
-    public static string Else() { string r = null; var t = new System.Threading.Thread(() => r = Ask(Lnk)); t.SetApartmentState(System.Threading.ApartmentState.MTA); t.Start(); t.Join(); return r; } public static string Lnk; }'
-  foreach ($d in 'CommonDesktopDirectory', 'Desktop') { Get-ChildItem ([Environment]::GetFolderPath($d)) -Filter *.lnk | ForEach-Object {
-    "  $($_.FullName): $((New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath)"; if ($_.Name -like 'Box*') { [Msi]::Lnk = $_.FullName; "  STA: $([Msi]::Ask($_.FullName) -replace "`0", '')"; "  MTA: $([Msi]::Else() -replace "`0", '')" } } }
-  "  set up: $(Test-Path "${env:ProgramFiles(x86)}\Box Tool\BoxTool.exe")"
   Press "document.querySelector('[data-page=home]')"; Press "document.getElementById('tool-add')"
   $it = "[...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('DFTPRO'))"
   Check (WaitFor { Ask "!!$it" } 20) "its icon is offered, among: $((Ask "document.getElementById('tool-edit').innerText") -replace '\s+', ' ')"
-  $box = Ask "([...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('Box Tool')) || {}).title || ''"
-  Check ($box -eq "${env:ProgramFiles(x86)}\Box Tool\BoxTool.exe") "the program behind an icon of Windows Installer is known: $box"
+  foreach ($w in @('Box Tool', 'BoxTool.exe'), @('Second Tool', 'Second.exe')) {
+    $box = Ask "([...document.querySelectorAll('.desk button')].find((b) => b.innerText.includes('$($w[0])')) || {}).title || ''"
+    Check ($box -eq "${env:ProgramFiles(x86)}\Box Tool\$($w[1])") "the program behind an icon of Windows Installer is known: $box"
+  }
   Run msiexec.exe "/x `"$msi`" /qn"
   Press $it; Press "document.querySelector('.tool-form .primary')"
   Check (WaitFor { Ask "document.getElementById('tool-list').innerText.includes('DFTPRO')" } 10) 'one press puts it on the list'

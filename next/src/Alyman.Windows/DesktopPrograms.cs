@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Alyman.Core.Pc;
@@ -37,20 +39,47 @@ public static class DesktopPrograms
     /// <summary>The file a shortcut opens; null when it opens something else or cannot be read.</summary>
     public static string? Target(string lnk)
     {
-        try { return (Installed(lnk) ?? Linked(lnk)) is { Length: > 0 } t ? OfThisWindows(t) : null; }
+        try
+        {
+            string t = Linked(lnk);
+            // an icon of Windows Installer names a product: what stands in it is nothing, or a stub that only carries the picture
+            if (t.Length == 0 || t.StartsWith(Stubs, StringComparison.OrdinalIgnoreCase)) t = Installed(lnk) ?? string.Empty;
+            return t.Length > 0 ? OfThisWindows(t) : null;
+        }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException or InvalidCastException) { return null; }   // a broken .lnk
     }
 
-    /// <summary>A shortcut made by Windows Installer names a product, not a file: Windows Installer says where its program is.</summary>
-    internal static string? Installed(string lnk)
+    private static readonly string Stubs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Installer") + "\\";
+
+    /// <summary>The program behind an icon of Windows Installer, by what it keeps about the product; null when it is not one of its own.</summary>
+    private static string? Installed(string lnk)
     {
-        var product = new char[39];
-        var feature = new char[39];
-        var component = new char[39];
-        if (NativeMethods.MsiGetShortcutTargetW(lnk, product, feature, component) != 0) return null;
-        var path = new char[1024];
-        int size = path.Length;
-        return NativeMethods.MsiGetComponentPathW(product, component, path, ref size) == NativeMethods.InstalledHere ? new string(path, 0, size) : null;
+        if (Type.GetTypeFromProgID("WindowsInstaller.Installer") is not { } type || Activator.CreateInstance(type) is not { } msi) return null;
+        var used = new List<object> { msi };
+        object? Ask(object of, string what, params object[] with)
+        {
+            object? r = of.GetType().InvokeMember(what, BindingFlags.GetProperty | BindingFlags.InvokeMethod, null, of, with, CultureInfo.InvariantCulture);
+            if (r is not null && Marshal.IsComObject(r)) used.Add(r);
+            return r;
+        }
+        string Text(object? record, int field) => record is null ? string.Empty : Ask(record, "StringData", field) as string ?? string.Empty;
+        try
+        {
+            object? target = Ask(msi, "ShortcutTarget", lnk);
+            string product = Text(target, 1), feature = Text(target, 2), component = Text(target, 3);
+            if (product.Length == 0) return null;
+            if (component.Length == 0 && !feature.Contains('\'', StringComparison.Ordinal))
+            {
+                // left out when the feature has one component only: the product's own package, which Windows keeps, says which
+                object package = Ask(msi, "OpenDatabase", Ask(msi, "ProductInfo", product, "LocalPackage")!, 0)!;
+                object view = Ask(package, "OpenView", "SELECT `Component`.`ComponentId` FROM `FeatureComponents`, `Component` WHERE `FeatureComponents`.`Component_` = `Component`.`Component` AND `FeatureComponents`.`Feature_` = '" + feature + "'")!;
+                _ = Ask(view, "Execute");
+                component = Text(Ask(view, "Fetch"), 1);
+            }
+            return component.Length == 0 ? null : Ask(msi, "ComponentPath", product, component) as string;
+        }
+        catch (Exception e) when (e is COMException or TargetInvocationException) { return null; }      // not its own, or it does not know it any more
+        finally { for (int i = used.Count - 1; i >= 0; i--) Marshal.FinalReleaseComObject(used[i]); }
     }
 
     private static string Linked(string lnk)
@@ -81,21 +110,5 @@ public static class DesktopPrograms
     private interface IShellLinkW
     {
         void GetPath(IntPtr file, int size, IntPtr findData, uint flags);
-    }
-
-    private static class NativeMethods
-    {
-        /// <summary>INSTALLSTATE_LOCAL: on this PC's disk.</summary>
-        public const int InstalledHere = 3;
-
-#pragma warning disable SYSLIB1054 // two plain calls; LibraryImport would need unsafe code for the whole project
-        [DllImport("msi.dll", CharSet = CharSet.Unicode)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        public static extern uint MsiGetShortcutTargetW(string shortcut, [Out] char[] product, [Out] char[] feature, [Out] char[] component);
-
-        [DllImport("msi.dll", CharSet = CharSet.Unicode)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        public static extern int MsiGetComponentPathW(char[] product, char[] component, [Out] char[] path, ref int size);
-#pragma warning restore SYSLIB1054
     }
 }
